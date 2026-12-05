@@ -58,7 +58,7 @@ internal sealed unsafe class X11ShmImage : IDisposable
     {
         (pixels, stride, bgrx) = (0, 0, false);
         if (_image == 0 || _display.IsBroken
-            || !XShmNative.XShmGetImage(_display.Handle, _display.Root, _image, x, y, (nuint)X11Native.AllPlanes))
+            || !XShmNative.XShmGetImage(_display.Handle, _display.Root, _image, x, y, nuint.MaxValue))
         {
             return false;
         }
