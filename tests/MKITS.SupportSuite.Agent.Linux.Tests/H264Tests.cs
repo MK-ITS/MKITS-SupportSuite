@@ -27,10 +27,10 @@ public sealed class H264Tests(XvfbFixture xvfb) : IClassFixture<XvfbFixture>
         var description = GStreamerH264Encoder.Describe(GStreamerH264Encoder.Candidates[0].Settings, 1920, 1080, bgrx: true, 4_000_000);
 
         Assert.StartsWith("appsrc name=src ", description, StringComparison.Ordinal);
-        Assert.Contains("caps=\"video/x-raw,format=BGRx,width=1920,height=1080,framerate=0/1\"", description, StringComparison.Ordinal);
+        Assert.Contains("caps=\"video/x-raw,format=BGRx,width=1920,height=1080,framerate=30/1\"", description, StringComparison.Ordinal);
         Assert.Contains("x264enc ", description, StringComparison.Ordinal);
         Assert.Contains("bitrate=4000 ", description, StringComparison.Ordinal); // x264enc takes kbit/s
-        Assert.EndsWith("appsink name=sink sync=false max-buffers=8", description, StringComparison.Ordinal);
+        Assert.EndsWith("appsink name=sink sync=false async=false max-buffers=8", description, StringComparison.Ordinal);
         Assert.Contains("bitrate=4000000 ", GStreamerH264Encoder.Describe(GStreamerH264Encoder.Candidates[1].Settings, 64, 64, false, 4_000_000) + " ", StringComparison.Ordinal);
     }
 

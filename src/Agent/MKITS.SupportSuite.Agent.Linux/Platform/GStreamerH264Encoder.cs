@@ -80,10 +80,11 @@ internal sealed class GStreamerH264Encoder : IDisposable
         string[] parts =
         [
             "appsrc name=src is-live=true format=time do-timestamp=true block=false",
-            string.Create(CultureInfo.InvariantCulture, $"caps=\"video/x-raw,format={format},width={width},height={height},framerate=0/1\""),
+            // A nominal frame rate: with 0/1 (variable) x264enc holds each frame back until the next one arrives.
+            string.Create(CultureInfo.InvariantCulture, $"caps=\"video/x-raw,format={format},width={width},height={height},framerate=30/1\""),
             "! videoconvert ! video/x-raw,format=I420 !",
             encoder,
-            "! video/x-h264,stream-format=byte-stream,alignment=au ! appsink name=sink sync=false max-buffers=8",
+            "! video/x-h264,stream-format=byte-stream,alignment=au ! appsink name=sink sync=false async=false max-buffers=8",
         ];
         return string.Join(' ', parts);
     }
