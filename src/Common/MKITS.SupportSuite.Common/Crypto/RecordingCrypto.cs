@@ -101,7 +101,7 @@ public static class RecordingCrypto
     private static void RequireP256(ECDiffieHellman key)
     {
         var curve = key.ExportParameters(includePrivateParameters: false).Curve;
-        if (!curve.IsNamed || curve.Oid.Value != ECCurve.NamedCurves.nistP256.Oid.Value)
+        if (!curve.IsNamed || curve.Oid?.Value != ECCurve.NamedCurves.nistP256.Oid?.Value)
         {
             throw new CryptographicException("Recording keys must be ECDH P-256.");
         }
