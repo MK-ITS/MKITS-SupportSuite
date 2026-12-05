@@ -37,3 +37,4 @@ Statuses: Proposed · Accepted · Superseded by ADR-XXXX · Deprecated
 | [ADR-0027](0027-video-codecs.md) | Video codecs – negotiation, per-viewer H.264 streams, JPEG fallback | Accepted |
 | [ADR-0028](0028-elevated-shell.md) | Elevated remote shell | Accepted (permissions: superseded by ADR-0029) |
 | [ADR-0029](0029-admin-shell-permission.md) | A separate permission for administrator shells | Accepted |
+| [ADR-0030](0030-linux-h264-gstreamer.md) | Linux H.264 through the system's GStreamer | Accepted |

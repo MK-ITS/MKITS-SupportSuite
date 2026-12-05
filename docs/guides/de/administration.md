@@ -17,7 +17,7 @@ Für Betreiber und Admins eines MKITS-SupportSuite-Servers. Installation: [insta
 | Adhoc-Sitzungen: Codes, Kundenportal, Windows-Client mit Zustimmung, Browser-Viewer (Bildschirm, Eingabe, Chat, Dateien, Zwischenablage, Shell), Administrator-Modus | ✅ verfügbar (Meilenstein M1) |
 | Gerätegruppen, Berechtigungen, Registrierungstokens, Geräteliste, Supporter-Seite *Geräte* | ✅ verfügbar |
 | Windows-Agent als Dienst (unbeaufsichtigter Zugriff, Zustimmungsrichtlinien, Sitzungsfenster mit Chat/Dateien/Zwischenablage/Shell) | ✅ verfügbar (siehe §5.2) |
-| H.264-Video (Windows-Agents; Browser mit WebCodecs), DXGI-Bildschirmaufnahme, Qualitätsstufen und 1:1-Ansicht im Viewer | ✅ verfügbar (Linux-Agents senden JPEG) |
+| H.264-Video (Browser mit WebCodecs), DXGI-Bildschirmaufnahme unter Windows, Qualitätsstufen und 1:1-Ansicht im Viewer | ✅ verfügbar (Linux-Agents: H.264, wenn GStreamer mit `x264enc` oder `openh264enc` installiert ist, sonst JPEG) |
 | Admin-Terminal (SYSTEM/root) mit eigener Berechtigung *Admin-Shell* | ✅ verfügbar (installierte Agents; ad hoc im Administratormodus) |
 | Rate-Limits, Prometheus-Metriken (`/metrics`), Agent-Protokoll mit Log-Level | ✅ verfügbar (siehe §10, §12) |
 | Agent-Auto-Update (signiert) | ✅ verfügbar, sobald der Release-Schlüssel eingerichtet ist |

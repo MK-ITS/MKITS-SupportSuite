@@ -17,6 +17,9 @@ internal sealed class WaylandScreenSource(IReadOnlyList<(PortalStream Stream, Pi
 {
     private readonly JpegEncoder _encoder = new();
     private readonly Lock _encoderLock = new();
+    private readonly H264Streams _streams = new();
+
+    public IReadOnlyCollection<VideoCodec> StreamCodecs => H264Streams.Codecs;
 
     public IReadOnlyList<MonitorDescriptor> GetMonitors() =>
         streams.Select((s, i) => new MonitorDescriptor(
@@ -41,8 +44,23 @@ internal sealed class WaylandScreenSource(IReadOnlyList<(PortalStream Stream, Pi
         }
     }
 
+    public EncodedFrame? CaptureStream(uint monitorId, string streamKey, VideoCodec codec, int quality, bool keyframe, CancellationToken cancellationToken)
+    {
+        if (codec != VideoCodec.H264 || monitorId < 1 || monitorId > streams.Count)
+        {
+            return null;
+        }
+
+        return streams[(int)monitorId - 1].Capture.WithLatestFrame<EncodedFrame?>(
+            (pixels, width, height, stride, bgrx) => _streams.Encode(streamKey, pixels, width, height, stride, bgrx, quality, keyframe),
+            null);
+    }
+
+    public void ReleaseStream(string streamKey) => _streams.Release(streamKey);
+
     public void Dispose()
     {
+        _streams.Dispose();
         foreach (var (_, capture) in streams)
         {
             capture.Dispose();
