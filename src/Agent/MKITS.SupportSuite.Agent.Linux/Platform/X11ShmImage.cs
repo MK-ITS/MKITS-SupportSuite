@@ -157,6 +157,11 @@ internal sealed unsafe class X11ShmImage : IDisposable
         }
 
         _attached = XShmNative.XShmAttach(handle, _info);
+        if (_display.IsBroken)
+        {
+            return false; // Dispose skips the detach on a broken display
+        }
+
         _ = X11Native.XSync(handle, 0);
         if (!_attached || X11Display.Errors != errors || _display.IsBroken)
         {

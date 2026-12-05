@@ -111,6 +111,11 @@ internal sealed class X11ScreenSource(X11Display display, bool sharedMemory = tr
     /// <summary>Grabs one monitor and hands its pixels (valid only during the call) to <paramref name="encode"/>.</summary>
     private EncodedFrame? WithImage(uint monitorId, Func<nint, int, int, int, bool, EncodedFrame?> encode)
     {
+        if (display.IsBroken)
+        {
+            return null; // no requests on a connection whose X server is gone – not even for the monitor list
+        }
+
         var monitor = GetMonitors().FirstOrDefault(m => m.Id == monitorId);
         if (monitor is null || monitor.Width <= 0 || monitor.Height <= 0)
         {
