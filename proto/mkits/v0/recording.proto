@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+//
+// Contents of a session recording (ADR-0031). Each RecordingEntry is encrypted on the agent and sent as
+// RecordingData (frame.proto); only the server's recording key can read it.
+
+syntax = "proto3";
+
+package mkits.v0;
+
+option csharp_namespace = "MKITS.SupportSuite.Common.Protocol.V0";
+
+message RecordingEntry {
+  uint64 offset_ms = 1;           // since the recording started
+  oneof body {
+    RecordedScreen screen = 2;
+    RecordedChat chat = 3;
+    RecordedFile file = 4;
+    RecordedEvent event = 5;
+  }
+}
+
+// A still image of the screen (JPEG), recorded when it changed – at most a few per second.
+message RecordedScreen {
+  uint32 monitor_id = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+  bytes jpeg = 4;
+}
+
+message RecordedChat {
+  string author = 1;              // display name
+  bool from_supporter = 2;
+  string text = 3;
+}
+
+// A file transfer (name and size only, never the content).
+message RecordedFile {
+  string name = 1;
+  uint64 size = 2;
+  bool to_customer = 3;
+  string supporter = 4;           // display name of the supporter involved
+}
+
+// Something that happened: "viewer_joined", "viewer_left", "shell_opened", "admin_shell_opened", "ended".
+message RecordedEvent {
+  string kind = 1;
+  string detail = 2;              // e.g. the supporter's display name
+}
