@@ -28,7 +28,7 @@ namespace MKITS.SupportSuite.Viewer.Desktop.Windows;
 /// mouse and keyboard, and the chat. The session runs in <see cref="ViewerSession"/>; its events arrive on the receive
 /// loop and are posted to the UI thread. Closing the window leaves the session (it keeps running for others).
 /// </summary>
-internal sealed class SessionWindow : Window, IViewerSessionEvents
+internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
 {
     private const int MaxChatLines = 500;
     private static readonly TimeSpan MoveInterval = TimeSpan.FromMilliseconds(16); // at most ~60 moves per second
@@ -57,6 +57,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents
     private SessionPayload? _pendingMove;
     private bool _moveScheduled;
     private TimeSpan _lastMove;
+    private int _disposed;
 
     public SessionWindow(ViewerLaunchLink link)
     {
@@ -145,7 +146,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents
         _stage.KeyUp += (_, e) => SendKey(e, down: false);
 
         Opened += async (_, _) => await RunAsync();
-        Closed += async (_, _) => await CloseAsync();
+        Closed += (_, _) => Dispose();
     }
 
     // ------------------------------------------------------------------ IViewerSessionEvents (receive loop)
@@ -214,14 +215,28 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents
         _end.IsEnabled = false;
     }
 
-    private async Task CloseAsync()
+    /// <summary>
+    /// Called when the window is closed: stops sending and leaves the session (it keeps running for others). The
+    /// connection and the keys are released in the background.
+    /// </summary>
+    public void Dispose()
     {
-        await _closing.CancelAsync();
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        _closing.Cancel();
         _outgoing.Writer.TryComplete();
-        await _session.DisposeAsync();
         _screen.Source = null;
         _frame?.Dispose();
         _frame = null;
+        _ = ReleaseSessionAsync();
+    }
+
+    private async Task ReleaseSessionAsync()
+    {
+        await _session.DisposeAsync();
         _closing.Dispose();
     }
 
