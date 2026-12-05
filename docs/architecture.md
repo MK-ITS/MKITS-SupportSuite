@@ -24,14 +24,14 @@
 
 | Component | Project | Responsibility |
 |---|---|---|
-| Server | `src/Server/MKITS.SupportSuite.Server` | Web UI, REST API, authentication, session broker, relay, device registry, IP bans, audit log, metrics, agent downloads and updates; recordings *(planned)* |
+| Server | `src/Server/MKITS.SupportSuite.Server` | Web UI, REST API, authentication, session broker, relay, device registry, IP bans, audit log, metrics, agent and viewer downloads, agent updates, session recordings |
 | Common | `src/Common/MKITS.SupportSuite.Common` | Product info, protocol definitions (generated from `proto/`), shared value types |
 | Agent core | `src/Agent/MKITS.SupportSuite.Agent.Core` | Connection, protocol, E2E crypto, session state machine, channel handlers, platform abstractions |
 | Windows agent | `src/Agent/MKITS.SupportSuite.Agent.Windows` | DXGI/GDI capture, Media Foundation H.264, SendInput, ConPTY, SYSTEM helper, installed service (WinForms UI) |
 | Linux agent | `src/Agent/MKITS.SupportSuite.Agent.Linux` | X11 (XTest) and Wayland (portal + PipeWire) capture/input, PTY, systemd service, Avalonia UI |
 | Android agent | `android/` | Kotlin app: MediaProjection, MediaCodec, AccessibilityService *(planned, Phase 12)* |
 | Browser viewer | `src/Viewer/web` | TypeScript: canvas + WebCodecs (H.264) / JPEG, input, WebCrypto, xterm.js |
-| Desktop viewer | `src/Viewer/desktop` | `Viewer.Core` (session, keys, payloads); Avalonia app *(planned)*, started from the browser (ADR-0032) |
+| Desktop viewer | `src/Viewer/desktop` | `Viewer.Core` (session, keys, payloads, input, files) and the Avalonia app `mkits-viewer`, started from the browser with a one-time link (ADR-0032) |
 
 ## 3. Server internals
 
@@ -51,7 +51,7 @@ Server
 │   ├── Relay/              WebSocket endpoints, session hub, routing, backpressure, viewer page and tickets
 │   ├── Devices/            groups, permissions, enrollment tokens, device registry
 │   ├── Downloads/          customer portal, client catalog, ad-hoc file naming, signed agent updates
-│   └── Recordings/         storage, retention, playback                            (planned, Phase 13)
+│   └── Recordings/         storage, retention, playback                            (ADR-0031)
 ├── Components/             Blazor UI (ADR-0020): App, Routes, Layout, Pages, Account (static SSR), Admin (interactive)
 ├── Endpoints/              system endpoints (health, version)
 ├── wwwroot/                static assets (css)

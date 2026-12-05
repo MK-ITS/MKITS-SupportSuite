@@ -49,6 +49,21 @@ The viewer remembers picture quality and *1:1* in your browser.
 - **Installed devices:** the *Admin terminal* needs the permission **Admin shell** for the device's group (your admin
   grants it). Without it the request is refused – you never get a weaker shell instead without noticing.
 
+### Desktop viewer (optional)
+
+Instead of the browser you can use the **MKITS Viewer** app on Windows or Linux. Download it at the bottom of
+**Sessions** and start it once (Linux: make the AppImage executable first, e.g. `chmod +x MKITS-Viewer-*.AppImage`) –
+it registers itself for `mkits-viewer://` links of your user account. From then on, **Desktop viewer** in the session
+list or the device list opens the session in the app; there is no separate login, the web UI hands the app a one-time
+link.
+
+- The first time the app connects to a server it asks whether you trust it. Only confirm it if you opened the session
+  yourself in this server's web UI.
+- The app offers screen, mouse and keyboard, monitors, picture quality, special keys, chat, files and clipboard.
+  Terminals and the *1:1* view are only in the browser viewer for now.
+- Received files go to your *Downloads* folder after you accepted them.
+- If the connection drops, open the session again from the web UI (each link works once).
+
 ## 3. Installed devices (permanent access)
 
 Computers with the installed agent appear under **Devices**, as far as your groups allow.

@@ -209,6 +209,27 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # The supporters' desktop viewer (ADR-0032). --register writes the link handler for the runner's user and exits.
+      - name: Publish the desktop viewer
+        shell: pwsh
+        run: |
+          dotnet publish src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/MKITS.SupportSuite.Viewer.Desktop.csproj `
+            -c Release -r win-x64 --self-contained `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true `
+            -o publish/viewer-windows-x64
+          $process = Start-Process -FilePath publish/viewer-windows-x64/mkits-viewer.exe -ArgumentList '--register' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "--register exited with $($process.ExitCode)" }
+          $command = (Get-ItemProperty 'HKCU:\Software\Classes\mkits-viewer\shell\open\command').'(default)'
+          if ($command -notlike '*mkits-viewer.exe" "%1"') { throw "unexpected handler command: $command" }
+
+      - name: Upload the desktop viewer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MKITS-Viewer-windows-x64
+          path: publish/viewer-windows-x64/mkits-viewer.exe
+          if-no-files-found: error
+          retention-days: 14
+
   # The Linux agent's native interop (Xlib, libjpeg-turbo, libc structs) on 64-bit ARM.
   linux-arm64-tests:
     name: Linux agent tests (arm64)
@@ -277,6 +298,39 @@ jobs:
         with:
           name: MKITS-Support-linux-${{ matrix.arch }}
           path: artifacts/linux/MKITS-Support-${{ matrix.appimage }}.AppImage
+          if-no-files-found: error
+          retention-days: 14
+
+      # The supporters' desktop viewer (ADR-0032).
+      - name: Build the desktop viewer AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          APP: viewer
+        run: deploy/linux/build-appimage.sh artifacts/linux
+
+      # --register writes the link handler (desktop entry) and exits; without a link the app keeps its window open.
+      - name: Smoke test the desktop viewer
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          viewer="artifacts/linux/MKITS-Viewer-${{ matrix.appimage }}.AppImage"
+          "$viewer" --register
+          entry="$HOME/.local/share/applications/mkits-viewer.desktop"
+          grep -q '^MimeType=x-scheme-handler/mkits-viewer;$' "$entry"
+          grep -q '^Exec=".*MKITS-Viewer-${{ matrix.appimage }}.AppImage" %u$' "$entry" || { cat "$entry"; echo "::error::Exec does not point to the AppImage"; exit 1; }
+          set +e
+          timeout 15 xvfb-run -a "$viewer"
+          code=$?
+          [ "$code" -eq 124 ] || { echo "::error::viewer exited early with $code"; exit 1; }
+          timeout 15 xvfb-run -a "$viewer" 'mkits-viewer://open?not-a-link'
+          code=$?
+          [ "$code" -eq 124 ] || { echo "::error::viewer with an invalid link exited early with $code"; exit 1; }
+
+      - name: Upload the desktop viewer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MKITS-Viewer-linux-${{ matrix.arch }}
+          path: artifacts/linux/MKITS-Viewer-${{ matrix.appimage }}.AppImage
           if-no-files-found: error
           retention-days: 14
 

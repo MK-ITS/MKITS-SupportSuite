@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Builds the Linux ad-hoc client as AppImage: artifacts/linux/MKITS-Support-<x86_64|aarch64>.AppImage
-# TARGET_ARCH=arm64 builds for 64-bit ARM (cross build: needs the arm64 libturbojpeg, e.g. via dpkg multiarch).
+# Builds a Linux AppImage:
+#   APP=agent (default): the ad-hoc client, artifacts/linux/MKITS-Support-<x86_64|aarch64>.AppImage
+#   APP=viewer:          the supporters' desktop viewer (ADR-0032), artifacts/linux/MKITS-Viewer-<x86_64|aarch64>.AppImage
+# TARGET_ARCH=arm64 builds for 64-bit ARM (cross build: the agent needs the arm64 libturbojpeg, e.g. via dpkg multiarch).
 #
-# Requirements on the build machine: .NET SDK, libturbojpeg (bundled into the AppImage), curl, sha256sum.
+# Requirements on the build machine: .NET SDK, libturbojpeg (agent only, bundled into the AppImage), curl, sha256sum.
 # appimagetool and the AppImage runtime are downloaded in pinned versions and checked against their SHA-256 (never a
 # moving "continuous" build), unless APPIMAGETOOL / APPIMAGE_RUNTIME point to local files. Without FUSE (CI,
 # containers) set APPIMAGE_EXTRACT_AND_RUN=1.
 #
 # The application is published self-contained as a folder, not as a single file: the
-# AppImage is mounted read-only, and libturbojpeg next to the assembly is found by the .NET library probing.
+# AppImage is mounted read-only, and native libraries next to the assembly are found by the .NET library probing.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -21,23 +23,35 @@ version_suffix="${VERSION_SUFFIX-dev}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+case "${APP:-agent}" in
+  agent)
+    project="$repo/src/Agent/MKITS.SupportSuite.Agent.Linux/MKITS.SupportSuite.Agent.Linux.csproj"
+    name=mkits-agent; desktop=mkits-support; output=MKITS-Support ;;
+  viewer)
+    project="$repo/src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/MKITS.SupportSuite.Viewer.Desktop.csproj"
+    name=mkits-viewer; desktop=mkits-viewer; output=MKITS-Viewer ;;
+  *) echo "APP must be agent or viewer" >&2; exit 2 ;;
+esac
+
 appdir="$work/AppDir"
-mkdir -p "$appdir/usr/lib/mkits-agent" "$out"
+mkdir -p "$appdir/usr/lib/$name" "$out"
 
-dotnet publish "$repo/src/Agent/MKITS.SupportSuite.Agent.Linux/MKITS.SupportSuite.Agent.Linux.csproj" \
-  -c Release -r "$rid" --self-contained -p:BuildNumber="$build_number" -p:VersionSuffix="$version_suffix" -o "$appdir/usr/lib/mkits-agent"
+dotnet publish "$project" \
+  -c Release -r "$rid" --self-contained -p:BuildNumber="$build_number" -p:VersionSuffix="$version_suffix" -o "$appdir/usr/lib/$name"
 
-turbojpeg="$(find_turbojpeg)"
-cp -L "$turbojpeg" "$appdir/usr/lib/mkits-agent/libturbojpeg.so.0"
+if [ "$name" = mkits-agent ]; then
+  turbojpeg="$(find_turbojpeg)"
+  cp -L "$turbojpeg" "$appdir/usr/lib/$name/libturbojpeg.so.0"
+fi
 
-cat > "$appdir/AppRun" <<'APPRUN'
+cat > "$appdir/AppRun" <<APPRUN
 #!/bin/sh
-here="$(dirname "$(readlink -f "$0")")"
-exec "$here/usr/lib/mkits-agent/mkits-agent" "$@"
+here="\$(dirname "\$(readlink -f "\$0")")"
+exec "\$here/usr/lib/$name/$name" "\$@"
 APPRUN
 chmod +x "$appdir/AppRun"
-cp "$repo/deploy/linux/mkits-support.desktop" "$appdir/"
-cp "$repo/deploy/linux/mkits-support.png" "$appdir/"
+cp "$repo/deploy/linux/$desktop.desktop" "$appdir/"
+cp "$repo/deploy/linux/mkits-support.png" "$appdir/$desktop.png"
 
 # Pinned build tools (update version and hashes together).
 appimagetool_version=1.9.1
@@ -76,5 +90,5 @@ if [ -z "$runtime" ]; then
     "https://github.com/AppImage/type2-runtime/releases/download/$runtime_version/runtime-$appimage_arch" "$runtime"
 fi
 
-ARCH="$appimage_arch" "$tool" --no-appstream --runtime-file "$runtime" "$appdir" "$out/MKITS-Support-$appimage_arch.AppImage"
-echo "Built $out/MKITS-Support-$appimage_arch.AppImage"
+ARCH="$appimage_arch" "$tool" --no-appstream --runtime-file "$runtime" "$appdir" "$out/$output-$appimage_arch.AppImage"
+echo "Built $out/$output-$appimage_arch.AppImage"

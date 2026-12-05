@@ -5,6 +5,7 @@
 @using System.Security.Claims
 @using Microsoft.Extensions.Options
 @using MKITS.SupportSuite.Common.Sessions
+@using MKITS.SupportSuite.Server.Features.Downloads
 @using MKITS.SupportSuite.Server.Features.Recordings
 @using MKITS.SupportSuite.Server.Features.Sessions
 @using MKITS.SupportSuite.Server.Infrastructure.Configuration
@@ -12,6 +13,7 @@
 @inject IOptionsMonitor<RecordingOptions> RecordingOptions
 @inject IAuthorizationService AuthorizationService
 @inject IOptions<MkitsOptions> MkitsOptions
+@inject ClientCatalog ClientCatalog
 
 <PageTitle>@L["Sessions_Title"]</PageTitle>
 
@@ -109,6 +111,18 @@
             </tbody>
         </table>
     }
+
+    @if (_viewers.Count > 0)
+    {
+        <h2>@L["Sessions_ViewerDownload"]</h2>
+        <p class="hint">@L["Sessions_ViewerDownloadHint"]</p>
+        <p class="toolbar">
+            @foreach (var platform in _viewers)
+            {
+                <a class="button secondary" href="/downloads/viewer/@PortalEndpoints.ViewerPlatformNames[platform]">@L["Sessions_ViewerPlatform_" + platform]</a>
+            }
+        </p>
+    }
 </section>
 
 @code {
@@ -120,6 +134,7 @@
     private bool _showAll;
     private string? _error;
     private CreateInput _input = new();
+    private IReadOnlyList<ClientPlatform> _viewers = [];
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
@@ -131,6 +146,7 @@
         var user = (await AuthenticationState).User;
         _ = Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out _userId);
         _isAdmin = (await AuthorizationService.AuthorizeAsync(user, Policies.Admin)).Succeeded;
+        _viewers = ClientCatalog.GetAvailableViewers();
         await ReloadAsync();
     }
 
