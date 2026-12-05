@@ -22,7 +22,7 @@ First release: self-hosted server with browser viewer, Windows and Linux clients
   distribution.
 - Relay with end-to-end encryption (ECDH P-256, HKDF, AES-256-GCM), security code for comparison, per-channel
   permission checks.
-- Tamper-evident audit log, health endpoints, Prometheus metrics (`/metrics`).
+- Tamper-evident audit log with CSV export, health endpoints, Prometheus metrics (`/metrics`).
 - Web UI and all texts in English and German.
 
 ### Browser viewer

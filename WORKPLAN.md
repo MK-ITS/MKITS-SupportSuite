@@ -167,7 +167,7 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 - [x] 4.2 Login/logout, cookie security (`__Host-`, SameSite=Strict), CSRF, TOTP 2FA (QR, recovery codes, mandatory for Admins), profile + language
 - [x] 4.3 IP Ban Service: fail counter, 7-day ban, CIDR allow/deny lists (config + DB), middleware, admin UI (`/admin/ip-bans`), SMTP notification (throttled, localized)
 - [x] 4.4 Rate limiting: nginx limits for auth/setup/code endpoints; failures of codes, tokens, signatures and logins count towards IP bans; in-app limits per client network (`Mkits:RateLimits`: auth submissions, WebSocket connection attempts; loopback and allow list exempt)
-- [x] 4.5 Audit log: hash-chained store + verification, admin UI (`/admin/audit`, filter, paging, integrity check); events are added by each feature. CSV export open
+- [x] 4.5 Audit log: hash-chained store + verification, admin UI (`/admin/audit`, filter, paging, integrity check); events are added by each feature; CSV export of the filtered log (`/admin/audit/export.csv`, formula-safe, audited as `audit.exported`)
 
 ### Phase 5 – Session broker & relay
 - [x] 5.1 Session codes (supporter-created, expiry, single use) – `Features/Sessions`, page `/sessions`, protobuf code generation in Common
@@ -328,3 +328,4 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 | 2026-11-08 | PR #72 merged. Phase 16.2 (PR #73): developer docs – architecture updated, `docs/extending.md`, server and common READMEs. |
 | 2026-11-08 | PR #73 merged. Phase 16.3 (PR #74): release process – release tags in `publish.yml` (version check, GitHub release, SHA256SUMS, attestations), version suffix in the builds, `CHANGELOG.md`, `docs/releasing.md`. |
 | 2026-12-05 | PR #74 merged. Maintenance (PR #86): MailKit 5 (MimeKit.Core, `SendRequest`), EF Core/Identity 10.0.15, CodeQL action 4.39.5; Dependabot groups for .NET servicing packages and the CodeQL action. |
+| 2026-12-05 | PR #86 merged. Phase 4.5 (PR #87): audit log CSV export – streamed, oldest first, with hashes and user names, filters of the page, formula injection defused, the export itself audited. |

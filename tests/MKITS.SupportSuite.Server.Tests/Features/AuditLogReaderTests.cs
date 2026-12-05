@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Globalization;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Tests.TestSupport;
 
@@ -66,6 +67,36 @@ public sealed class AuditLogReaderTests : IDisposable
         Assert.Equal(5, page.TotalCount);
         Assert.Equal(3, page.PageCount);
         Assert.Equal(2, page.Items.Count);
+    }
+
+    [Fact]
+    public async Task Export_AppliesFilters_OldestFirst_AndHasCsvLines()
+    {
+        await SeedAsync();
+
+        var all = new List<AuditEvent>();
+        await foreach (var entry in _reader.ExportAsync(new AuditQuery()))
+        {
+            all.Add(entry);
+        }
+
+        var bans = new List<AuditEvent>();
+        await foreach (var entry in _reader.ExportAsync(new AuditQuery(EventTypePrefix: "ipban.")))
+        {
+            bans.Add(entry);
+        }
+
+        Assert.Equal(5, all.Count); // no paging
+        Assert.Equal(all.Select(e => e.Id).Order(), all.Select(e => e.Id));
+        Assert.Equal([AuditEventTypes.IpBanCreated, AuditEventTypes.IpBanLifted], bans.Select(e => e.EventType));
+
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+        await AuditCsv.WriteAsync(writer, _reader.ExportAsync(new AuditQuery(Text: "wrong_password")), _ => null);
+        var lines = writer.ToString().Split("\r\n");
+        Assert.Equal(AuditCsv.Header, lines[0]);
+        Assert.Contains(",auth.login_failed,Guest,,,198.51.100.1,,,\"{\"\"reason\"\":\"\"wrong_password\"\"}\",", lines[1], StringComparison.Ordinal);
+        Assert.Equal(3, lines.Length); // header, one entry, empty rest after the last CRLF
+        Assert.Equal(string.Empty, lines[2]);
     }
 
     private async Task SeedAsync()

@@ -10,6 +10,8 @@ public static class AuditEventTypes
 {
     public const string ServerStarted = "server.started";
 
+    public const string AuditExported = "audit.exported";
+
     public const string IpBanCreated = "ipban.created";
     public const string IpBanLifted = "ipban.lifted";
     public const string IpListChanged = "iplist.changed";
