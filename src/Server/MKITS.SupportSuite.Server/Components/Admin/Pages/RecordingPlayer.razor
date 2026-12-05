@@ -1,0 +1,143 @@
+@* SPDX-License-Identifier: AGPL-3.0-only — Copyright (C) MK-ITSolutions and contributors *@
+@page "/admin/recordings/{Id:guid}"
+@rendermode InteractiveServer
+@implements IDisposable
+@using System.Globalization
+@using System.Security.Claims
+@using MKITS.SupportSuite.Common.Protocol.V0
+@using MKITS.SupportSuite.Server.Features.Recordings
+@inject RecordingLibrary Library
+@inject ClientConnectionInfo Connection
+
+<PageTitle>@L["Player_Title"]</PageTitle>
+
+<AuthorizeView Policy="@Policies.Admin">
+    <Authorized>
+        <section class="card wide">
+            <h1>@L["Player_Title"]</h1>
+            <p><a href="/admin/recordings">@L["Player_Back"]</a></p>
+            @if (_timeline is null)
+            {
+                <p class="hint">@L[_loaded ? "Player_Unavailable" : "Player_Loading"]</p>
+            }
+            else
+            {
+                <p class="hint">@L["Player_Hint"]</p>
+                <div class="recording-player">
+                    <div class="recording-screen">
+                        @if (CurrentStill is { } still)
+                        {
+                            <img src="@RecordingEndpoints.StillUrl(Id, still.StillPosition!.Value)" alt="@L["Player_Screen"]" width="@still.Width" height="@still.Height" />
+                        }
+                        else
+                        {
+                            <p class="hint">@L["Player_NoScreen"]</p>
+                        }
+                        <div class="recording-controls">
+                            <button type="button" @onclick="TogglePlay">@L[_playing ? "Player_Pause" : "Player_Play"]</button>
+                            <input type="range" min="0" max="@_durationMs" step="500" value="@_positionMs" aria-label="@L["Player_Position"]"
+                                   @onchange="e => Seek(long.Parse((string)e.Value!, CultureInfo.InvariantCulture))" />
+                            <span>@Time(_positionMs) / @Time(_durationMs)</span>
+                        </div>
+                    </div>
+                    <ol class="recording-events">
+                        @foreach (var item in _timeline.Where(i => i.Kind != RecordingEntry.BodyOneofCase.Screen))
+                        {
+                            <li class="@(item.OffsetMs <= _positionMs ? "past" : null)">
+                                <button type="button" class="link-button" @onclick="() => Seek(item.OffsetMs)">@Time(item.OffsetMs)</button>
+                                @Describe(item)
+                            </li>
+                        }
+                    </ol>
+                </div>
+            }
+        </section>
+    </Authorized>
+</AuthorizeView>
+
+@code {
+    private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(250);
+
+    private IReadOnlyList<TimelineItem>? _timeline;
+    private bool _loaded;
+    private bool _playing;
+    private long _positionMs;
+    private long _durationMs;
+    private CancellationTokenSource? _player;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    private TimelineItem? CurrentStill =>
+        _timeline?.LastOrDefault(i => i.Kind == RecordingEntry.BodyOneofCase.Screen && i.OffsetMs <= _positionMs)
+        ?? _timeline?.FirstOrDefault(i => i.Kind == RecordingEntry.BodyOneofCase.Screen);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthenticationState).User;
+        if (!user.IsInRole(Roles.Admin) || !Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId))
+        {
+            return; // the AuthorizeView shows nothing; nothing is decrypted or audited
+        }
+
+        _timeline = await Library.ReadTimelineAsync(Id, actorId, Connection.RemoteIp?.ToString());
+        _durationMs = _timeline is { Count: > 0 } ? _timeline.Max(i => i.OffsetMs) : 0;
+        _loaded = true;
+    }
+
+    private void Seek(long positionMs) => _positionMs = Math.Clamp(positionMs, 0, _durationMs);
+
+    private void TogglePlay()
+    {
+        _playing = !_playing;
+        _player?.Cancel();
+        _player?.Dispose();
+        _player = null;
+        if (_playing)
+        {
+            _player = new CancellationTokenSource();
+            _ = PlayAsync(_player.Token);
+        }
+    }
+
+    private async Task PlayAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(Tick);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                _positionMs = Math.Min(_positionMs + (long)Tick.TotalMilliseconds, _durationMs);
+                _playing = _positionMs < _durationMs;
+                await InvokeAsync(StateHasChanged);
+                if (!_playing)
+                {
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // paused or left
+        }
+    }
+
+    private string Describe(TimelineItem item) => item.Kind switch
+    {
+        RecordingEntry.BodyOneofCase.Chat => $"{item.Who ?? L["Player_Customer"].Value}: {item.Text}",
+        RecordingEntry.BodyOneofCase.File => L[item.Who is null ? "Player_File_FromCustomer" : "Player_File_ToCustomer", item.Text ?? string.Empty, item.Who ?? string.Empty].Value,
+        RecordingEntry.BodyOneofCase.Event => L["Player_Event_" + item.Text, item.Who ?? string.Empty].Value,
+        _ => string.Empty,
+    };
+
+    private static string Time(long ms) => TimeSpan.FromMilliseconds(ms).ToString(ms >= 3_600_000 ? @"h\:mm\:ss" : @"mm\:ss", CultureInfo.InvariantCulture);
+
+    public void Dispose()
+    {
+        _player?.Cancel();
+        _player?.Dispose();
+    }
+}
