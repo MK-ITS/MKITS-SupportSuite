@@ -24,6 +24,7 @@ internal sealed class SessionRecorder : IAsyncDisposable
     internal static readonly TimeSpan StillInterval = TimeSpan.FromMilliseconds(500);
     internal static readonly TimeSpan StillRefresh = TimeSpan.FromSeconds(10);
     private const int QueueCapacity = 64;
+    private static readonly TimeSpan HeaderRetryDelay = TimeSpan.FromSeconds(1);
 
     private readonly string _sessionId;
     private readonly RecordingSealer _sealer;
@@ -179,14 +180,33 @@ internal sealed class SessionRecorder : IAsyncDisposable
     {
         await foreach (var frame in _queue.Reader.ReadAllAsync().ConfigureAwait(false))
         {
-            try
+            // The first chunk carries the header the server needs to accept all others: it is retried until it got
+            // out (the agent reconnects) or the recording stops. Any other chunk is simply missing if it fails.
+            var essential = frame.RecordingData.Header is not null;
+            while (!await TrySendAsync(frame).ConfigureAwait(false) && essential && !_stop.IsCancellationRequested)
             {
-                await _send(frame, CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    await Task.Delay(HeaderRetryDelay, _timeProvider, _stop.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
             }
-            catch (Exception ex) when (ex is IOException or System.Net.WebSockets.WebSocketException or ObjectDisposedException or InvalidOperationException)
-            {
-                // connection lost: this chunk is missing from the recording
-            }
+        }
+    }
+
+    private async Task<bool> TrySendAsync(Frame frame)
+    {
+        try
+        {
+            await _send(frame, CancellationToken.None).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or System.Net.WebSockets.WebSocketException or ObjectDisposedException or InvalidOperationException)
+        {
+            return false; // connection lost
         }
     }
 

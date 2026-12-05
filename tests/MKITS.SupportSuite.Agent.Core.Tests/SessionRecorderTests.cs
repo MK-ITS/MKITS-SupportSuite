@@ -104,6 +104,38 @@ public sealed class SessionRecorderTests : IDisposable
         Assert.Equal(["a", "c", "ended"], Open().Select(e => e.Event.Kind));
     }
 
+    [Fact]
+    public async Task TheHeaderChunk_IsRetriedUntilItGetsOut()
+    {
+        var attempts = 0;
+        var recorder = new SessionRecorder(SessionId, Key(), (frame, _) =>
+        {
+            if (frame.RecordingData.Header is not null && ++attempts < 3)
+            {
+                throw new IOException("not connected yet");
+            }
+
+            lock (_sent)
+            {
+                _sent.Add(frame);
+            }
+
+            return Task.CompletedTask;
+        }, null, TimeProvider.System);
+
+        recorder.RecordEvent("first");
+        for (var i = 0; i < 100 && _sent.Count == 0; i++)
+        {
+            await Task.Delay(50);
+        }
+
+        await recorder.DisposeAsync();
+
+        Assert.Equal(3, attempts);
+        Assert.NotNull(_sent[0].RecordingData.Header);
+        Assert.Equal(["first", "ended"], Open().Select(e => e.Event.Kind));
+    }
+
     private SessionRecorder Create(Func<CancellationToken, EncodedFrame?>? stills = null) =>
         new(SessionId, Key(), (frame, _) =>
         {
