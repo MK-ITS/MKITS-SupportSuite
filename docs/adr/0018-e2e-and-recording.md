@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-17
+- **Details:** contents, cryptography, transport and playback in [ADR-0031](0031-recording-format.md)
 
 ## Context
 

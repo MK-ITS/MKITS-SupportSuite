@@ -115,6 +115,8 @@ delta frames until the next keyframe.
 5. **Permanent agents** additionally sign their ephemeral key with their long-term device key (`KeyExchange.device_signature`, ECDSA P-256 / SHA-256, IEEE P1363); the viewer verifies it against the device key registered at enrollment (the viewer page embeds it as `data-device-key`) and refuses the session plane with `DEVICE_SIGNATURE_INVALID` otherwise. This binds the E2E keys to the enrolled device – a relay that swaps keys is detected as long as the server that stored the device key was not compromised at enrollment time.
 6. Rekeying: a new key exchange is performed every 2^32 frames per direction or 24 h, whichever comes first.
 
+7. **Recordings** (ADR-0031, reference: [`Common/Crypto/RecordingCrypto.cs`](../src/Common/MKITS.SupportSuite.Common/Crypto/RecordingCrypto.cs)): when `SessionAssigned.recording` is set, the agent creates an ephemeral ECDH P-256 key and a 32-byte random salt and derives `key = HKDF-SHA256(ECDH(agent_eph, server_recording_pub), salt, info = "mkits/v0/recording" || session_id || key_id || agent_pub || server_pub)` (length-prefixed as above). Each serialized `RecordingEntry` (`recording.proto`) is sealed with AES-256-GCM, nonce `0 (u32) ‖ sequence (u64 BE)`, associated data `session_id ‖ sequence (u64 BE)`, sequence 1, 2, 3 …, and sent to the server in `Frame.recording_data` (`RecordingData`; the first one carries `RecordingHeader`). The server never forwards it.
+
 P-256 is chosen over X25519 because it is available in WebCrypto in all supported browsers, in .NET on every platform and on Android 10+.
 
 ## 7. Errors
@@ -125,5 +127,5 @@ P-256 is chosen over X25519 because it is available in WebCrypto in all supporte
 
 - Unknown fields are ignored (Protobuf default) – allows adding fields in minor versions.
 - Unknown message types and channels are ignored and logged at debug level.
-- Version history: **0.1** initial schema; **0.2** adds `Authenticate.resume`, `AuthResult.resume_token`, `ConsentRequest.viewer_id`, `ConsentResponse.viewer_id`; **0.3** adds `ViewerJoined.permissions` and implements enrollment, device signatures and presence on the server.
+- Version history: **0.1** initial schema; **0.2** adds `Authenticate.resume`, `AuthResult.resume_token`, `ConsentRequest.viewer_id`, `ConsentResponse.viewer_id`; **0.3** adds `ViewerJoined.permissions` and implements enrollment, device signatures and presence on the server; **0.4** adds `SessionAssigned.recording_key`, `Frame.recording_data` (`RecordingData`, `RecordingHeader`) and `recording.proto` (ADR-0031; capability `recording.v0`).
 - Peers announce optional features in `Hello.capabilities` (e.g. `video.h264`, `video.jpeg`, `shell.conpty`, `clipboard.files`); features are only used if both sides announce them.
