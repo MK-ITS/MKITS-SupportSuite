@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using Google.Protobuf;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Server.Features.Audit;
+using MKITS.SupportSuite.Server.Infrastructure.Configuration;
+using MKITS.SupportSuite.Server.Infrastructure.Data;
+
+namespace MKITS.SupportSuite.Server.Features.Recordings;
+
+/// <summary>What happened to a recording chunk.</summary>
+public enum RecordingAppendResult
+{
+    Stored,
+
+    /// <summary>The recording reached its size limit; the chunk was dropped.</summary>
+    Truncated,
+
+    /// <summary>Malformed, out of order or for an unknown key – a misbehaving agent.</summary>
+    Rejected,
+}
+
+/// <summary>
+/// Writes the encrypted chunks agents send (ADR-0031) to one file per recording – each chunk is the serialized
+/// <c>RecordingData</c> after a 4-byte little-endian length – and keeps the database row. The server never decrypts
+/// here; it only checks the framing: the first chunk is sequence 1 with a header for a key the server has, the
+/// following ones strictly increase. A new sequence 1 (an agent that restarted) starts a new recording.
+/// </summary>
+public sealed class RecordingStore(
+    DataDirectory dataDirectory,
+    IDbContextFactory<MkitsDbContext> dbFactory,
+    IOptionsMonitor<RecordingOptions> options,
+    RecordingKeyStore keys,
+    IAuditLog auditLog,
+    TimeProvider timeProvider) : IAsyncDisposable
+{
+    /// <summary>Same as the largest frame (docs/protocol.md §1); a still image of a large screen fits.</summary>
+    internal const int MaxChunkBytes = 1024 * 1024;
+
+    private readonly ConcurrentDictionary<Guid, Writer> _writers = new();
+
+    /// <summary>Stores one chunk of the session's recording. Calls for one session must not overlap.</summary>
+    public async Task<RecordingAppendResult> AppendAsync(Guid sessionId, RecordingData data, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        if (data.Ciphertext.Length is < 16 or > MaxChunkBytes)
+        {
+            return RecordingAppendResult.Rejected;
+        }
+
+        if (data.Sequence == 1)
+        {
+            if (!IsValidHeader(data.Header))
+            {
+                return RecordingAppendResult.Rejected;
+            }
+
+            await CompleteAsync(sessionId, cancellationToken).ConfigureAwait(false);
+            _writers[sessionId] = await StartAsync(sessionId, data.Header.KeyId, cancellationToken).ConfigureAwait(false);
+        }
+        else if (data.Header is not null)
+        {
+            return RecordingAppendResult.Rejected; // the header belongs to the first chunk only
+        }
+
+        if (!_writers.TryGetValue(sessionId, out var writer) || data.Sequence <= writer.LastSequence)
+        {
+            return RecordingAppendResult.Rejected;
+        }
+
+        var bytes = data.ToByteArray();
+        if (writer.Size + 4 + bytes.Length > options.CurrentValue.MaxBytesPerSession)
+        {
+            if (!writer.Truncated)
+            {
+                writer.Truncated = true;
+                await auditLog.WriteAsync(new AuditEntry(
+                    AuditEventTypes.RecordingTruncated, AuditActorType.System, TargetType: "recording", TargetId: writer.Id.ToString(),
+                    Details: new Dictionary<string, string?> { ["session"] = sessionId.ToString() }), cancellationToken).ConfigureAwait(false);
+            }
+
+            return RecordingAppendResult.Truncated;
+        }
+
+        var prefix = new byte[4];
+        BinaryPrimitives.WriteInt32LittleEndian(prefix, bytes.Length);
+        await writer.File.WriteAsync(prefix, cancellationToken).ConfigureAwait(false);
+        await writer.File.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+        await writer.File.FlushAsync(cancellationToken).ConfigureAwait(false);
+        writer.Size += 4 + bytes.Length;
+        writer.LastSequence = data.Sequence;
+        return RecordingAppendResult.Stored;
+    }
+
+    /// <summary>The session ended (or its recording restarted): closes the file and records size and end.</summary>
+    public async Task CompleteAsync(Guid sessionId, CancellationToken cancellationToken = default)
+    {
+        if (!_writers.TryRemove(sessionId, out var writer))
+        {
+            return;
+        }
+
+        await writer.File.DisposeAsync().ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await db.Recordings.Where(r => r.Id == writer.Id).ExecuteUpdateAsync(
+            update => update
+                .SetProperty(r => r.SizeBytes, writer.Size)
+                .SetProperty(r => r.Truncated, writer.Truncated)
+                .SetProperty(r => r.EndedAt, timeProvider.GetUtcNow()),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var sessionId in _writers.Keys.ToList())
+        {
+            await CompleteAsync(sessionId).ConfigureAwait(false);
+        }
+    }
+
+    internal string PathOf(Recording recording) => Path.Combine(dataDirectory.RecordingsPath, recording.FileName);
+
+    private bool IsValidHeader(RecordingHeader? header) =>
+        header is not null
+        && RecordingKeyStore.IsKeyId(header.KeyId)
+        && header.KeyId == keys.Current().KeyId
+        && header.AgentPublicKey.Length is > 0 and <= 200
+        && header.Salt.Length == 32;
+
+    private async Task<Writer> StartAsync(Guid sessionId, string keyId, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var recording = new Recording
+        {
+            Id = Guid.CreateVersion7(),
+            SessionId = sessionId,
+            KeyId = keyId,
+            CreatedAt = now,
+            ExpiresAt = now.AddDays(options.CurrentValue.RetentionDays),
+        };
+        recording.FileName = recording.Id.ToString("N") + ".mkrec";
+
+        Directory.CreateDirectory(dataDirectory.RecordingsPath);
+        var fileOptions = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Options = FileOptions.Asynchronous };
+        if (!OperatingSystem.IsWindows())
+        {
+            fileOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        var file = new FileStream(PathOf(recording), fileOptions);
+        try
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            db.Recordings.Add(recording);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            await file.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        await auditLog.WriteAsync(new AuditEntry(
+            AuditEventTypes.RecordingStarted, AuditActorType.System, TargetType: "recording", TargetId: recording.Id.ToString(),
+            Details: new Dictionary<string, string?> { ["session"] = sessionId.ToString(), ["key"] = keyId }), cancellationToken).ConfigureAwait(false);
+        return new Writer(recording.Id, file);
+    }
+
+    private sealed class Writer(Guid id, FileStream file)
+    {
+        public Guid Id { get; } = id;
+
+        public FileStream File { get; } = file;
+
+        public long Size { get; set; }
+
+        public ulong LastSequence { get; set; }
+
+        public bool Truncated { get; set; }
+    }
+}
+
+/// <summary>Deletes recordings after their retention period (hourly) and writes an audit entry for each.</summary>
+public sealed class RecordingRetention(
+    IDbContextFactory<MkitsDbContext> dbFactory,
+    RecordingStore store,
+    IAuditLog auditLog,
+    TimeProvider timeProvider) : BackgroundService
+{
+    private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
+
+    /// <summary>One pass; returns the number of deleted recordings.</summary>
+    public async Task<int> DeleteExpiredAsync(CancellationToken cancellationToken)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var now = timeProvider.GetUtcNow();
+        var expired = await db.Recordings.Where(r => r.ExpiresAt <= now).ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var recording in expired)
+        {
+            File.Delete(store.PathOf(recording)); // no error if it is already gone
+            db.Recordings.Remove(recording);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await auditLog.WriteAsync(new AuditEntry(
+                AuditEventTypes.RecordingDeleted, AuditActorType.System, TargetType: "recording", TargetId: recording.Id.ToString(),
+                Details: new Dictionary<string, string?> { ["session"] = recording.SessionId.ToString(), ["reason"] = "retention" }),
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return expired.Count;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(Interval, timeProvider);
+        do
+        {
+            await DeleteExpiredAsync(stoppingToken).ConfigureAwait(false);
+        }
+        while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+    }
+}

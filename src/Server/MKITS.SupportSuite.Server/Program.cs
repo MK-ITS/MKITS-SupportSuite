@@ -9,6 +9,7 @@ using MKITS.SupportSuite.Server.Features.Downloads;
 using MKITS.SupportSuite.Server.Features.Identity;
 using MKITS.SupportSuite.Server.Features.IpBans;
 using MKITS.SupportSuite.Server.Features.Notifications;
+using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Features.Relay;
 using MKITS.SupportSuite.Server.Features.Sessions;
 using MKITS.SupportSuite.Server.Infrastructure;
@@ -28,6 +29,7 @@ builder.Services
     .AddMkitsMetrics(builder.Configuration)
     .AddMkitsNotifications(builder.Configuration)
     .AddMkitsSessions(builder.Configuration)
+    .AddMkitsRecordings(builder.Configuration)
     .AddMkitsDevices()
     .AddMkitsRelay()
     .AddMkitsDownloads()

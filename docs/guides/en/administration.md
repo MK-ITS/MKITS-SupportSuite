@@ -214,7 +214,9 @@ Environment variables (`Section__Key`) override settings from the admin UI. ✅ 
 | `Mkits__Smtp__Host`, `__Port` (587), `__Security` (StartTls), `__UserName`, `__Password`, `__From` | – | ✅ | e-mail (section 8); empty Host = disabled |
 | `Mkits__Smtp__MaxNotificationsPerHour` | `20` | ✅ | flood protection |
 | `Mkits__Retention__AuditLogDays` | `365` | 🔜 | audit log retention |
-| `Mkits__Retention__RecordingDays` | `30` | 🔜 | recording retention |
+| `Mkits__Recording__AdHoc` | `Off` | 🔜 | `Off` or `Required`: record every ad-hoc session (ADR-0031). Agents that cannot record are refused – leave it `Off` until the agents with recording are released |
+| `Mkits__Recording__RetentionDays` | `30` | ✅ | recordings are deleted after this many days |
+| `Mkits__Recording__MaxBytesPerSession` | `2147483648` | ✅ | size limit of one recording; the rest is dropped (audited as `recording.truncated`) |
 | `Mkits__Retention__FailedAttemptDays` | `30` | 🔜 | failed-attempt records |
 
 ## 11. Data stored (privacy)

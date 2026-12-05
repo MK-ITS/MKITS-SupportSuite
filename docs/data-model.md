@@ -112,10 +112,11 @@ Online/offline is **not** stored – it is derived from the live connection regi
 |---|---|---|
 | Id | Guid | |
 | SessionId | Guid | |
-| FilePath | string | relative to `/data/recordings` |
+| FileName | string | file in `/data/recordings` (`<id>.mkrec`: length-prefixed `RecordingData` chunks as the agent sent them, ADR-0031) |
 | SizeBytes | long | |
-| KeyId | string | recording key used |
-| CreatedAt, ExpiresAt | DateTimeOffset | retention |
+| KeyId | string | recording key used (`/data/keys/recording/<KeyId>.pem`) |
+| Truncated | bool | the size limit was reached |
+| CreatedAt, EndedAt, ExpiresAt | DateTimeOffset | retention: deleted after `ExpiresAt` |
 
 ### AuditEvent *(append-only)*
 

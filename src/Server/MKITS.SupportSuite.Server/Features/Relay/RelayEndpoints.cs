@@ -115,6 +115,9 @@ public sealed partial class RelayConnectionHandler(
             return Fail(peer, ErrorCodes.ProtocolMismatch, $"server speaks {ProtocolVersion.AsString}");
         }
 
+        // Only known, short names matter; a flood of entries is cut off.
+        peer.Capabilities = hello.Hello.Capabilities.Take(32).Where(c => c.Length <= 64).ToHashSet(StringComparer.Ordinal);
+
         var nonce = RandomNumberGenerator.GetBytes(32);
         peer.Send(new Frame
         {

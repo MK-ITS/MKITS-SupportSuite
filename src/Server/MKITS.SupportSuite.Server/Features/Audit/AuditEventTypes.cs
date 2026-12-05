@@ -45,4 +45,8 @@ public static class AuditEventTypes
     public const string DeviceDisabled = "device.disabled";
     public const string DeviceEnabled = "device.enabled";
     public const string DeviceRemoved = "device.removed";
+
+    public const string RecordingStarted = "recording.started";
+    public const string RecordingTruncated = "recording.truncated";
+    public const string RecordingDeleted = "recording.deleted";
 }

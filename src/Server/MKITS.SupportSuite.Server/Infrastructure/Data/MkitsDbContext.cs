@@ -8,6 +8,7 @@ using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.Devices;
 using MKITS.SupportSuite.Server.Features.Identity;
 using MKITS.SupportSuite.Server.Features.IpBans;
+using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Features.Sessions;
 
 namespace MKITS.SupportSuite.Server.Infrastructure.Data;
@@ -34,6 +35,8 @@ public sealed class MkitsDbContext(DbContextOptions<MkitsDbContext> options)
     public DbSet<Device> Devices => Set<Device>();
 
     public DbSet<EnrollmentToken> EnrollmentTokens => Set<EnrollmentToken>();
+
+    public DbSet<Recording> Recordings => Set<Recording>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -146,6 +149,15 @@ public sealed class MkitsDbContext(DbContextOptions<MkitsDbContext> options)
             token.HasOne<MkitsUser>().WithMany().HasForeignKey(t => t.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
             token.HasIndex(t => t.TokenHash).IsUnique();
             token.HasIndex(t => t.GroupId);
+        });
+
+        builder.Entity<Recording>(recording =>
+        {
+            recording.ToTable("Recordings");
+            recording.Property(r => r.FileName).HasMaxLength(64).IsRequired();
+            recording.Property(r => r.KeyId).HasMaxLength(32).IsRequired();
+            recording.HasIndex(r => r.SessionId);
+            recording.HasIndex(r => r.ExpiresAt);
         });
     }
 }

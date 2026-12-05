@@ -18,6 +18,7 @@
   <data name="Status_Reconnecting" xml:space="preserve"><value>Connection interrupted – reconnecting …</value></data>
   <data name="Status_Ended" xml:space="preserve"><value>The session has ended.</value></data>
   <data name="Error_CODE_INVALID" xml:space="preserve"><value>The session code is not valid. Please ask your supporter for a new code.</value></data>
+  <data name="Error_RECORDING_UNSUPPORTED" xml:space="preserve"><value>This session has to be recorded, but this version of the support program cannot record. Please download the current version from the support page.</value></data>
   <data name="Error_CODE_EXPIRED" xml:space="preserve"><value>The session code has expired. Please ask your supporter for a new code.</value></data>
   <data name="Error_IP_BLOCKED" xml:space="preserve"><value>Your network address is blocked by the server.</value></data>
   <data name="Error_PROTOCOL_MISMATCH" xml:space="preserve"><value>This client version does not match the server. Please download it again.</value></data>
