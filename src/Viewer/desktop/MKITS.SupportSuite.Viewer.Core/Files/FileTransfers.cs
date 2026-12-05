@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using Google.Protobuf;
+using MKITS.SupportSuite.Common.Files;
+using MKITS.SupportSuite.Common.Protocol.V0;
+
+namespace MKITS.SupportSuite.Viewer.Core.Files;
+
+/// <summary>What the viewer UI does for file transfers.</summary>
+public interface IFileTransferUi
+{
+    /// <summary>Folder for received files (e.g. the supporter's Downloads folder).</summary>
+    string DownloadDirectory { get; }
+
+    /// <summary>The customer offers a file; <paramref name="fileName"/> is already sanitized. <c>true</c> accepts it.</summary>
+    Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken);
+
+    /// <summary>Progress of a transfer in either direction.</summary>
+    void OnProgress(string fileName, long done, long total);
+
+    /// <summary>A file from the customer was received completely, verified and saved.</summary>
+    void OnFileReceived(string path);
+
+    /// <summary>A transfer failed or was cancelled.</summary>
+    void OnTransferFailed(string fileName, string reason);
+}
+
+/// <summary>
+/// The supporter's side of file transfers (docs/protocol.md §5, threat T14) – the same rules as the agent and the
+/// browser viewer: incoming files only after the supporter agreed, names sanitized, chunks in order and within the
+/// announced size, SHA-256 verified, the final name only after verification, nothing overwritten or opened.
+/// </summary>
+/// <remarks>
+/// <see cref="HandleAsync"/> is called for file payloads one at a time, in order; the confirmation question runs in the
+/// background so it never holds up other payloads.
+/// </remarks>
+public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<bool>> send, IFileTransferUi ui, TimeProvider? timeProvider = null) : IDisposable
+{
+    internal const int MaxConcurrentIncoming = 3;
+    internal static readonly TimeSpan DecisionTimeout = TimeSpan.FromMinutes(2);
+
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly ConcurrentDictionary<string, Incoming> _incoming = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _decisions = new(StringComparer.Ordinal);
+    private int _offers;
+
+    /// <summary>Handles a file payload from the agent.</summary>
+    public async Task HandleAsync(SessionPayload payload, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+
+        switch (payload.BodyCase)
+        {
+            case SessionPayload.BodyOneofCase.FileOffer:
+                _ = OfferInBackgroundAsync(payload.FileOffer, cancellationToken);
+                break;
+            case SessionPayload.BodyOneofCase.FileChunk:
+                await OnChunkAsync(payload.FileChunk, cancellationToken).ConfigureAwait(false);
+                break;
+            case SessionPayload.BodyOneofCase.FileComplete:
+                await OnCompleteAsync(payload.FileComplete, cancellationToken).ConfigureAwait(false);
+                break;
+            case SessionPayload.BodyOneofCase.FileDecision:
+                if (_decisions.TryRemove(payload.FileDecision.TransferId, out var decision))
+                {
+                    decision.TrySetResult(payload.FileDecision.Accepted);
+                }
+
+                break;
+            case SessionPayload.BodyOneofCase.FileCancel:
+                if (_incoming.TryRemove(payload.FileCancel.TransferId, out var cancelled))
+                {
+                    cancelled.Discard();
+                    ui.OnTransferFailed(cancelled.FileName, "cancelled");
+                }
+
+                if (_decisions.TryRemove(payload.FileCancel.TransferId, out var waiting))
+                {
+                    waiting.TrySetResult(false);
+                }
+
+                break;
+            default:
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Offers a local file to the customer and sends it if they accept within two minutes. Returns <c>true</c> if the
+    /// file was sent completely.
+    /// </summary>
+    public async Task<bool> SendFileAsync(string path, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+
+        var info = new FileInfo(path);
+        if (!info.Exists || info.Length > TransferFiles.MaxFileSize)
+        {
+            return false;
+        }
+
+        var name = TransferFiles.SanitizeFileName(info.Name);
+        var transferId = Guid.NewGuid().ToString("N");
+        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _decisions[transferId] = decision;
+        try
+        {
+            if (!await send(new SessionPayload { FileOffer = new FileOffer { TransferId = transferId, Name = name, Size = (ulong)info.Length } }, cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            bool accepted;
+            try
+            {
+                accepted = await decision.Task.WaitAsync(DecisionTimeout, _timeProvider, cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                accepted = false;
+            }
+
+            return accepted && await StreamFileAsync(transferId, name, info, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _decisions.TryRemove(transferId, out _);
+        }
+    }
+
+    /// <summary>Deletes partly received files (session over or window closed).</summary>
+    public void Dispose()
+    {
+        foreach (var key in _incoming.Keys.ToList())
+        {
+            if (_incoming.TryRemove(key, out var transfer))
+            {
+                transfer.Discard();
+            }
+        }
+
+        foreach (var decision in _decisions.Values)
+        {
+            decision.TrySetResult(false);
+        }
+    }
+
+    private async Task<bool> StreamFileAsync(string transferId, string name, FileInfo info, CancellationToken cancellationToken)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[TransferFiles.ChunkSize];
+        var stream = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, TransferFiles.ChunkSize, useAsync: true);
+        await using (stream.ConfigureAwait(false))
+        {
+            long offset = 0;
+            int read;
+            while ((read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                if (offset + read > info.Length)
+                {
+                    break; // the file grew while sending: the offer announced its old size
+                }
+
+                hash.AppendData(buffer, 0, read);
+                var chunk = new FileChunk { TransferId = transferId, Offset = (ulong)offset, Data = ByteString.CopyFrom(buffer, 0, read) };
+                if (!await send(new SessionPayload { FileChunk = chunk }, cancellationToken).ConfigureAwait(false))
+                {
+                    return false;
+                }
+
+                offset += read;
+                ui.OnProgress(name, offset, info.Length);
+            }
+        }
+
+        return await send(new SessionPayload
+        {
+            FileComplete = new FileComplete { TransferId = transferId, Sha256 = ByteString.CopyFrom(hash.GetHashAndReset()) },
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task OfferInBackgroundAsync(FileOffer offer, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await OnOfferAsync(offer, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException or ObjectDisposedException)
+        {
+            ui.OnTransferFailed(TransferFiles.SanitizeFileName(offer.Name), "io");
+        }
+    }
+
+    private async Task OnOfferAsync(FileOffer offer, CancellationToken cancellationToken)
+    {
+        var name = TransferFiles.SanitizeFileName(offer.Name);
+
+        // Open questions and running transfers are limited together: a flood of offers must not open a flood of dialogs.
+        var acceptable = TransferFiles.IsValidTransferId(offer.TransferId) && !_incoming.ContainsKey(offer.TransferId)
+            && offer.Size <= TransferFiles.MaxFileSize && _incoming.Count + Volatile.Read(ref _offers) < MaxConcurrentIncoming;
+        var accepted = false;
+        if (acceptable)
+        {
+            Interlocked.Increment(ref _offers);
+            try
+            {
+                accepted = await ui.ConfirmIncomingAsync(name, (long)offer.Size, cancellationToken).ConfigureAwait(false);
+                if (accepted)
+                {
+                    var directory = ui.DownloadDirectory;
+                    Directory.CreateDirectory(directory);
+                    // The temporary name contains nothing from the peer except the sanitized file name.
+                    var partPath = Path.Combine(directory, $"{name}.{Guid.NewGuid():N}{TransferFiles.PartSuffix}");
+                    var stream = new FileStream(partPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, TransferFiles.ChunkSize, useAsync: true);
+                    _incoming[offer.TransferId] = new Incoming(name, (long)offer.Size, partPath, stream, directory);
+                }
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _offers);
+            }
+        }
+
+        await send(new SessionPayload { FileDecision = new FileDecision { TransferId = offer.TransferId, Accepted = accepted } }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task OnChunkAsync(FileChunk chunk, CancellationToken cancellationToken)
+    {
+        if (!_incoming.TryGetValue(chunk.TransferId, out var transfer))
+        {
+            return;
+        }
+
+        if ((long)chunk.Offset != transfer.Received || chunk.Data.Length > TransferFiles.ChunkSize || transfer.Received + chunk.Data.Length > transfer.Size)
+        {
+            await FailAsync(chunk.TransferId, transfer, "invalid_chunk", cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            await transfer.WriteAsync(chunk.Data.Memory, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await FailAsync(chunk.TransferId, transfer, "io", cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        ui.OnProgress(transfer.FileName, transfer.Received, transfer.Size);
+    }
+
+    private async Task OnCompleteAsync(FileComplete complete, CancellationToken cancellationToken)
+    {
+        if (!_incoming.TryRemove(complete.TransferId, out var transfer))
+        {
+            return;
+        }
+
+        var digest = await transfer.FinishAsync().ConfigureAwait(false);
+        if (transfer.Received != transfer.Size || !CryptographicOperations.FixedTimeEquals(digest, complete.Sha256.Span))
+        {
+            transfer.Discard();
+            ui.OnTransferFailed(transfer.FileName, "checksum");
+            await send(new SessionPayload { FileCancel = new FileCancel { TransferId = complete.TransferId, Reason = "checksum" } }, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            var finalPath = TransferFiles.UniquePath(transfer.Directory, transfer.FileName);
+            File.Move(transfer.PartPath, finalPath);
+            transfer.Dispose();
+            ui.OnFileReceived(finalPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            transfer.Discard();
+            ui.OnTransferFailed(transfer.FileName, "io");
+        }
+    }
+
+    private async Task FailAsync(string transferId, Incoming transfer, string reason, CancellationToken cancellationToken)
+    {
+        _incoming.TryRemove(transferId, out _);
+        transfer.Discard();
+        ui.OnTransferFailed(transfer.FileName, reason);
+        await send(new SessionPayload { FileCancel = new FileCancel { TransferId = transferId, Reason = reason } }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private sealed class Incoming(string fileName, long size, string partPath, FileStream stream, string directory) : IDisposable
+    {
+        private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+        public string FileName { get; } = fileName;
+
+        public long Size { get; } = size;
+
+        public string PartPath { get; } = partPath;
+
+        public string Directory { get; } = directory;
+
+        public long Received { get; private set; }
+
+        /// <summary>Called from the ordered payload loop only.</summary>
+        public async Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken)
+        {
+            await stream.WriteAsync(data, cancellationToken).ConfigureAwait(false);
+            _hash.AppendData(data.Span);
+            Received += data.Length;
+        }
+
+        public async Task<byte[]> FinishAsync()
+        {
+            await stream.FlushAsync().ConfigureAwait(false);
+            await stream.DisposeAsync().ConfigureAwait(false);
+            return _hash.GetHashAndReset();
+        }
+
+        public void Dispose()
+        {
+            stream.Dispose();
+            _hash.Dispose();
+        }
+
+        public void Discard()
+        {
+            Dispose();
+            try
+            {
+                File.Delete(PartPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // best effort; the .mkits-part file is harmless
+            }
+        }
+    }
+}

@@ -8,6 +8,7 @@ Code shared by the server, the agents and the native viewer. No dependencies on 
 | `Crypto` | `SessionCrypto`: ECDH P-256 key agreement, HKDF, AES-256-GCM per channel and direction with replay protection, security code (ADR-0018), `DeviceSignatures` (viewers check the enrolled device's signature over the agent's ephemeral key); checked against the shared test vector `proto/testvectors/e2e-v0.json`, which the browser viewer uses too |
 | `Transport` | `FrameSocket` (one frame per WebSocket message, serialized sends), `IWebSocketConnector` (`ClientWebSocketConnector` in production, a test-server connector in tests) – used by the agents and the native viewer |
 | `Viewer` | `ViewerLaunchLink`: the `mkits-viewer://` link that starts the native viewer (ADR-0032) – built by the server, parsed and validated by the viewer |
+| `Files` | `TransferFiles`: rules for received files shared by the agents and the native viewer – name sanitizing, transfer ids, chunk and size limits, never overwriting |
 | `Sessions` | session code format, ad-hoc client file names (code and host in the name) |
 | `ProductInfo.cs` | product name and version |
 

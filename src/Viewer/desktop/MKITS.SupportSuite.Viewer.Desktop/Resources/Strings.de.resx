@@ -69,4 +69,18 @@ Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Se
   <data name="Sessions_EndReason_max_duration" xml:space="preserve"><value>Höchstdauer erreicht</value></data>
   <data name="Sessions_EndReason_server_restart" xml:space="preserve"><value>Server neu gestartet</value></data>
   <data name="Sessions_EndReason_device_disabled" xml:space="preserve"><value>Gerät deaktiviert oder entfernt</value></data>
+  <data name="Viewer_ClipboardSend" xml:space="preserve"><value>Zwischenablage senden</value></data>
+  <data name="Viewer_ClipboardCopy" xml:space="preserve"><value>Zwischenablage des Kunden kopieren</value></data>
+  <data name="Viewer_ClipboardReceived" xml:space="preserve"><value>Die Zwischenablage des Kunden ist angekommen; „Zwischenablage des Kunden kopieren“ übernimmt sie in Ihre.</value></data>
+  <data name="Viewer_FileSend" xml:space="preserve"><value>Datei senden</value></data>
+  <data name="Viewer_FileConfirm_Title" xml:space="preserve"><value>Eingehende Datei</value></data>
+  <data name="Viewer_FileConfirm_Text" xml:space="preserve"><value>Der Kunde sendet „{0}“ ({1}). In {2} speichern?</value></data>
+  <data name="Viewer_FileAccept" xml:space="preserve"><value>Annehmen</value></data>
+  <data name="Viewer_FileDecline" xml:space="preserve"><value>Ablehnen</value></data>
+  <data name="Viewer_FileReceived" xml:space="preserve"><value>Gespeichert: {0}</value></data>
+  <data name="Viewer_FileFailed" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0} ({1})</value></data>
+  <data name="Viewer_FileOffering" xml:space="preserve"><value>Biete {0} dem Kunden an …</value></data>
+  <data name="Viewer_FileSent" xml:space="preserve"><value>Gesendet: {0}</value></data>
+  <data name="Viewer_FileNotSent" xml:space="preserve"><value>Nicht gesendet (abgelehnt oder fehlgeschlagen): {0}</value></data>
+  <data name="Viewer_FileProgress" xml:space="preserve"><value>{0}: {1} %</value></data>
 </root>
