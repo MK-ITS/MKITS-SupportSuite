@@ -101,7 +101,7 @@ public sealed class RecordingTests : IAsyncLifetime, IDisposable
         var created = Assert.IsType<CreatedSession>((await factory.Services.GetRequiredService<SessionService>().CreateAdHocAsync(supporter.Id, null, choice)).Session);
 
         var (agent, _, assigned) = await TestPeer.ConnectAgentAsync(factory.Server, created.Code, RecordingSetup.Capability);
-        await using var _ = agent;
+        await using var agentHandle = agent;
 
         Assert.Equal(recorded, assigned.Recording);
     }

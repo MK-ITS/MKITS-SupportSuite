@@ -40,7 +40,6 @@
 | Name | string | unique, e.g. customer name |
 | Description | string? | |
 | ConsentPolicy | enum `Ask`, `Notify`, `Silent` | ADR-0014 |
-| RecordingPolicy | enum `Off`, `Optional`, `Required` | ADR-0018 – added with recordings (Phase 13) |
 | RequireEnrollmentApproval | bool | new devices wait for Admin approval |
 | RecordingPolicy | enum `Off`, `Optional`, `Required` | ADR-0031 |
 
@@ -97,7 +96,6 @@ Online/offline is **not** stored – it is derived from the live connection regi
 | AgentMachineName, AgentIp | string? | |
 | CreatedAt, StartedAt, EndedAt | DateTimeOffset? | |
 | EndReason | string? | |
-| Recorded | bool | |
 | BytesRelayed | long | |
 
 ### SessionParticipant

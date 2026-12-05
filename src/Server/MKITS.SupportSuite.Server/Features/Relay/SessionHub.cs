@@ -146,14 +146,14 @@ public sealed partial class SessionHub : IDisposable
         return true;
     }
 
-    /// <summary>
-    /// Binds the online, idle device to a new permanent session created by <see cref="DeviceSessionLauncher"/>.
-    /// Returns <c>false</c> if the device is offline or already in a session.
-    /// </summary>
     /// <summary>Whether the online device announced <paramref name="capability"/> (e.g. <c>recording.v0</c>).</summary>
     public bool DeviceSupports(Guid deviceId, string capability) =>
         _devices.TryGetValue(deviceId, out var device) && device.Connection.Capabilities.Contains(capability);
 
+    /// <summary>
+    /// Binds the online, idle device to a new permanent session created by <see cref="DeviceSessionLauncher"/>.
+    /// Returns <c>false</c> if the device is offline, already in a session, or cannot record a recorded session.
+    /// </summary>
     public async Task<bool> StartDeviceSessionAsync(Guid sessionId, Guid deviceId, string operatorName, CancellationToken cancellationToken)
     {
         var facts = await _sessionService.GetFactsAsync(sessionId, cancellationToken).ConfigureAwait(false);
