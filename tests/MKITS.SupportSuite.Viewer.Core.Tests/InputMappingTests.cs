@@ -55,10 +55,10 @@ public sealed class InputMappingTests
     {
         // 1920×1080 in a 1000×1000 element: full width, 562.5 high, centered vertically.
         var (left, top, width, height) = InputMapping.ContentBox(1000, 1000, 1920, 1080);
-        Assert.Equal(0, left);
-        Assert.Equal(1000, width);
-        Assert.Equal(562.5, height);
-        Assert.Equal((1000 - 562.5) / 2, top);
+        Assert.Equal(0, left, precision: 9);
+        Assert.Equal(1000, width, precision: 9);
+        Assert.Equal(562.5, height, precision: 9);
+        Assert.Equal((1000 - 562.5) / 2, top, precision: 9);
 
         Assert.Equal((0d, 0d, 800d, 600d), InputMapping.ContentBox(800, 600, 0, 0));
     }
