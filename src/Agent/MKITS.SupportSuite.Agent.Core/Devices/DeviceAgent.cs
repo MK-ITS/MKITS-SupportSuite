@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MKITS.SupportSuite.Agent.Core.Connection;
 using MKITS.SupportSuite.Agent.Core.Logging;
+using MKITS.SupportSuite.Agent.Core.Recording;
 using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Common;
 using MKITS.SupportSuite.Common.Protocol;
@@ -292,7 +293,7 @@ public sealed class DeviceAgent : IAsyncDisposable
                 Role = PeerRole.Agent,
                 Platform = _options.Platform,
                 ProductVersion = ProductInfo.Version,
-                Capabilities = { _options.Capabilities },
+                Capabilities = { _options.Capabilities, SessionRecorder.Capability },
             },
         }, cancellationToken).ConfigureAwait(false);
 

@@ -6,7 +6,9 @@ using Google.Protobuf;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MKITS.SupportSuite.Agent.Core.Connection;
+using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Core.Logging;
+using MKITS.SupportSuite.Agent.Core.Recording;
 using MKITS.SupportSuite.Common.Crypto;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
@@ -24,16 +26,25 @@ internal sealed class SessionEngine : ISessionContext
     private readonly IReadOnlyList<ISessionChannelHandler> _handlers;
     private readonly string _serverHost;
     private readonly Func<byte[], byte[]>? _signEphemeralKey;
+    private readonly Func<CancellationToken, EncodedFrame?>? _recordingStills;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger _log;
     private readonly ConcurrentDictionary<string, ViewerState> _viewers = new(StringComparer.Ordinal);
     private FrameSocket? _socket;
     private string? _sessionId;
     private string _operatorName = string.Empty;
+    private SessionRecorder? _recorder;
 
-    /// <summary>Permanent devices pass <c>signEphemeralKey</c> to sign their ephemeral key with the device key (docs/protocol.md §6.5).</summary>
+    /// <summary>
+    /// Permanent devices pass <c>signEphemeralKey</c> to sign their ephemeral key with the device key (docs/protocol.md
+    /// §6.5); <c>recordingStills</c> captures screen stills when the session is recorded (ADR-0031).
+    /// </summary>
     public SessionEngine(
-        IAgentUserInterface ui, IReadOnlyList<ISessionChannelHandler> handlers, string serverHost, Func<byte[], byte[]>? signEphemeralKey = null, ILogger? logger = null)
+        IAgentUserInterface ui, IReadOnlyList<ISessionChannelHandler> handlers, string serverHost, Func<byte[], byte[]>? signEphemeralKey = null,
+        ILogger? logger = null, Func<CancellationToken, EncodedFrame?>? recordingStills = null, TimeProvider? timeProvider = null)
     {
+        _recordingStills = recordingStills;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _log = logger ?? NullLogger.Instance;
         _ui = ui;
         _handlers = handlers;
@@ -72,6 +83,7 @@ internal sealed class SessionEngine : ISessionContext
 
                 _sessionId = frame.SessionAssigned.SessionId;
                 _operatorName = frame.SessionAssigned.OperatorName;
+                StartRecording(frame.SessionAssigned);
                 _ui.OnSessionAssigned(_operatorName, frame.SessionAssigned.ConsentPolicy);
                 _ui.OnStatusChanged(AgentStatus.WaitingForSupporter, _operatorName);
                 return true;
@@ -82,6 +94,7 @@ internal sealed class SessionEngine : ISessionContext
                 var joined = frame.ViewerJoined;
                 var permissions = ParsePermissions(joined.Permissions);
                 _viewers[joined.ViewerId] = new ViewerState(joined.ViewerId, joined.DisplayName, permissions);
+                _recorder?.RecordEvent("viewer_joined", joined.DisplayName);
                 if (_log.IsEnabled(LogLevel.Information))
                 {
                     _log.ViewerJoined(joined.DisplayName, string.Join(", ", ChannelPermissions.ToNames(permissions)));
@@ -92,6 +105,7 @@ internal sealed class SessionEngine : ISessionContext
                 if (_viewers.TryRemove(frame.ViewerLeft.ViewerId, out var left))
                 {
                     _log.ViewerLeft(left.DisplayName);
+                    _recorder?.RecordEvent("viewer_left", left.DisplayName);
                     NotifyViewerGone(left.Id);
                     left.Dispose();
                 }
@@ -119,6 +133,7 @@ internal sealed class SessionEngine : ISessionContext
         ResetViewers();
         _sessionId = null;
         _operatorName = string.Empty;
+        StopRecording();
     }
 
     /// <inheritdoc />
@@ -133,6 +148,7 @@ internal sealed class SessionEngine : ISessionContext
             return;
         }
 
+        _recorder?.RecordOutgoing(payload);
         var channel = (uint)PayloadChannels.For(payload);
         var required = ChannelPermissions.Required(channel);
         var plaintext = payload.ToByteArray();
@@ -219,7 +235,7 @@ internal sealed class SessionEngine : ISessionContext
         try
         {
             granted = await _ui.RequestConsentAsync(
-                new ConsentPrompt(_serverHost, _operatorName, request.SupporterDisplayName, request.RequestedPermissions.ToList()),
+                new ConsentPrompt(_serverHost, _operatorName, request.SupporterDisplayName, request.RequestedPermissions.ToList(), _recorder is not null),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -320,9 +336,48 @@ internal sealed class SessionEngine : ISessionContext
             return;
         }
 
+        _recorder?.RecordIncoming(viewer.DisplayName, payload);
         foreach (var handler in _handlers)
         {
             await handler.HandleAsync(this, viewer.Id, payload, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Starts the recorder once per session when the server says it is recorded (ADR-0031). Without a usable key the
+    /// session goes on unrecorded – the server only assigns recorded sessions to agents that announced recording.
+    /// </summary>
+    private void StartRecording(SessionAssigned assigned)
+    {
+        if (_recorder is not null || !assigned.Recording || assigned.RecordingKey is not { } key)
+        {
+            _ui.OnRecordingChanged(_recorder is not null);
+            return;
+        }
+
+        try
+        {
+            _recorder = new SessionRecorder(
+                assigned.SessionId, key,
+                (frame, token) => _socket is { } socket ? socket.SendAsync(frame, token) : throw new InvalidOperationException("Not connected."),
+                _recordingStills, _timeProvider);
+            _recorder.StartStills();
+            _log.RecordingStarted(assigned.RecordingKey.KeyId);
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            _log.RecordingKeyInvalid();
+        }
+
+        _ui.OnRecordingChanged(_recorder is not null);
+    }
+
+    private void StopRecording()
+    {
+        if (Interlocked.Exchange(ref _recorder, null) is { } recorder)
+        {
+            _ = recorder.DisposeAsync().AsTask();
+            _ui.OnRecordingChanged(false);
         }
     }
 

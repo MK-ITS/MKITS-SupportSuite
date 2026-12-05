@@ -140,6 +140,8 @@ internal sealed class BridgeSessionHost : ISessionHost
 
         public void OnSecurityCode(string supporterDisplayName, string securityCode) => inner.OnSecurityCode(supporterDisplayName, securityCode);
 
+        public void OnRecordingChanged(bool recording) => inner.OnRecordingChanged(recording);
+
         public void OnSessionAssigned(string operatorName, ConsentPolicy policy)
         {
             assigned();

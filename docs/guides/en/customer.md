@@ -22,6 +22,9 @@ control of.
   screen and – if you allowed it – uses mouse and keyboard.
 - **Security code:** the window shows a short code. If your supporter asks, read it out; if it matches theirs, the
   connection is end-to-end encrypted between you and nobody else can watch.
+- **Recording:** if your supporter's organization records sessions, the program tells you before you agree and shows
+  *This session is being recorded* for as long as it lasts. Screen images, chat and file names are then stored on the
+  support server; only its administrators can view them.
 - **Chat:** you can write messages to your supporter in the window.
 - **Files:** when your supporter wants to send you a file, you are asked first; accepted files are saved in your
   *Downloads* folder. You can send files to your supporter with *Send file …*.

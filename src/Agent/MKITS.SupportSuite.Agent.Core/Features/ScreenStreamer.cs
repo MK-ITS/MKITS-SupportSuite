@@ -57,6 +57,9 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
     internal const uint DefaultFps = 10;
     internal const uint MaxFps = 30;
 
+    /// <summary>JPEG quality of recording stills: legible text at a fraction of the viewers' size.</summary>
+    private const int RecordingQuality = 50;
+
     private readonly IScreenSource _source;
     private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<string, ViewerStream> _viewers = new(StringComparer.Ordinal);
@@ -70,6 +73,17 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(source);
         _source = source;
         _timeProvider = timeProvider ?? TimeProvider.System;
+    }
+
+    /// <summary>
+    /// A JPEG still of the primary monitor for the session recording (ADR-0031), independent of the viewers' streams;
+    /// <c>null</c> if the screen cannot be captured right now.
+    /// </summary>
+    public EncodedFrame? CaptureStill(CancellationToken cancellationToken)
+    {
+        var monitors = _source.GetMonitors();
+        var monitor = monitors.FirstOrDefault(m => m.Primary) ?? monitors.FirstOrDefault();
+        return monitor is null ? null : _source.Capture(monitor.Id, RecordingQuality, cancellationToken);
     }
 
     public async Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)
