@@ -12,15 +12,6 @@ namespace MKITS.SupportSuite.Agent.Linux.Tests;
 /// </summary>
 public sealed class H264Tests(XvfbFixture xvfb) : IClassFixture<XvfbFixture>
 {
-    [Theory]
-    [InlineData(new byte[] { 0, 0, 0, 1, 0x67, 1, 0, 0, 1, 0x68, 2, 0, 0, 1, 0x65, 3 }, true)] // SPS, PPS, IDR
-    [InlineData(new byte[] { 0, 0, 1, 0x65 }, true)]
-    [InlineData(new byte[] { 0, 0, 0, 1, 0x41, 9, 9, 9 }, false)] // non-IDR slice
-    [InlineData(new byte[] { 0x65, 0, 0, 1 }, false)] // 0x65 without a start code before it
-    [InlineData(new byte[] { }, false)]
-    public void AnnexB_DetectsIdrSlices(byte[] data, bool expected) =>
-        Assert.Equal(expected, AnnexB.ContainsIdr(data));
-
     [Fact]
     public void Pipeline_ContainsOnlyTheGivenNumbersAndElements()
     {

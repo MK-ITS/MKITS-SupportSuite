@@ -7,7 +7,7 @@ Linux agent (Debian 12+, Ubuntu 22.04+; x64 and arm64). ADR-0011: X11 and Waylan
 | `Native/X11Native`, `TurboJpegNative`, `GStreamerNative`, `LibcNative` | P/Invoke: Xlib, XTest, XRandR, libjpeg-turbo, GStreamer, glibc PTY/spawn |
 | `Platform/X11Display` | one X connection, serialized access, quiet X error handler (Xlib would otherwise exit the process) |
 | `Platform/X11ScreenSource` | monitors from XRandR, `XGetImage` per monitor, JPEG via libjpeg-turbo |
-| `Platform/H264Streams`, `GStreamerH264Encoder`, `AnnexB` | H.264 per viewer through the system's GStreamer (ADR-0030; `x264enc` or `openh264enc`), used by the X11 and Wayland sources; JPEG without it |
+| `Platform/H264Streams`, `GStreamerH264Encoder` | H.264 per viewer through the system's GStreamer (ADR-0030; `x264enc` or `openh264enc`), used by the X11 and Wayland sources; JPEG without it |
 | `Platform/X11InputInjector`, `KeyCodes` | XTest: pointer, buttons, wheel, keys by physical position (evdev code + 8), Unicode text via a temporarily mapped spare keycode |
 | `Platform/PtyShellHost` | shells on a pseudo terminal (`posix_openpt`, `posix_spawn`, `setsid --ctty`) |
 | `Wayland/` | Wayland (ADR-0026): `PortalSession` (xdg-desktop-portal RemoteDesktop + ScreenCast over D-Bus), `PipeWireCapture` (libpipewire, hand-built SPA format POD), `WaylandScreenSource`, `PortalInputInjector` |

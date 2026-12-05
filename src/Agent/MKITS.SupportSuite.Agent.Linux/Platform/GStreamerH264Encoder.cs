@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Globalization;
+using MKITS.SupportSuite.Agent.Core.Video;
 using MKITS.SupportSuite.Agent.Linux.Native;
 
 namespace MKITS.SupportSuite.Agent.Linux.Platform;
@@ -135,7 +136,7 @@ internal sealed class GStreamerH264Encoder : IDisposable
         {
             var data = Extract(GStreamerNative.SampleGetBuffer(sample));
             _running = true;
-            keyframe = AnnexB.ContainsIdr(data);
+            keyframe = AnnexB.HasNal(data, 5); // IDR slice
             return data;
         }
         finally
