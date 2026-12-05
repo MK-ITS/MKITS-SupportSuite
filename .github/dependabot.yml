@@ -7,6 +7,10 @@ updates:
     groups:
       testing:
         patterns: ["xunit*", "Microsoft.NET.Test.Sdk", "Microsoft.AspNetCore.Mvc.Testing"]
+      # .NET servicing releases come out together and depend on each other (EF Core Design needs the same EF Core as
+      # Sqlite); one PR per release instead of one per package.
+      dotnet:
+        patterns: ["Microsoft.AspNetCore.*", "Microsoft.EntityFrameworkCore*", "Microsoft.Extensions.*", "System.*"]
       # Avalonia packages always move together (one PR instead of one per package).
       avalonia:
         patterns: ["Avalonia*"]
@@ -31,6 +35,10 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    groups:
+      # init and analyze must run the same version, or the CodeQL job fails.
+      codeql:
+        patterns: ["github/codeql-action*"]
 
   - package-ecosystem: docker
     directory: "/deploy/docker"

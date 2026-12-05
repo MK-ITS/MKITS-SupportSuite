@@ -327,3 +327,4 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 | 2026-11-08 | PR #70 merged. Phase 16.1 (PR #72): supporter and customer guides (EN/DE), admin/installation guides updated; agent consent texts for the *Admin shell* permission. |
 | 2026-11-08 | PR #72 merged. Phase 16.2 (PR #73): developer docs – architecture updated, `docs/extending.md`, server and common READMEs. |
 | 2026-11-08 | PR #73 merged. Phase 16.3 (PR #74): release process – release tags in `publish.yml` (version check, GitHub release, SHA256SUMS, attestations), version suffix in the builds, `CHANGELOG.md`, `docs/releasing.md`. |
+| 2026-12-05 | PR #74 merged. Maintenance (PR #86): MailKit 5 (MimeKit.Core, `SendRequest`), EF Core/Identity 10.0.15, CodeQL action 4.39.5; Dependabot groups for .NET servicing packages and the CodeQL action. |
