@@ -18,6 +18,7 @@
   <data name="Status_Reconnecting" xml:space="preserve"><value>Verbindung unterbrochen – verbinde neu …</value></data>
   <data name="Status_Ended" xml:space="preserve"><value>Die Sitzung wurde beendet.</value></data>
   <data name="Error_CODE_INVALID" xml:space="preserve"><value>Der Sitzungscode ist ungültig. Bitte fragen Sie Ihren Supporter nach einem neuen Code.</value></data>
+  <data name="Error_RECORDING_UNSUPPORTED" xml:space="preserve"><value>Diese Sitzung muss aufgezeichnet werden, aber diese Version des Support-Programms kann nicht aufzeichnen. Bitte laden Sie die aktuelle Version von der Support-Seite herunter.</value></data>
   <data name="Error_CODE_EXPIRED" xml:space="preserve"><value>Der Sitzungscode ist abgelaufen. Bitte fragen Sie Ihren Supporter nach einem neuen Code.</value></data>
   <data name="Error_IP_BLOCKED" xml:space="preserve"><value>Ihre Netzwerkadresse ist vom Server gesperrt.</value></data>
   <data name="Error_PROTOCOL_MISMATCH" xml:space="preserve"><value>Diese Client-Version passt nicht zum Server. Bitte laden Sie ihn erneut herunter.</value></data>

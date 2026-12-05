@@ -68,6 +68,9 @@ public sealed class PeerConnection : IDisposable
 
     public IPAddress? RemoteAddress { get; }
 
+    /// <summary>Optional features the peer announced in <c>Hello.capabilities</c> (e.g. <c>recording.v0</c>).</summary>
+    public IReadOnlySet<string> Capabilities { get; set; } = new HashSet<string>(StringComparer.Ordinal);
+
     /// <summary>Time of the last message received from the peer (any message counts as a heartbeat).</summary>
     public DateTimeOffset LastReceived => new(Interlocked.Read(ref _lastReceivedTicks), TimeSpan.Zero);
 

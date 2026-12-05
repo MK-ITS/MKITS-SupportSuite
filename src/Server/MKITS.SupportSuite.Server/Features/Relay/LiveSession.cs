@@ -59,6 +59,9 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
     /// <summary>Ad-hoc sessions always ask (ADR-0014); permanent ones follow the device group.</summary>
     public DeviceConsentPolicy ConsentPolicy { get; init; } = DeviceConsentPolicy.Ask;
 
+    /// <summary>The session is recorded by its agent (ADR-0031); fixed when the session goes live.</summary>
+    public bool Recording { get; set; }
+
     public Guid OwnerUserId { get; } = ownerUserId;
 
     public SemaphoreSlim Gate { get; } = new(1, 1);

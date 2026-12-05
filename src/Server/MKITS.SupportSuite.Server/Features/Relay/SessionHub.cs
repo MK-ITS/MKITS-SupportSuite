@@ -10,6 +10,7 @@ using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.Devices;
+using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Features.Sessions;
 using MKITS.SupportSuite.Server.Infrastructure.Monitoring;
 using SessionOptions = MKITS.SupportSuite.Server.Features.Sessions.SessionOptions;
@@ -51,14 +52,21 @@ public sealed partial class SessionHub : IDisposable
     private readonly SessionService _sessionService;
     private readonly DeviceService _deviceService;
     private readonly IOptionsMonitor<SessionOptions> _options;
+    private readonly IOptionsMonitor<RecordingOptions> _recordingOptions;
+    private readonly RecordingKeyStore _recordingKeys;
+    private readonly RecordingStore _recordings;
     private readonly IAuditLog _auditLog;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<SessionHub> _logger;
 
     public SessionHub(
         SessionService sessionService, DeviceService deviceService, IOptionsMonitor<SessionOptions> options, IAuditLog auditLog,
-        TimeProvider timeProvider, ILogger<SessionHub> logger, MkitsMetrics? metrics = null)
+        TimeProvider timeProvider, ILogger<SessionHub> logger, IOptionsMonitor<RecordingOptions> recordingOptions,
+        RecordingKeyStore recordingKeys, RecordingStore recordings, MkitsMetrics? metrics = null)
     {
+        _recordingOptions = recordingOptions;
+        _recordingKeys = recordingKeys;
+        _recordings = recordings;
         _sessionService = sessionService;
         _deviceService = deviceService;
         _options = options;
@@ -213,6 +221,18 @@ public sealed partial class SessionHub : IDisposable
                 return false;
             }
 
+            // Ad-hoc sessions follow the server setting (ADR-0031); a required recording needs an agent that can record.
+            if (!live.WasStarted)
+            {
+                live.Recording = _recordingOptions.CurrentValue.AdHoc == RecordingPolicy.Required;
+            }
+
+            if (live.Recording && !agent.Capabilities.Contains(RecordingSetup.Capability))
+            {
+                agent.Send(ErrorFrame(ErrorCodes.RecordingUnsupported, "this session must be recorded; update the client"));
+                return false;
+            }
+
             live.OperatorName = operatorName ?? live.OperatorName;
             await ConnectAgentLockedAsync(live, agent, resumed: false, sendAuthResult: true, cancellationToken).ConfigureAwait(false);
             return true;
@@ -358,6 +378,9 @@ public sealed partial class SessionHub : IDisposable
                 break;
             case Frame.BodyOneofCase.KeyExchange:
                 RouteKeyExchange(live, from, frame.KeyExchange);
+                break;
+            case Frame.BodyOneofCase.RecordingData when from.Role == PeerRole.Agent:
+                await StoreRecordingAsync(live, from, frame.RecordingData, cancellationToken).ConfigureAwait(false);
                 break;
             case Frame.BodyOneofCase.Ping:
                 from.Send(new Frame { Pong = new Pong { TimestampMs = frame.Ping.TimestampMs } });
@@ -547,8 +570,9 @@ public sealed partial class SessionHub : IDisposable
             {
                 SessionId = live.WireId,
                 ConsentPolicy = (ConsentPolicy)(int)live.ConsentPolicy, // ad-hoc: always Ask; permanent: the device group policy (ADR-0014). Enum values match the wire enum.
-                Recording = false,
+                Recording = live.Recording,
                 OperatorName = live.OperatorName ?? string.Empty,
+                RecordingKey = live.Recording ? _recordingKeys.Current() : null,
             },
         });
 
@@ -661,7 +685,7 @@ public sealed partial class SessionHub : IDisposable
             live.WasStarted = true;
             await _auditLog.WriteAsync(new AuditEntry(
                 AuditEventTypes.SessionStarted, AuditActorType.System, TargetType: "session", TargetId: live.WireId,
-                Details: new Dictionary<string, string?> { ["recording"] = "false", ["consent_policy"] = live.ConsentPolicy.ToString() }), cancellationToken).ConfigureAwait(false);
+                Details: new Dictionary<string, string?> { ["recording"] = live.Recording ? "true" : "false", ["consent_policy"] = live.ConsentPolicy.ToString() }), cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -807,8 +831,34 @@ public sealed partial class SessionHub : IDisposable
         }
     }
 
+    /// <summary>
+    /// Stores a chunk of the agent's recording (ADR-0031). Never forwarded. Chunks of sessions that are not recorded, of
+    /// another session or out of order are dropped and logged – a misbehaving agent does not end the session.
+    /// </summary>
+    private async Task StoreRecordingAsync(LiveSession live, PeerConnection from, RecordingData data, CancellationToken cancellationToken)
+    {
+        if (!live.Recording || !ReferenceEquals(live.Agent, from) || data.SessionId != live.WireId
+            || await _recordings.AppendAsync(live.Id, data, cancellationToken).ConfigureAwait(false) == RecordingAppendResult.Rejected)
+        {
+            LogRecordingChunkRejected(_logger, live.WireId);
+        }
+    }
+
+    private async Task CompleteRecordingAsync(LiveSession live)
+    {
+        try
+        {
+            await _recordings.CompleteAsync(live.Id).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or Microsoft.EntityFrameworkCore.DbUpdateException or InvalidOperationException)
+        {
+            LogRecordingCompleteFailed(_logger, ex, live.WireId);
+        }
+    }
+
     private void CloseLocked(LiveSession live, string reason)
     {
+        _ = CompleteRecordingAsync(live); // under the session lock: the file is closed in the background
         live.Status = SessionStatus.Ended;
         var ended = new Frame { SessionState = new SessionState { SessionId = live.WireId, Status = WireStatus.Ended, EndReason = reason } };
         foreach (var peer in live.Peers().ToList())
@@ -964,6 +1014,12 @@ public sealed partial class SessionHub : IDisposable
     internal static Frame ErrorFrame(string code, string detail) => new() { Error = new Error { Code = code, Detail = detail } };
 
     private static byte[] HashToken(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The recording of session {SessionId} could not be finalized (size and end are missing)")]
+    private static partial void LogRecordingCompleteFailed(ILogger logger, Exception exception, string sessionId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Recording chunk of session {SessionId} rejected (not recorded, wrong session or out of order)")]
+    private static partial void LogRecordingChunkRejected(ILogger logger, string sessionId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Ignored {Frame} frame from {Role}")]
     private static partial void LogIgnoredFrame(ILogger logger, Frame.BodyOneofCase frame, PeerRole role);
