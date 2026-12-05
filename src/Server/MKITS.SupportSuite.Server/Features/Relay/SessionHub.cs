@@ -844,9 +844,21 @@ public sealed partial class SessionHub : IDisposable
         }
     }
 
+    private async Task CompleteRecordingAsync(LiveSession live)
+    {
+        try
+        {
+            await _recordings.CompleteAsync(live.Id).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or Microsoft.EntityFrameworkCore.DbUpdateException or InvalidOperationException)
+        {
+            LogRecordingCompleteFailed(_logger, ex, live.WireId);
+        }
+    }
+
     private void CloseLocked(LiveSession live, string reason)
     {
-        _ = _recordings.CompleteAsync(live.Id);
+        _ = CompleteRecordingAsync(live); // under the session lock: the file is closed in the background
         live.Status = SessionStatus.Ended;
         var ended = new Frame { SessionState = new SessionState { SessionId = live.WireId, Status = WireStatus.Ended, EndReason = reason } };
         foreach (var peer in live.Peers().ToList())
@@ -1002,6 +1014,9 @@ public sealed partial class SessionHub : IDisposable
     internal static Frame ErrorFrame(string code, string detail) => new() { Error = new Error { Code = code, Detail = detail } };
 
     private static byte[] HashToken(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The recording of session {SessionId} could not be finalized (size and end are missing)")]
+    private static partial void LogRecordingCompleteFailed(ILogger logger, Exception exception, string sessionId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Recording chunk of session {SessionId} rejected (not recorded, wrong session or out of order)")]
     private static partial void LogRecordingChunkRejected(ILogger logger, string sessionId);

@@ -185,12 +185,16 @@ public sealed class RecordingStore(
     }
 }
 
-/// <summary>Deletes recordings after their retention period (hourly) and writes an audit entry for each.</summary>
-public sealed class RecordingRetention(
+/// <summary>
+/// Deletes recordings after their retention period (hourly) and writes an audit entry for each. A recording whose file
+/// cannot be deleted is kept and tried again next time; a failing pass is logged and does not stop the service.
+/// </summary>
+public sealed partial class RecordingRetention(
     IDbContextFactory<MkitsDbContext> dbFactory,
     RecordingStore store,
     IAuditLog auditLog,
-    TimeProvider timeProvider) : BackgroundService
+    TimeProvider timeProvider,
+    ILogger<RecordingRetention> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
 
@@ -200,9 +204,20 @@ public sealed class RecordingRetention(
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var now = timeProvider.GetUtcNow();
         var expired = await db.Recordings.Where(r => r.ExpiresAt <= now).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var deleted = 0;
         foreach (var recording in expired)
         {
-            File.Delete(store.PathOf(recording)); // no error if it is already gone
+            try
+            {
+                File.Delete(store.PathOf(recording)); // no error if it is already gone
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                LogDeleteFailed(logger, ex, recording.Id);
+                continue;
+            }
+
+            deleted++;
             db.Recordings.Remove(recording);
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await auditLog.WriteAsync(new AuditEntry(
@@ -211,7 +226,7 @@ public sealed class RecordingRetention(
                 cancellationToken).ConfigureAwait(false);
         }
 
-        return expired.Count;
+        return deleted;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -219,8 +234,21 @@ public sealed class RecordingRetention(
         using var timer = new PeriodicTimer(Interval, timeProvider);
         do
         {
-            await DeleteExpiredAsync(stoppingToken).ConfigureAwait(false);
+            try
+            {
+                await DeleteExpiredAsync(stoppingToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogPassFailed(logger, ex); // e.g. the database is busy: next hour
+            }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Expired recording {RecordingId} could not be deleted; trying again later")]
+    private static partial void LogDeleteFailed(ILogger logger, Exception exception, Guid recordingId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Recording retention pass failed")]
+    private static partial void LogPassFailed(ILogger logger, Exception exception);
 }
