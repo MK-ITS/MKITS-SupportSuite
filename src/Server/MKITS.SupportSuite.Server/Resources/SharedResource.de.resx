@@ -247,6 +247,11 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Sessions_Action_Open" xml:space="preserve"><value>Öffnen</value></data>
   <data name="Sessions_Action_OpenInApp" xml:space="preserve"><value>Desktop-Viewer</value></data>
   <data name="Sessions_Action_OpenInAppHint" xml:space="preserve"><value>Im MKITS Desktop-Viewer öffnen (Windows, Linux); er muss auf diesem Computer installiert sein.</value></data>
+  <data name="Sessions_ViewerDownload" xml:space="preserve"><value>Desktop-Viewer</value></data>
+  <data name="Sessions_ViewerDownloadHint" xml:space="preserve"><value>Optional: Ist der Desktop-Viewer installiert, öffnet „Desktop-Viewer“ eine Sitzung in einer App statt im Browser. Starten Sie die App nach dem Herunterladen einmal (Linux: AppImage vorher ausführbar machen); sie meldet sich dafür selbst an.</value></data>
+  <data name="Sessions_ViewerPlatform_WindowsX64" xml:space="preserve"><value>Windows</value></data>
+  <data name="Sessions_ViewerPlatform_LinuxX64" xml:space="preserve"><value>Linux (x86-64)</value></data>
+  <data name="Sessions_ViewerPlatform_LinuxArm64" xml:space="preserve"><value>Linux (ARM64)</value></data>
   <data name="Viewer_Title" xml:space="preserve"><value>Fernwartungssitzung</value></data>
   <data name="Viewer_Back" xml:space="preserve"><value>← Sitzungen</value></data>
   <data name="Viewer_Connecting" xml:space="preserve"><value>Verbinde …</value></data>

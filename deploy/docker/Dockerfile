@@ -43,8 +43,11 @@ COPY src/Common/MKITS.SupportSuite.Common/MKITS.SupportSuite.Common.csproj src/C
 COPY src/Agent/MKITS.SupportSuite.Agent.Core/MKITS.SupportSuite.Agent.Core.csproj src/Agent/MKITS.SupportSuite.Agent.Core/
 COPY src/Agent/MKITS.SupportSuite.Agent.Windows/MKITS.SupportSuite.Agent.Windows.csproj src/Agent/MKITS.SupportSuite.Agent.Windows/
 COPY src/Tools/MKITS.SupportSuite.UpdateSigner/MKITS.SupportSuite.UpdateSigner.csproj src/Tools/MKITS.SupportSuite.UpdateSigner/
+COPY src/Viewer/desktop/MKITS.SupportSuite.Viewer.Core/MKITS.SupportSuite.Viewer.Core.csproj src/Viewer/desktop/MKITS.SupportSuite.Viewer.Core/
+COPY src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/MKITS.SupportSuite.Viewer.Desktop.csproj src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/
 RUN dotnet restore src/Agent/MKITS.SupportSuite.Agent.Windows/MKITS.SupportSuite.Agent.Windows.csproj -r win-x64 \
- && dotnet restore src/Tools/MKITS.SupportSuite.UpdateSigner/MKITS.SupportSuite.UpdateSigner.csproj
+ && dotnet restore src/Tools/MKITS.SupportSuite.UpdateSigner/MKITS.SupportSuite.UpdateSigner.csproj \
+ && dotnet restore src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/MKITS.SupportSuite.Viewer.Desktop.csproj -r win-x64
 
 COPY proto/ proto/
 COPY deploy/keys/ deploy/keys/
@@ -52,6 +55,8 @@ COPY src/Common/ src/Common/
 COPY src/Agent/MKITS.SupportSuite.Agent.Core/ src/Agent/MKITS.SupportSuite.Agent.Core/
 COPY src/Agent/MKITS.SupportSuite.Agent.Windows/ src/Agent/MKITS.SupportSuite.Agent.Windows/
 COPY src/Tools/MKITS.SupportSuite.UpdateSigner/ src/Tools/MKITS.SupportSuite.UpdateSigner/
+COPY src/Viewer/desktop/MKITS.SupportSuite.Viewer.Core/ src/Viewer/desktop/MKITS.SupportSuite.Viewer.Core/
+COPY src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/ src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/
 
 # Build number orders agent updates (CI: commit timestamp). 0 = local build, never offered as update (ADR-0023).
 ARG BUILD_NUMBER=0
@@ -62,6 +67,13 @@ RUN dotnet publish src/Agent/MKITS.SupportSuite.Agent.Windows/MKITS.SupportSuite
     -c Release -r win-x64 --self-contained --no-restore -p:BuildNumber=${BUILD_NUMBER} -p:VersionSuffix=${VERSION_SUFFIX} \
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true \
     -o /out/windows-x64
+
+# The supporters' desktop viewer (ADR-0032), downloaded from the session list.
+RUN dotnet publish src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/MKITS.SupportSuite.Viewer.Desktop.csproj \
+    -c Release -r win-x64 --self-contained --no-restore -p:VersionSuffix=${VERSION_SUFFIX} \
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true \
+    -o /out/viewer-windows-x64 \
+ && cp /out/viewer-windows-x64/mkits-viewer.exe /out/windows-x64/MKITS-Viewer.exe
 
 # Signed update manifest – only if the release key is passed as BuildKit secret "agent_update_key" (CI secret
 # AGENT_UPDATE_SIGNING_KEY). The key never ends up in an image layer.
@@ -90,9 +102,13 @@ COPY src/Common/MKITS.SupportSuite.Common/MKITS.SupportSuite.Common.csproj src/C
 COPY src/Agent/MKITS.SupportSuite.Agent.Core/MKITS.SupportSuite.Agent.Core.csproj src/Agent/MKITS.SupportSuite.Agent.Core/
 COPY src/Agent/MKITS.SupportSuite.Agent.Linux/MKITS.SupportSuite.Agent.Linux.csproj src/Agent/MKITS.SupportSuite.Agent.Linux/
 COPY src/Tools/MKITS.SupportSuite.UpdateSigner/MKITS.SupportSuite.UpdateSigner.csproj src/Tools/MKITS.SupportSuite.UpdateSigner/
+COPY src/Viewer/desktop/MKITS.SupportSuite.Viewer.Core/MKITS.SupportSuite.Viewer.Core.csproj src/Viewer/desktop/MKITS.SupportSuite.Viewer.Core/
+COPY src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/MKITS.SupportSuite.Viewer.Desktop.csproj src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/
 RUN dotnet restore src/Agent/MKITS.SupportSuite.Agent.Linux/MKITS.SupportSuite.Agent.Linux.csproj -r linux-x64 \
  && dotnet restore src/Agent/MKITS.SupportSuite.Agent.Linux/MKITS.SupportSuite.Agent.Linux.csproj -r linux-arm64 \
- && dotnet restore src/Tools/MKITS.SupportSuite.UpdateSigner/MKITS.SupportSuite.UpdateSigner.csproj
+ && dotnet restore src/Tools/MKITS.SupportSuite.UpdateSigner/MKITS.SupportSuite.UpdateSigner.csproj \
+ && dotnet restore src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/MKITS.SupportSuite.Viewer.Desktop.csproj -r linux-x64 \
+ && dotnet restore src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/MKITS.SupportSuite.Viewer.Desktop.csproj -r linux-arm64
 
 COPY proto/ proto/
 COPY deploy/keys/ deploy/keys/
@@ -102,6 +118,8 @@ COPY src/Common/ src/Common/
 COPY src/Agent/MKITS.SupportSuite.Agent.Core/ src/Agent/MKITS.SupportSuite.Agent.Core/
 COPY src/Agent/MKITS.SupportSuite.Agent.Linux/ src/Agent/MKITS.SupportSuite.Agent.Linux/
 COPY src/Tools/MKITS.SupportSuite.UpdateSigner/ src/Tools/MKITS.SupportSuite.UpdateSigner/
+COPY src/Viewer/desktop/MKITS.SupportSuite.Viewer.Core/ src/Viewer/desktop/MKITS.SupportSuite.Viewer.Core/
+COPY src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/ src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/
 ARG BUILD_NUMBER=0
 ARG VERSION_SUFFIX=dev
 ARG UPDATE_LABEL=
@@ -110,6 +128,9 @@ ENV VERSION_SUFFIX=${VERSION_SUFFIX}
 RUN APPIMAGE_EXTRACT_AND_RUN=1 BUILD_NUMBER=${BUILD_NUMBER} deploy/linux/build-appimage.sh /out/linux \
  && APPIMAGE_EXTRACT_AND_RUN=1 BUILD_NUMBER=${BUILD_NUMBER} TARGET_ARCH=arm64 TURBOJPEG=/usr/lib/aarch64-linux-gnu/libturbojpeg.so.0 \
     deploy/linux/build-appimage.sh /out/linux-arm64
+# The supporters' desktop viewer (ADR-0032).
+RUN APPIMAGE_EXTRACT_AND_RUN=1 APP=viewer deploy/linux/build-appimage.sh /out/linux \
+ && APPIMAGE_EXTRACT_AND_RUN=1 APP=viewer TARGET_ARCH=arm64 deploy/linux/build-appimage.sh /out/linux-arm64
 # The installed agent as Debian package (ADR-0025), downloaded by Admins next to the enrollment token.
 RUN BUILD_NUMBER=${BUILD_NUMBER} deploy/linux/build-deb.sh /out/linux-deb \
  && BUILD_NUMBER=${BUILD_NUMBER} TARGET_ARCH=arm64 TURBOJPEG=/usr/lib/aarch64-linux-gnu/libturbojpeg.so.0 \
@@ -136,10 +157,13 @@ LABEL org.opencontainers.image.title="MKITS-SupportSuite Server" \
 WORKDIR /app
 COPY --from=build /app/publish .
 COPY --from=windows-client /out/windows-x64/MKITS-Support.exe* agents/windows-x64/
+COPY --from=windows-client /out/windows-x64/MKITS-Viewer.exe agents/windows-x64/
 COPY --from=linux-client /out/linux/MKITS-Support-x86_64.AppImage agents/linux-x64/MKITS-Support.AppImage
 COPY --from=linux-client /out/linux/mkits-agent_amd64.deb* agents/linux-x64/
 COPY --from=linux-client /out/linux-arm64/MKITS-Support-aarch64.AppImage agents/linux-arm64/MKITS-Support.AppImage
 COPY --from=linux-client /out/linux-arm64/mkits-agent_arm64.deb* agents/linux-arm64/
+COPY --from=linux-client /out/linux/MKITS-Viewer-x86_64.AppImage agents/linux-x64/MKITS-Viewer.AppImage
+COPY --from=linux-client /out/linux-arm64/MKITS-Viewer-aarch64.AppImage agents/linux-arm64/MKITS-Viewer.AppImage
 
 # Persistent data (SQLite database, recordings, keys) lives in /data – mount a volume there.
 # The HTTP port (8080) is set in appsettings.json (Kestrel:Endpoints).

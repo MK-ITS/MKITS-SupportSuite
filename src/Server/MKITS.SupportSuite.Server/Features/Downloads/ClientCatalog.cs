@@ -28,7 +28,8 @@ public sealed record AgentUpdate(string FilePath, byte[] Manifest, string Signat
 /// (operator-provided, e.g. a newer or self-built version) and then in the <c>agents</c> folder of the
 /// application (bundled with the image once releases exist). Layout:
 /// <c>windows-x64/MKITS-Support.exe</c>, <c>linux-x64/MKITS-Support.AppImage</c>,
-/// <c>linux-arm64/MKITS-Support.AppImage</c>, <c>android/MKITS-Support.apk</c>.
+/// <c>linux-arm64/MKITS-Support.AppImage</c>, <c>android/MKITS-Support.apk</c>; the desktop viewer as
+/// <c>MKITS-Viewer.exe</c> / <c>MKITS-Viewer.AppImage</c> in the same folders.
 /// </summary>
 public sealed class ClientCatalog(DataDirectory dataDirectory, IHostEnvironment environment)
 {
@@ -47,6 +48,18 @@ public sealed class ClientCatalog(DataDirectory dataDirectory, IHostEnvironment 
 
     /// <summary>The installed Linux agent for 64-bit ARM (e.g. Raspberry Pi OS 64-bit, ARM servers).</summary>
     public static readonly string LinuxArm64AgentPackage = Path.Combine("linux-arm64", "mkits-agent_arm64.deb");
+
+    /// <summary>
+    /// The supporters' desktop viewer (ADR-0032) per platform – downloaded from the session list, not from the portal –
+    /// and the file name it gets on download.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<ClientPlatform, (string RelativePath, string FileName)> ViewerPackages =
+        new Dictionary<ClientPlatform, (string, string)>
+        {
+            [ClientPlatform.WindowsX64] = (Path.Combine("windows-x64", "MKITS-Viewer.exe"), "MKITS-Viewer.exe"),
+            [ClientPlatform.LinuxX64] = (Path.Combine("linux-x64", "MKITS-Viewer.AppImage"), "MKITS-Viewer-x86_64.AppImage"),
+            [ClientPlatform.LinuxArm64] = (Path.Combine("linux-arm64", "MKITS-Viewer.AppImage"), "MKITS-Viewer-aarch64.AppImage"),
+        };
 
     /// <summary>Directories searched in order.</summary>
     public IReadOnlyList<string> SearchPaths => [dataDirectory.AgentsPath, Path.Combine(environment.ContentRootPath, "agents")];
@@ -90,6 +103,10 @@ public sealed class ClientCatalog(DataDirectory dataDirectory, IHostEnvironment 
 
         return new AgentUpdate(package.FullName, File.ReadAllBytes(manifest), File.ReadAllText(signature).Trim());
     }
+
+    /// <summary>Desktop viewer packages present on this server (checked on every call).</summary>
+    public IReadOnlyList<ClientPlatform> GetAvailableViewers() =>
+        ViewerPackages.Where(p => FindFile(p.Value.RelativePath) is not null).Select(p => p.Key).ToList();
 
     /// <summary>A non-empty file below the search paths (first match wins), e.g. <see cref="LinuxAgentPackage"/>.</summary>
     public FileInfo? FindFile(string relativePath)
