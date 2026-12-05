@@ -40,7 +40,7 @@ For operators and Admins of an MKITS-SupportSuite server. Installation: [install
 **Session kinds**
 
 - **Ad-hoc:** a supporter creates a session and tells the customer an 8-digit code. The customer enters it on the portal, runs the downloaded client and approves the connection. Nothing stays installed.
-- **Permanent:** an agent is installed on a device and enrolled into a **device group**. Authorized supporters can connect at any time according to the group's **consent policy**.
+- **Permanent:** an agent is installed on a device and enrolled into a **device group**. Authorized supporters can connect at any time according to the group's **consent policy**. The group's **Recording** setting decides whether its sessions are recorded: *Off*, *Optional* (the supporter chooses *Connect and record*) or *Always*.
 
 **Consent policies** (per device group): *Ask* (end user must approve), *Notify* (banner only), *Silent* (no prompt – use only where legally permitted, e.g. unattended servers). Ad-hoc sessions always use *Ask*. A visible banner and an *End session* button are always present on the end device.
 
@@ -214,7 +214,7 @@ Environment variables (`Section__Key`) override settings from the admin UI. ✅ 
 | `Mkits__Smtp__Host`, `__Port` (587), `__Security` (StartTls), `__UserName`, `__Password`, `__From` | – | ✅ | e-mail (section 8); empty Host = disabled |
 | `Mkits__Smtp__MaxNotificationsPerHour` | `20` | ✅ | flood protection |
 | `Mkits__Retention__AuditLogDays` | `365` | 🔜 | audit log retention |
-| `Mkits__Recording__AdHoc` | `Off` | 🔜 | `Off` or `Required`: record every ad-hoc session (ADR-0031). Agents that cannot record are refused – leave it `Off` until the agents with recording are released |
+| `Mkits__Recording__AdHoc` | `Off` | ✅ | ad-hoc sessions: `Off`, `Optional` (the supporter ticks *Record this session* when creating the code) or `Required` (every session; ADR-0031). Installed devices follow their group's *Recording* setting |
 | `Mkits__Recording__RetentionDays` | `30` | ✅ | recordings are deleted after this many days |
 | `Mkits__Recording__MaxBytesPerSession` | `2147483648` | ✅ | size limit of one recording; the rest is dropped (audited as `recording.truncated`) |
 | `Mkits__Retention__FailedAttemptDays` | `30` | 🔜 | failed-attempt records |

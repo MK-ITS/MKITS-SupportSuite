@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using MKITS.SupportSuite.Server.Features.Recordings;
+
 namespace MKITS.SupportSuite.Server.Features.Devices;
 
 /// <summary>How the end user is involved when a supporter connects to a device (ADR-0014). Stored as int.</summary>
@@ -51,6 +53,9 @@ public sealed class DeviceGroup
 
     /// <summary>New devices wait for an Admin before they can be used.</summary>
     public bool RequireEnrollmentApproval { get; set; }
+
+    /// <summary>Whether sessions on this group's devices are recorded (ADR-0031).</summary>
+    public RecordingPolicy RecordingPolicy { get; set; } = RecordingPolicy.Off;
 
     public DateTimeOffset CreatedAt { get; set; }
 }

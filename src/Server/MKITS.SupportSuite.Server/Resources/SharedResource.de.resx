@@ -406,4 +406,13 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Player_Event_admin_shell_opened" xml:space="preserve"><value>{0} hat ein Admin-Terminal geöffnet</value></data>
   <data name="Player_Event_ended" xml:space="preserve"><value>Sitzung beendet</value></data>
   <data name="Recordings_DeleteFailed" xml:space="preserve"><value>Die Aufzeichnung konnte nicht gelöscht werden (ihre Datei ist in Benutzung oder fehlt). Bitte später erneut versuchen.</value></data>
+  <data name="Groups_Field_Recording" xml:space="preserve"><value>Aufzeichnung</value></data>
+  <data name="Groups_Recording_Off" xml:space="preserve"><value>Aus</value></data>
+  <data name="Groups_Recording_Optional" xml:space="preserve"><value>Optional (Supporter entscheidet)</value></data>
+  <data name="Groups_Recording_Required" xml:space="preserve"><value>Immer</value></data>
+  <data name="MyDevices_Action_ConnectRecorded" xml:space="preserve"><value>Verbinden und aufzeichnen</value></data>
+  <data name="MyDevices_Recorded" xml:space="preserve"><value>wird aufgezeichnet</value></data>
+  <data name="Devices_Error_RecordingUnsupported" xml:space="preserve"><value>Sitzungen auf diesem Gerät müssen aufgezeichnet werden, aber sein Agent kann noch nicht aufzeichnen. Bitte den Agent aktualisieren.</value></data>
+  <data name="Sessions_Field_Record" xml:space="preserve"><value>Sitzung aufzeichnen</value></data>
+  <data name="Sessions_Recorded" xml:space="preserve"><value>Sitzungen werden aufgezeichnet; der Kunde erfährt das vor seiner Zustimmung.</value></data>
 </root>

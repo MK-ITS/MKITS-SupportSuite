@@ -76,6 +76,7 @@ public sealed class SupportSession
     /// <summary>One of <see cref="SessionEndReasons"/>.</summary>
     public string? EndReason { get; set; }
 
+    /// <summary>The agent records this session (ADR-0031); decided when the session is created.</summary>
     public bool Recorded { get; set; }
 
     public long BytesRelayed { get; set; }

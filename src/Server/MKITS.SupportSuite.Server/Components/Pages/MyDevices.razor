@@ -4,6 +4,7 @@
 @attribute [Authorize(Policy = Policies.Supporter)]
 @using System.Security.Claims
 @using MKITS.SupportSuite.Server.Features.Devices
+@using MKITS.SupportSuite.Server.Features.Recordings
 @using MKITS.SupportSuite.Server.Features.Relay
 @inject DeviceService DeviceService
 @inject DeviceSessionLauncher Launcher
@@ -60,9 +61,17 @@
                         <td class="actions">
                             @if (online && device.Status == DeviceStatus.Active)
                             {
-                                <button type="button" disabled="@_busy" @onclick="() => ConnectAsync(device.Id)">
+                                <button type="button" disabled="@_busy" @onclick="() => ConnectAsync(device.Id, false)">
                                     @(inSession ? L["MyDevices_Action_Join"] : L["MyDevices_Action_Connect"])
                                 </button>
+                                @if (!inSession && device.RecordingPolicy == RecordingPolicy.Optional)
+                                {
+                                    <button type="button" class="secondary" disabled="@_busy" @onclick="() => ConnectAsync(device.Id, true)">@L["MyDevices_Action_ConnectRecorded"]</button>
+                                }
+                                else if (!inSession && device.RecordingPolicy == RecordingPolicy.Required)
+                                {
+                                    <span class="hint">@L["MyDevices_Recorded"]</span>
+                                }
                             }
                         </td>
                     </tr>
@@ -101,12 +110,12 @@
 
     private async Task ReloadAsync() => _devices = await DeviceService.ListDevicesAsync(_userId, _isAdmin);
 
-    private async Task ConnectAsync(Guid deviceId)
+    private async Task ConnectAsync(Guid deviceId, bool record)
     {
         _busy = true;
         try
         {
-            var (sessionId, errorKey) = await Launcher.OpenAsync(_userId, _isAdmin, deviceId);
+            var (sessionId, errorKey) = await Launcher.OpenAsync(_userId, _isAdmin, deviceId, record);
             if (sessionId is { } id)
             {
                 Navigation.NavigateTo($"/sessions/{id}/view", forceLoad: true);

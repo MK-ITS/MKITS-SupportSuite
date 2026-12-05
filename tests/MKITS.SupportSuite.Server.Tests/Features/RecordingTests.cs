@@ -87,6 +87,25 @@ public sealed class RecordingTests : IAsyncLifetime, IDisposable
         Assert.True(await AuditedAsync(AuditEventTypes.RecordingStarted));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task OptionalAdHocRecording_FollowsTheSupportersChoice(bool choice, bool recorded)
+    {
+        using var factory = new MkitsWebApplicationFactory { Settings = new Dictionary<string, string> { ["Mkits:Recording:AdHoc"] = "Optional" } };
+        _ = factory.Server;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+        var supporter = new MkitsUser { Id = Guid.NewGuid(), UserName = "opt", Email = "opt@example.test", DisplayName = "Opt" };
+        Assert.True((await users.CreateAsync(supporter, "a long test passphrase")).Succeeded);
+        var created = Assert.IsType<CreatedSession>((await factory.Services.GetRequiredService<SessionService>().CreateAdHocAsync(supporter.Id, null, choice)).Session);
+
+        var (agent, _, assigned) = await TestPeer.ConnectAgentAsync(factory.Server, created.Code, RecordingSetup.Capability);
+        await using var _ = agent;
+
+        Assert.Equal(recorded, assigned.Recording);
+    }
+
     [Fact]
     public async Task Store_RejectsBadFraming_AndTruncatesAtTheLimit()
     {

@@ -88,6 +88,7 @@
                         <tr>
                             <th>@L["Groups_Field_Name"]</th>
                             <th>@L["Groups_Field_Consent"]</th>
+                            <th>@L["Groups_Field_Recording"]</th>
                             <th>@L["Groups_Field_Approval"]</th>
                             <th>@L["Groups_Column_Devices"]</th>
                             <th>@L["Common_Actions"]</th>
@@ -99,6 +100,7 @@
                             <tr>
                                 <td>@group.Name<br /><small>@group.Description</small></td>
                                 <td>@L["Groups_Consent_" + group.ConsentPolicy]</td>
+                                <td>@L["Groups_Recording_" + group.RecordingPolicy]</td>
                                 <td>@(group.RequireEnrollmentApproval ? L["Common_Yes"] : L["Common_No"])</td>
                                 <td>@group.DeviceCount</td>
                                 <td class="actions">
@@ -258,7 +260,7 @@
 
     private async Task CreateGroupAsync()
     {
-        var (_, error) = await DeviceService.CreateGroupAsync(_actorId, _newGroup.Name, _newGroup.Description, _newGroup.ConsentPolicy, _newGroup.RequireApproval);
+        var (_, error) = await DeviceService.CreateGroupAsync(_actorId, _newGroup.Name, _newGroup.Description, _newGroup.ConsentPolicy, _newGroup.RequireApproval, _newGroup.RecordingPolicy);
         if (Done(error))
         {
             _newGroup = new();
@@ -276,13 +278,14 @@
             Description = group.Description,
             ConsentPolicy = group.ConsentPolicy,
             RequireApproval = group.RequireEnrollmentApproval,
+            RecordingPolicy = group.RecordingPolicy,
         };
         await ReloadGroupAsync();
     }
 
     private async Task SaveGroupAsync()
     {
-        if (_selected is not null && Done(await DeviceService.UpdateGroupAsync(_actorId, _selected.Id, _edit.Name, _edit.Description, _edit.ConsentPolicy, _edit.RequireApproval)))
+        if (_selected is not null && Done(await DeviceService.UpdateGroupAsync(_actorId, _selected.Id, _edit.Name, _edit.Description, _edit.ConsentPolicy, _edit.RequireApproval, _edit.RecordingPolicy)))
         {
             await ReloadAsync();
         }

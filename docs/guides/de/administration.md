@@ -40,7 +40,7 @@ Für Betreiber und Admins eines MKITS-SupportSuite-Servers. Installation: [insta
 **Sitzungsarten**
 
 - **Adhoc:** Ein Supporter legt eine Sitzung an und nennt dem Kunden einen 8-stelligen Code. Der Kunde gibt ihn im Portal ein, startet den heruntergeladenen Client und stimmt der Verbindung zu. Es bleibt nichts installiert.
-- **Dauerhaft:** Auf einem Gerät ist ein Agent installiert und einer **Gerätegruppe** zugeordnet. Berechtigte Supporter können sich jederzeit gemäß der **Zustimmungsrichtlinie** der Gruppe aufschalten.
+- **Dauerhaft:** Auf einem Gerät ist ein Agent installiert und einer **Gerätegruppe** zugeordnet. Berechtigte Supporter können sich jederzeit gemäß der **Zustimmungsrichtlinie** der Gruppe aufschalten. Die Einstellung **Aufzeichnung** der Gruppe entscheidet, ob ihre Sitzungen aufgezeichnet werden: *Aus*, *Optional* (der Supporter wählt *Verbinden und aufzeichnen*) oder *Immer*.
 
 **Zustimmungsrichtlinien** (je Gerätegruppe): *Fragen* (Benutzer am Gerät muss zustimmen), *Hinweis* (nur Banner), *Still* (keine Abfrage – nur wo rechtlich zulässig, z. B. unbeaufsichtigte Server). Adhoc-Sitzungen verwenden immer *Fragen*. Ein sichtbares Banner und die Schaltfläche *Sitzung beenden* sind am Endgerät immer vorhanden.
 
@@ -214,7 +214,7 @@ Umgebungsvariablen (`Abschnitt__Schlüssel`) haben Vorrang vor Einstellungen aus
 | `Mkits__Smtp__Host`, `__Port` (587), `__Security` (StartTls), `__UserName`, `__Password`, `__From` | – | ✅ | E-Mail (Abschnitt 8); leerer Host = deaktiviert |
 | `Mkits__Smtp__MaxNotificationsPerHour` | `20` | ✅ | Schutz vor Mail-Fluten |
 | `Mkits__Retention__AuditLogDays` | `365` | 🔜 | Aufbewahrung Audit-Log |
-| `Mkits__Recording__AdHoc` | `Off` | 🔜 | `Off` oder `Required`: jede Ad-hoc-Sitzung aufzeichnen (ADR-0031). Agents, die nicht aufzeichnen können, werden abgewiesen – bis zur Veröffentlichung der Agents mit Aufzeichnung auf `Off` lassen |
+| `Mkits__Recording__AdHoc` | `Off` | ✅ | Ad-hoc-Sitzungen: `Off`, `Optional` (der Supporter wählt beim Erstellen des Codes *Sitzung aufzeichnen*) oder `Required` (jede Sitzung; ADR-0031). Installierte Geräte folgen der Einstellung *Aufzeichnung* ihrer Gruppe |
 | `Mkits__Recording__RetentionDays` | `30` | ✅ | Aufzeichnungen werden nach so vielen Tagen gelöscht |
 | `Mkits__Recording__MaxBytesPerSession` | `2147483648` | ✅ | Größenlimit einer Aufzeichnung; der Rest wird verworfen (im Audit-Log als `recording.truncated`) |
 | `Mkits__Retention__FailedAttemptDays` | `30` | 🔜 | Aufbewahrung Fehlversuche |

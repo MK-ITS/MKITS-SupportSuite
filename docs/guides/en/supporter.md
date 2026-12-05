@@ -67,6 +67,7 @@ on X11. Admin terminals work without anybody being logged on.
 - Give codes only to the customer you are talking to, and only when they need it.
 - Compare the security code before you handle passwords or sensitive data.
 - Tell the customer before you open files or terminals, and end the session as soon as you are done.
+- **Recording:** depending on your organization's settings a session is always recorded, never, or you choose – *Record this session* when creating the code, *Connect and record* for installed devices. The customer is told before agreeing; Admins can play recordings back.
 - Everything that matters (sessions, consents, file transfers, terminals) is recorded in the audit log.
 
 ## 5. Troubleshooting

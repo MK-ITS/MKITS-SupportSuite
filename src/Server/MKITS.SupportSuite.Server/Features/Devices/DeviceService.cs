@@ -7,11 +7,14 @@ using Microsoft.EntityFrameworkCore;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.IpBans;
+using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
 
 namespace MKITS.SupportSuite.Server.Features.Devices;
 
-public sealed record GroupSummary(Guid Id, string Name, string? Description, DeviceConsentPolicy ConsentPolicy, bool RequireEnrollmentApproval, int DeviceCount);
+public sealed record GroupSummary(
+    Guid Id, string Name, string? Description, DeviceConsentPolicy ConsentPolicy, bool RequireEnrollmentApproval, int DeviceCount,
+    RecordingPolicy RecordingPolicy = RecordingPolicy.Off);
 
 public sealed record GroupPermissionSummary(Guid UserId, string DisplayName, string UserName, DevicePermissions Permissions);
 
@@ -22,7 +25,8 @@ public sealed record CreatedToken(Guid Id, string Token, DateTimeOffset ExpiresA
 
 public sealed record DeviceSummary(
     Guid Id, string Name, Guid GroupId, string GroupName, string Platform, string? OsName, string? OsVersion, string? AgentVersion,
-    DeviceStatus Status, DateTimeOffset EnrolledAt, DateTimeOffset? LastSeenAt, string? LastIp, DevicePermissions Permissions);
+    DeviceStatus Status, DateTimeOffset EnrolledAt, DateTimeOffset? LastSeenAt, string? LastIp, DevicePermissions Permissions,
+    RecordingPolicy RecordingPolicy = RecordingPolicy.Off);
 
 /// <summary>What the agent reports about itself.</summary>
 public sealed record DeviceInfo(string? MachineName, string Platform, string? OsName, string? OsVersion, string? AgentVersion);
@@ -31,7 +35,8 @@ public sealed record DeviceInfo(string? MachineName, string Platform, string? Os
 public sealed record EnrollResult(Guid? DeviceId, DeviceStatus Status, string? ErrorCode);
 
 /// <summary>Persisted facts the relay needs about a device.</summary>
-public sealed record DeviceFacts(Guid Id, Guid GroupId, string Name, DeviceStatus Status, DeviceConsentPolicy ConsentPolicy);
+public sealed record DeviceFacts(
+    Guid Id, Guid GroupId, string Name, DeviceStatus Status, DeviceConsentPolicy ConsentPolicy, RecordingPolicy RecordingPolicy = RecordingPolicy.Off);
 
 /// <summary>A device was disabled, removed or moved: live connections and sessions must be re-evaluated.</summary>
 public sealed class DeviceChangedEventArgs(Guid deviceId) : EventArgs
@@ -75,13 +80,14 @@ public sealed class DeviceService(
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         return await db.DeviceGroups.AsNoTracking()
             .OrderBy(g => g.Name)
-            .Select(g => new GroupSummary(g.Id, g.Name, g.Description, g.ConsentPolicy, g.RequireEnrollmentApproval, db.Devices.Count(d => d.GroupId == g.Id)))
+            .Select(g => new GroupSummary(g.Id, g.Name, g.Description, g.ConsentPolicy, g.RequireEnrollmentApproval, db.Devices.Count(d => d.GroupId == g.Id), g.RecordingPolicy))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Creates a group. Returns the new id, or an error resource key.</summary>
     public async Task<(Guid? Id, string? ErrorKey)> CreateGroupAsync(
-        Guid actorId, string? name, string? description, DeviceConsentPolicy policy, bool requireApproval, CancellationToken cancellationToken = default)
+        Guid actorId, string? name, string? description, DeviceConsentPolicy policy, bool requireApproval,
+        RecordingPolicy recording = RecordingPolicy.Off, CancellationToken cancellationToken = default)
     {
         var cleanName = Clean(name, MaxNameLength);
         if (cleanName is null)
@@ -102,16 +108,20 @@ public sealed class DeviceService(
             Description = Clean(description, 500),
             ConsentPolicy = Enum.IsDefined(policy) ? policy : DeviceConsentPolicy.Ask,
             RequireEnrollmentApproval = requireApproval,
+            RecordingPolicy = Enum.IsDefined(recording) ? recording : RecordingPolicy.Off,
             CreatedAt = timeProvider.GetUtcNow(),
         };
         db.DeviceGroups.Add(group);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await AuditAsync(AuditEventTypes.GroupCreated, actorId, "group", group.Id, new() { ["name"] = group.Name, ["consent"] = group.ConsentPolicy.ToString() }, cancellationToken).ConfigureAwait(false);
+        await AuditAsync(
+            AuditEventTypes.GroupCreated, actorId, "group", group.Id,
+            new() { ["name"] = group.Name, ["consent"] = group.ConsentPolicy.ToString(), ["recording"] = group.RecordingPolicy.ToString() }, cancellationToken).ConfigureAwait(false);
         return (group.Id, null);
     }
 
     public async Task<string?> UpdateGroupAsync(
-        Guid actorId, Guid groupId, string? name, string? description, DeviceConsentPolicy policy, bool requireApproval, CancellationToken cancellationToken = default)
+        Guid actorId, Guid groupId, string? name, string? description, DeviceConsentPolicy policy, bool requireApproval,
+        RecordingPolicy? recording = null, CancellationToken cancellationToken = default)
     {
         var cleanName = Clean(name, MaxNameLength);
         if (cleanName is null)
@@ -135,8 +145,15 @@ public sealed class DeviceService(
         group.Description = Clean(description, 500);
         group.ConsentPolicy = Enum.IsDefined(policy) ? policy : group.ConsentPolicy;
         group.RequireEnrollmentApproval = requireApproval;
+        if (recording is { } newRecording && Enum.IsDefined(newRecording))
+        {
+            group.RecordingPolicy = newRecording;
+        }
+
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await AuditAsync(AuditEventTypes.GroupChanged, actorId, "group", groupId, new() { ["name"] = group.Name, ["consent"] = group.ConsentPolicy.ToString() }, cancellationToken).ConfigureAwait(false);
+        await AuditAsync(
+            AuditEventTypes.GroupChanged, actorId, "group", groupId,
+            new() { ["name"] = group.Name, ["consent"] = group.ConsentPolicy.ToString(), ["recording"] = group.RecordingPolicy.ToString() }, cancellationToken).ConfigureAwait(false);
         return null;
     }
 
@@ -397,7 +414,7 @@ public sealed class DeviceService(
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         return await db.Devices.AsNoTracking()
             .Where(d => d.Id == deviceId)
-            .Join(db.DeviceGroups, d => d.GroupId, g => g.Id, (d, g) => new DeviceFacts(d.Id, d.GroupId, d.Name, d.Status, g.ConsentPolicy))
+            .Join(db.DeviceGroups, d => d.GroupId, g => g.Id, (d, g) => new DeviceFacts(d.Id, d.GroupId, d.Name, d.Status, g.ConsentPolicy, g.RecordingPolicy))
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -408,7 +425,7 @@ public sealed class DeviceService(
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var rows = await db.Devices.AsNoTracking()
-            .Join(db.DeviceGroups, d => d.GroupId, g => g.Id, (d, g) => new { Device = d, GroupName = g.Name })
+            .Join(db.DeviceGroups, d => d.GroupId, g => g.Id, (d, g) => new { Device = d, GroupName = g.Name, g.RecordingPolicy })
             .OrderBy(r => r.GroupName).ThenBy(r => r.Device.Name)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
@@ -423,7 +440,7 @@ public sealed class DeviceService(
             .Select(x => new DeviceSummary(
                 x.Row.Device.Id, x.Row.Device.Name, x.Row.Device.GroupId, x.Row.GroupName, x.Row.Device.Platform, x.Row.Device.OsName,
                 x.Row.Device.OsVersion, x.Row.Device.AgentVersion, x.Row.Device.Status, x.Row.Device.EnrolledAt, x.Row.Device.LastSeenAt,
-                x.Row.Device.LastIp, x.Permissions))
+                x.Row.Device.LastIp, x.Permissions, x.Row.RecordingPolicy))
             .ToList();
     }
 

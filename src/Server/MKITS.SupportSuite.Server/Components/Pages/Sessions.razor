@@ -5,9 +5,11 @@
 @using System.Security.Claims
 @using Microsoft.Extensions.Options
 @using MKITS.SupportSuite.Common.Sessions
+@using MKITS.SupportSuite.Server.Features.Recordings
 @using MKITS.SupportSuite.Server.Features.Sessions
 @using MKITS.SupportSuite.Server.Infrastructure.Configuration
 @inject SessionService SessionService
+@inject IOptionsMonitor<RecordingOptions> RecordingOptions
 @inject IAuthorizationService AuthorizationService
 @inject IOptions<MkitsOptions> MkitsOptions
 
@@ -22,6 +24,15 @@
     <EditForm Model="_input" OnSubmit="CreateAsync" class="form grid">
         <label for="session-label">@L["Sessions_Field_Label"]</label>
         <InputText id="session-label" @bind-Value="_input.Label" maxlength="200" placeholder="@L["Sessions_Field_LabelHint"]" />
+        @if (RecordingOptions.CurrentValue.AdHoc == RecordingPolicy.Optional)
+        {
+            <label for="session-record">@L["Sessions_Field_Record"]</label>
+            <InputCheckbox id="session-record" @bind-Value="_input.Record" />
+        }
+        else if (RecordingOptions.CurrentValue.AdHoc == RecordingPolicy.Required)
+        {
+            <p class="hint">@L["Sessions_Recorded"]</p>
+        }
         <button type="submit">@L["Sessions_CreateSubmit"]</button>
     </EditForm>
 
@@ -124,7 +135,7 @@
 
     private async Task CreateAsync()
     {
-        var result = await SessionService.CreateAdHocAsync(_userId, _input.Label);
+        var result = await SessionService.CreateAdHocAsync(_userId, _input.Label, _input.Record);
         if (result.Session is null)
         {
             _created = null;
@@ -159,5 +170,7 @@
     private sealed class CreateInput
     {
         public string? Label { get; set; }
+
+        public bool Record { get; set; }
     }
 }

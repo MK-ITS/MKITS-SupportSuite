@@ -42,6 +42,7 @@
 | ConsentPolicy | enum `Ask`, `Notify`, `Silent` | ADR-0014 |
 | RecordingPolicy | enum `Off`, `Optional`, `Required` | ADR-0018 – added with recordings (Phase 13) |
 | RequireEnrollmentApproval | bool | new devices wait for Admin approval |
+| RecordingPolicy | enum `Off`, `Optional`, `Required` | ADR-0031 |
 
 ### GroupAccess *(table `GroupAccess`; named so because analyzer rule CA1711 forbids the suffix "Permission")*
 
@@ -91,6 +92,7 @@ Online/offline is **not** stored – it is derived from the live connection regi
 | OwnerUserId | Guid | supporter who created it |
 | DeviceId | Guid? | permanent only |
 | CustomerLabel | string? | free text from the supporter, e.g. ticket number |
+| Recorded | bool | the agent records the session (ADR-0031); decided at creation from the ad-hoc setting or the group policy |
 | Status | enum (see [session-lifecycle.md](session-lifecycle.md)) | |
 | AgentMachineName, AgentIp | string? | |
 | CreatedAt, StartedAt, EndedAt | DateTimeOffset? | |

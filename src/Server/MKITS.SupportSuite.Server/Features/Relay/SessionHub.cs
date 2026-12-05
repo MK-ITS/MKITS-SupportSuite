@@ -52,7 +52,6 @@ public sealed partial class SessionHub : IDisposable
     private readonly SessionService _sessionService;
     private readonly DeviceService _deviceService;
     private readonly IOptionsMonitor<SessionOptions> _options;
-    private readonly IOptionsMonitor<RecordingOptions> _recordingOptions;
     private readonly RecordingKeyStore _recordingKeys;
     private readonly RecordingStore _recordings;
     private readonly IAuditLog _auditLog;
@@ -61,10 +60,9 @@ public sealed partial class SessionHub : IDisposable
 
     public SessionHub(
         SessionService sessionService, DeviceService deviceService, IOptionsMonitor<SessionOptions> options, IAuditLog auditLog,
-        TimeProvider timeProvider, ILogger<SessionHub> logger, IOptionsMonitor<RecordingOptions> recordingOptions,
-        RecordingKeyStore recordingKeys, RecordingStore recordings, MkitsMetrics? metrics = null)
+        TimeProvider timeProvider, ILogger<SessionHub> logger, RecordingKeyStore recordingKeys, RecordingStore recordings,
+        MkitsMetrics? metrics = null)
     {
-        _recordingOptions = recordingOptions;
         _recordingKeys = recordingKeys;
         _recordings = recordings;
         _sessionService = sessionService;
@@ -152,6 +150,10 @@ public sealed partial class SessionHub : IDisposable
     /// Binds the online, idle device to a new permanent session created by <see cref="DeviceSessionLauncher"/>.
     /// Returns <c>false</c> if the device is offline or already in a session.
     /// </summary>
+    /// <summary>Whether the online device announced <paramref name="capability"/> (e.g. <c>recording.v0</c>).</summary>
+    public bool DeviceSupports(Guid deviceId, string capability) =>
+        _devices.TryGetValue(deviceId, out var device) && device.Connection.Capabilities.Contains(capability);
+
     public async Task<bool> StartDeviceSessionAsync(Guid sessionId, Guid deviceId, string operatorName, CancellationToken cancellationToken)
     {
         var facts = await _sessionService.GetFactsAsync(sessionId, cancellationToken).ConfigureAwait(false);
@@ -163,7 +165,8 @@ public sealed partial class SessionHub : IDisposable
         await _deviceSessionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!_devices.TryGetValue(deviceId, out var device) || FindDeviceSession(deviceId) is not null)
+            if (!_devices.TryGetValue(deviceId, out var device) || FindDeviceSession(deviceId) is not null
+                || (facts.Recorded && !device.Connection.Capabilities.Contains(RecordingSetup.Capability)))
             {
                 return false;
             }
@@ -173,6 +176,7 @@ public sealed partial class SessionHub : IDisposable
                 DeviceId = deviceId,
                 ConsentPolicy = device.Facts.ConsentPolicy,
                 OperatorName = operatorName,
+                Recording = facts.Recorded,
             };
 
             await live.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -221,10 +225,10 @@ public sealed partial class SessionHub : IDisposable
                 return false;
             }
 
-            // Ad-hoc sessions follow the server setting (ADR-0031); a required recording needs an agent that can record.
+            // Decided when the session was created (ADR-0031); a recorded session needs an agent that can record.
             if (!live.WasStarted)
             {
-                live.Recording = _recordingOptions.CurrentValue.AdHoc == RecordingPolicy.Required;
+                live.Recording = facts.Recorded;
             }
 
             if (live.Recording && !agent.Capabilities.Contains(RecordingSetup.Capability))

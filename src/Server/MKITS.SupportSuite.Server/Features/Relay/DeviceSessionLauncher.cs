@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using MKITS.SupportSuite.Server.Features.Devices;
+using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Features.Sessions;
 
 namespace MKITS.SupportSuite.Server.Features.Relay;
@@ -15,8 +16,15 @@ public sealed class DeviceSessionLauncher(DeviceService devices, SessionService 
 {
     public const string ErrorNotAllowed = "Devices_Error_NotAllowed";
     public const string ErrorOffline = "Devices_Error_Offline";
+    public const string ErrorRecordingUnsupported = "Devices_Error_RecordingUnsupported";
 
-    public async Task<(Guid? SessionId, string? ErrorKey)> OpenAsync(Guid userId, bool isAdmin, Guid deviceId, CancellationToken cancellationToken = default)
+    /// <param name="userId">The supporter.</param>
+    /// <param name="isAdmin">Admins may open every device.</param>
+    /// <param name="deviceId">The device.</param>
+    /// <param name="record">The supporter's choice when the group's recording policy is <c>Optional</c>.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    public async Task<(Guid? SessionId, string? ErrorKey)> OpenAsync(
+        Guid userId, bool isAdmin, Guid deviceId, bool record = false, CancellationToken cancellationToken = default)
     {
         if (await devices.GetPermissionsAsync(userId, isAdmin, deviceId, cancellationToken).ConfigureAwait(false) == DevicePermissions.None)
         {
@@ -35,7 +43,14 @@ public sealed class DeviceSessionLauncher(DeviceService devices, SessionService 
             return (null, ErrorOffline);
         }
 
-        var sessionId = await sessions.CreatePermanentAsync(userId, deviceId, facts.Name, cancellationToken).ConfigureAwait(false);
+        // The group's policy decides (ADR-0031); a recorded session needs an agent that can record.
+        var recorded = facts.RecordingPolicy == RecordingPolicy.Required || (facts.RecordingPolicy == RecordingPolicy.Optional && record);
+        if (recorded && !hub.DeviceSupports(deviceId, RecordingSetup.Capability))
+        {
+            return (null, ErrorRecordingUnsupported);
+        }
+
+        var sessionId = await sessions.CreatePermanentAsync(userId, deviceId, facts.Name, recorded, cancellationToken).ConfigureAwait(false);
         if (await hub.StartDeviceSessionAsync(sessionId, deviceId, operatorName, cancellationToken).ConfigureAwait(false))
         {
             return (sessionId, null);

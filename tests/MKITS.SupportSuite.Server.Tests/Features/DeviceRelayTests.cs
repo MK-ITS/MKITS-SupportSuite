@@ -10,6 +10,7 @@ using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Server.Features.Devices;
 using MKITS.SupportSuite.Server.Features.Identity;
+using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Features.Relay;
 using MKITS.SupportSuite.Server.Features.Sessions;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
@@ -172,6 +173,42 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
         Assert.Null(Hub.GetDeviceSessionId(deviceId));
     }
 
+    [Theory]
+    [InlineData(RecordingPolicy.Off, true, false)]
+    [InlineData(RecordingPolicy.Optional, false, false)]
+    [InlineData(RecordingPolicy.Optional, true, true)]
+    [InlineData(RecordingPolicy.Required, false, true)]
+    public async Task GroupRecordingPolicy_DecidesWhetherTheSessionIsRecorded(RecordingPolicy policy, bool supporterChoice, bool recorded)
+    {
+        var groupId = (await Devices.CreateGroupAsync(_supporterId, "Rec " + Guid.NewGuid().ToString("N")[..6], null, DeviceConsentPolicy.Silent, false, policy)).Id!.Value;
+        var deviceId = await EnrollAsync(groupId);
+        var (device, _) = await ConnectDeviceAsync(deviceId, capabilities: RecordingSetup.Capability);
+        await using var deviceHandle = device;
+
+        var (sessionId, error) = await Launcher.OpenAsync(_supporterId, isAdmin: true, deviceId, supporterChoice);
+
+        Assert.Null(error);
+        var assigned = (await device.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionAssigned)).SessionAssigned;
+        Assert.Equal(sessionId.ToString(), assigned.SessionId);
+        Assert.Equal(recorded, assigned.Recording);
+        Assert.Equal(recorded, assigned.RecordingKey is not null);
+    }
+
+    [Fact]
+    public async Task RequiredRecording_DeviceWithoutCapability_IsNotOpened()
+    {
+        var groupId = (await Devices.CreateGroupAsync(_supporterId, "Rec required", null, DeviceConsentPolicy.Silent, false, RecordingPolicy.Required)).Id!.Value;
+        var deviceId = await EnrollAsync(groupId);
+        var (device, _) = await ConnectDeviceAsync(deviceId);
+        await using var deviceHandle = device;
+
+        var (sessionId, error) = await Launcher.OpenAsync(_supporterId, isAdmin: true, deviceId);
+
+        Assert.Null(sessionId);
+        Assert.Equal(DeviceSessionLauncher.ErrorRecordingUnsupported, error);
+        Assert.Null(Hub.GetDeviceSessionId(deviceId));
+    }
+
     [Fact]
     public async Task NotifyPolicy_GrantsWithoutConsentRequest()
     {
@@ -293,10 +330,10 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
     }
 
     /// <summary>Connects as the device, signing the handshake nonce. Returns the first frame after Authenticate.</summary>
-    private async Task<(TestPeer Peer, Frame? First)> ConnectDeviceAsync(Guid deviceId, ECDsa? key = null)
+    private async Task<(TestPeer Peer, Frame? First)> ConnectDeviceAsync(Guid deviceId, ECDsa? key = null, params string[] capabilities)
     {
         var peer = await TestPeer.ConnectAsync(_factory.Server, "/ws/agent");
-        var ack = await peer.HelloAsync(PeerRole.Agent);
+        var ack = await peer.HelloAsync(PeerRole.Agent, capabilities: capabilities);
         var signature = (key ?? _deviceKey).SignData(ack.Nonce.ToByteArray(), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
         await peer.SendAsync(new Frame
         {
