@@ -29,6 +29,24 @@ public sealed class X11Tests(XvfbFixture xvfb)
     }
 
     [Fact]
+    public void SharedMemoryCapture_IsUsed_AndMatchesXGetImage()
+    {
+        var display = xvfb.RequireDisplay();
+        using var shared = new X11ScreenSource(display);
+        using var plain = new X11ScreenSource(display, sharedMemory: false);
+
+        var viaShm = shared.Capture(1, 80, CancellationToken.None);
+        var again = shared.Capture(1, 80, CancellationToken.None); // the same segment, reused
+        var viaGetImage = plain.Capture(1, 80, CancellationToken.None);
+
+        Assert.True(shared.UsesSharedMemory); // Xvfb offers MIT-SHM to local clients
+        Assert.False(plain.UsesSharedMemory);
+        Assert.NotNull(viaShm);
+        Assert.Equal(viaGetImage!.Data, viaShm.Data);
+        Assert.Equal(viaShm.Data, again!.Data);
+    }
+
+    [Fact]
     public void Capture_UnknownMonitor_ReturnsNull()
     {
         using var screen = new X11ScreenSource(xvfb.RequireDisplay());

@@ -10,14 +10,34 @@ using MKITS.SupportSuite.Common.Protocol.V0;
 namespace MKITS.SupportSuite.Agent.Linux.Platform;
 
 /// <summary>
-/// Screen capture on X11 (<c>XGetImage</c> of the root window per monitor) with JPEG encoding (libjpeg-turbo) or an
-/// H.264 stream through GStreamer (ADR-0030). Monitors come from XRandR; without it the whole screen is one monitor.
-/// Wayland sessions need the portal source.
+/// Screen capture on X11 – per monitor into a shared-memory image (MIT-SHM) where the X server allows it, else with
+/// <c>XGetImage</c> – with JPEG encoding (libjpeg-turbo) or an H.264 stream through GStreamer (ADR-0030). Monitors
+/// come from XRandR; without it the whole screen is one monitor. Wayland sessions need the portal source.
 /// </summary>
-internal sealed class X11ScreenSource(X11Display display) : IScreenSource, IDisposable
+/// <param name="display">The X connection (owned by the caller, disposed after this source).</param>
+/// <param name="sharedMemory">Use MIT-SHM if possible (tests switch it off to compare).</param>
+internal sealed class X11ScreenSource(X11Display display, bool sharedMemory = true) : IScreenSource, IDisposable
 {
+    /// <summary>Failed shared-memory captures in a row (e.g. during a resolution change) before it is given up.</summary>
+    private const int MaxSharedMemoryFailures = 3;
+
     private readonly JpegEncoder _encoder = new();
     private readonly H264Streams _streams = new();
+    private readonly Dictionary<uint, X11ShmImage> _shared = [];
+    private bool _sharedMemory = sharedMemory;
+    private int _sharedFailures;
+
+    /// <summary>Whether the last captures went through shared memory (for tests and diagnostics).</summary>
+    internal bool UsesSharedMemory
+    {
+        get
+        {
+            lock (display.Gate)
+            {
+                return _sharedMemory && _shared.Count > 0;
+            }
+        }
+    }
 
     public IReadOnlyCollection<VideoCodec> StreamCodecs => H264Streams.Codecs;
 
@@ -79,6 +99,11 @@ internal sealed class X11ScreenSource(X11Display display) : IScreenSource, IDisp
 
     public void Dispose()
     {
+        lock (display.Gate)
+        {
+            DropSharedImages();
+        }
+
         _streams.Dispose();
         _encoder.Dispose();
     }
@@ -94,6 +119,11 @@ internal sealed class X11ScreenSource(X11Display display) : IScreenSource, IDisp
 
         lock (display.Gate)
         {
+            if (CaptureShared(monitor) is { } shared)
+            {
+                return encode(shared.Pixels, monitor.Width, monitor.Height, shared.Stride, shared.Bgrx);
+            }
+
             var image = X11Native.XGetImage(
                 display.Handle, display.Root, monitor.Left, monitor.Top, (uint)monitor.Width, (uint)monitor.Height, X11Native.AllPlanes, X11Native.ZPixmap);
             if (image == 0)
@@ -117,5 +147,55 @@ internal sealed class X11ScreenSource(X11Display display) : IScreenSource, IDisp
                 _ = X11Native.XDestroyImage(image);
             }
         }
+    }
+
+    /// <summary>The monitor through its shared image (created on first use and after size changes); <c>null</c> to use XGetImage.</summary>
+    private (nint Pixels, int Stride, bool Bgrx)? CaptureShared(MonitorDescriptor monitor)
+    {
+        if (!_sharedMemory)
+        {
+            return null;
+        }
+
+        if (!_shared.TryGetValue(monitor.Id, out var image) || image.Width != monitor.Width || image.Height != monitor.Height)
+        {
+            image?.Dispose();
+            _ = _shared.Remove(monitor.Id);
+            image = X11ShmImage.TryCreate(display, monitor.Width, monitor.Height);
+            if (image is null)
+            {
+                _sharedMemory = false; // remote X server, other user's X server or no MIT-SHM: XGetImage from now on
+                DropSharedImages();
+                return null;
+            }
+
+            _shared[monitor.Id] = image;
+        }
+
+        if (image.Capture(monitor.Left, monitor.Top, out var pixels, out var stride, out var bgrx))
+        {
+            _sharedFailures = 0;
+            return (pixels, stride, bgrx);
+        }
+
+        image.Dispose();
+        _ = _shared.Remove(monitor.Id);
+        if (++_sharedFailures >= MaxSharedMemoryFailures)
+        {
+            _sharedMemory = false;
+            DropSharedImages();
+        }
+
+        return null;
+    }
+
+    private void DropSharedImages()
+    {
+        foreach (var image in _shared.Values)
+        {
+            image.Dispose();
+        }
+
+        _shared.Clear();
     }
 }
