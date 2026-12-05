@@ -69,4 +69,6 @@ Accept the file?</value></data>
   <data name="Elevate_Active" xml:space="preserve"><value>Administrator mode: the supporter can also see and use Windows security prompts and the lock screen. It ends with the session.</value></data>
   <data name="Elevate_Lost" xml:space="preserve"><value>Administrator mode ended.</value></data>
   <data name="Elevate_ChatNotice" xml:space="preserve"><value>The customer enabled administrator mode (UAC prompts, lock screen, Ctrl+Alt+Del).</value></data>
+  <data name="Recording_Consent" xml:space="preserve"><value>This session is recorded: screen, chat and file transfers are stored on the support server and can be viewed by its administrators.</value></data>
+  <data name="Recording_Banner" xml:space="preserve"><value>● This session is being recorded.</value></data>
 </root>

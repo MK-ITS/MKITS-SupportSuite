@@ -21,7 +21,8 @@ public enum AgentStatus
 }
 
 /// <summary>Everything the end user needs to decide whether to allow a supporter.</summary>
-public sealed record ConsentPrompt(string ServerHost, string OperatorName, string SupporterDisplayName, IReadOnlyList<string> Permissions);
+/// <remarks><c>Recording</c>: the session is recorded (ADR-0031) – the user must be told before agreeing.</remarks>
+public sealed record ConsentPrompt(string ServerHost, string OperatorName, string SupporterDisplayName, IReadOnlyList<string> Permissions, bool Recording = false);
 
 /// <summary>
 /// The end user's side of the session, implemented by the platform UI (Windows dialog, Linux GTK, Android
@@ -45,6 +46,11 @@ public interface IAgentUserInterface
     /// <c>Notify</c> → a visible banner while supporters are connected, <c>Silent</c> → nothing (permanent devices only).
     /// </summary>
     void OnSessionAssigned(string operatorName, Common.Protocol.V0.ConsentPolicy policy)
+    {
+    }
+
+    /// <summary>The session is (or is no longer) recorded (ADR-0031): show it for as long as it lasts.</summary>
+    void OnRecordingChanged(bool recording)
     {
     }
 }

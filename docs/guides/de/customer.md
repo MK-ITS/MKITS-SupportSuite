@@ -24,6 +24,9 @@ jederzeit selbst in der Hand haben.
 - **Sicherheitscode:** Das Fenster zeigt einen kurzen Code. Wenn Ihr Supporter danach fragt, lesen Sie ihn vor; stimmt
   er mit seinem überein, ist die Verbindung zwischen Ihnen beiden Ende-zu-Ende verschlüsselt und niemand sonst kann
   zusehen.
+- **Aufzeichnung:** Zeichnet die Organisation Ihres Supporters Sitzungen auf, sagt Ihnen das Programm das, bevor Sie
+  zustimmen, und zeigt *Diese Sitzung wird aufgezeichnet*, solange sie läuft. Bildschirmbilder, Chat und Dateinamen
+  werden dann auf dem Support-Server gespeichert; nur dessen Administratoren können sie ansehen.
 - **Chat:** Im Fenster können Sie Ihrem Supporter Nachrichten schreiben.
 - **Dateien:** Will Ihr Supporter Ihnen eine Datei schicken, werden Sie vorher gefragt; angenommene Dateien landen in
   Ihrem Ordner *Downloads*. Mit *Datei senden …* schicken Sie Ihrem Supporter eine Datei.

@@ -234,7 +234,7 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 
 ### Phase 13 – Native viewer & extended features
 - [ ] 13.1 Native viewer (C#, Avalonia), same protocol as browser viewer
-- [~] 13.2 Session recording (per ADR from 2.4), retention, playback in web UI – ADR-0031; step 1 done: protocol (`RecordingData`, `recording.proto`, protocol 0.4) and `RecordingCrypto`; step 2a: server keys (`/data/keys/recording`), storage of the agents' chunks, retention, ad-hoc policy (`Mkits:Recording`), `RECORDING_UNSUPPORTED`. Next: device-group policy and supporter choice (Optional), Admin list, agents (recorder, capability, texts), playback page
+- [~] 13.2 Session recording (per ADR from 2.4), retention, playback in web UI – ADR-0031; step 1 done: protocol (`RecordingData`, `recording.proto`, protocol 0.4) and `RecordingCrypto`; step 2a: server keys (`/data/keys/recording`), storage of the agents' chunks, retention, ad-hoc policy (`Mkits:Recording`), `RECORDING_UNSUPPORTED`. step 3: agents record (`SessionRecorder`, capability `recording.v0`, consent text and banner in both agents EN/DE). Next: playback page with list and delete, device-group policy and supporter choice (Optional)
 - [ ] 13.3 Further hardening based on security review
 
 **→ M5**
@@ -329,3 +329,4 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 | 2026-11-08 | PR #73 merged. Phase 16.3 (PR #74): release process – release tags in `publish.yml` (version check, GitHub release, SHA256SUMS, attestations), version suffix in the builds, `CHANGELOG.md`, `docs/releasing.md`. |
 | 2026-12-05 | Phase 13.2 step 1 (PR #90): recording format and cryptography – ADR-0031, protocol 0.4 (`SessionAssigned.recording_key`, `RecordingData`, `recording.proto`), `RecordingCrypto` with tests. |
 | 2026-12-05 | PR #90 merged. Phase 13.2 step 2a (PR #91): recording on the server – key store, chunk storage with framing checks and size limit, retention job, ad-hoc policy, capability check (`recording.v0`), audit events `recording.*`. |
+| 2026-12-05 | PR #91 merged. Phase 13.2 step 3 (PR #97): agents record – `SessionRecorder` (stills of the primary monitor, chat, file offers, events; sealed and sent in order), capability `recording.v0`, consent text and banner (Windows, Linux GUI and console). |

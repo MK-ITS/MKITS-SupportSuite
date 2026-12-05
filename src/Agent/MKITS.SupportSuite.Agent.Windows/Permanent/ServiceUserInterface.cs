@@ -47,6 +47,10 @@ internal sealed partial class ServiceUserInterface(OnDemandHelper helper) : IAge
             }
 
             var text = UiText.Format("Service_Consent_Text", prompt.SupporterDisplayName, prompt.ServerHost, PermissionText(prompt.Permissions));
+            if (prompt.Recording)
+            {
+                text += "\n\n" + UiText.Get("Recording_Consent");
+            }
             var granted = Show(session, UiText.Get("Consent_Title"), text, MbYesNo | MbIconQuestion | MbTopMost | MbSetForeground, ConsentTimeout, wait: true) == IdYes;
             AgentLog.Write($"consent for {prompt.SupporterDisplayName}: {(granted ? "granted" : "denied")}");
             return granted;
