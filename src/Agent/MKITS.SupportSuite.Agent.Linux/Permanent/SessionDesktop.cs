@@ -38,6 +38,15 @@ internal sealed class SessionDesktop(
     public EncodedFrame? Capture(uint monitorId, int quality, CancellationToken cancellationToken) =>
         With(c => c.Screen.Capture(monitorId, quality, cancellationToken), null);
 
+    /// <summary>Known without a desktop: the viewer negotiates the codec before anybody may be logged on.</summary>
+    public IReadOnlyCollection<VideoCodec> StreamCodecs => H264Streams.Codecs;
+
+    /// <summary>After a login or user switch the new desktop's source has no encoder for the stream: it starts with a keyframe.</summary>
+    public EncodedFrame? CaptureStream(uint monitorId, string streamKey, VideoCodec codec, int quality, bool keyframe, CancellationToken cancellationToken) =>
+        With(c => c.Screen.CaptureStream(monitorId, streamKey, codec, quality, keyframe, cancellationToken), null);
+
+    public void ReleaseStream(string streamKey) => With(c => c.Screen.ReleaseStream(streamKey));
+
     public void MovePointer(int x, int y) => With(c => c.Input.MovePointer(x, y));
 
     public void SetButton(PointerButtons button, bool down) => With(c => c.Input.SetButton(button, down));

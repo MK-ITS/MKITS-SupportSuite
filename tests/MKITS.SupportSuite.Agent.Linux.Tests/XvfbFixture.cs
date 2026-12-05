@@ -7,6 +7,17 @@ using MKITS.SupportSuite.Agent.Linux.Platform;
 
 namespace MKITS.SupportSuite.Agent.Linux.Tests;
 
+/// <summary>
+/// The test classes that use Xvfb. One server per test process (its display number comes from the process id), so
+/// they share it as a collection: as separate class fixtures, the first class to finish would kill the server under
+/// the others (Xlib then ends the process).
+/// </summary>
+[CollectionDefinition(Name)]
+public sealed class XvfbGroup : ICollectionFixture<XvfbFixture>
+{
+    public const string Name = "Xvfb";
+}
+
 /// <summary>Starts a private Xvfb server (1280x800, 24 bit) for the X11 tests.</summary>
 public sealed class XvfbFixture : IDisposable
 {

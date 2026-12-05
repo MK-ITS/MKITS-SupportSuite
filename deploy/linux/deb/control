@@ -4,6 +4,7 @@ Architecture: @ARCH@
 Maintainer: MKITS SupportSuite project <https://github.com/MK-ITS/MKITS-SupportSuite/issues>
 Installed-Size: @SIZE@
 Depends: libc6 (>= 2.28), libx11-6, libxtst6, libxrandr2, libfontconfig1, libice6, libsm6, util-linux, systemd
+Recommends: libgstreamer1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-ugly | gstreamer1.0-plugins-bad
 Section: admin
 Priority: optional
 Homepage: https://github.com/MK-ITS/MKITS-SupportSuite

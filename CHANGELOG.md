@@ -42,6 +42,7 @@ First release: self-hosted server with browser viewer, Windows and Linux clients
 
 - AppImage for ad-hoc sessions and Debian package for the installed agent (x86_64 and arm64).
 - X11 and Wayland (portal) capture, input, terminals (user and root), files, clipboard; signed updates.
+- H.264 video through the system's GStreamer (`x264enc` or `openh264enc`), JPEG without it.
 
 ### Known limitations
 

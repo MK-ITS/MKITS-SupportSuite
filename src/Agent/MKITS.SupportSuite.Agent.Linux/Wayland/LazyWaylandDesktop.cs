@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using MKITS.SupportSuite.Agent.Core.Features;
+using MKITS.SupportSuite.Agent.Linux.Platform;
 using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Linux.Wayland;
@@ -45,6 +46,14 @@ internal sealed class LazyWaylandDesktop(Func<CancellationToken, Task<WaylandDes
 
     public EncodedFrame? Capture(uint monitorId, int quality, CancellationToken cancellationToken) =>
         Ready(TimeSpan.Zero)?.Screen.Capture(monitorId, quality, cancellationToken);
+
+    /// <summary>Known before the portal session is open (the viewer negotiates early).</summary>
+    public IReadOnlyCollection<VideoCodec> StreamCodecs => H264Streams.Codecs;
+
+    public EncodedFrame? CaptureStream(uint monitorId, string streamKey, VideoCodec codec, int quality, bool keyframe, CancellationToken cancellationToken) =>
+        Ready(TimeSpan.Zero)?.Screen.CaptureStream(monitorId, streamKey, codec, quality, keyframe, cancellationToken);
+
+    public void ReleaseStream(string streamKey) => Ready(TimeSpan.Zero)?.Screen.ReleaseStream(streamKey);
 
     public void MovePointer(int x, int y) => Ready(TimeSpan.Zero)?.Input.MovePointer(x, y);
 

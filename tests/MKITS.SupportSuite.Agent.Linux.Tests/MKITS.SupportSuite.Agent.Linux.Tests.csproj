@@ -1,10 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     Linux platform tests (X11 capture/input under Xvfb, PTY shell). They compile everywhere but only run on Linux;
-    the X11 tests need Xvfb, libXtst and libturbojpeg (CI installs them).
+    the X11 tests need Xvfb, libXtst and libturbojpeg, the H.264 tests GStreamer with x264enc (CI installs them).
   -->
   <PropertyGroup>
     <IsTestProject Condition="!$([MSBuild]::IsOSPlatform('Linux'))">false</IsTestProject>
+    <!-- Frames handed to the encoders as native pointers (H264Tests). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

@@ -17,7 +17,7 @@ For operators and Admins of an MKITS-SupportSuite server. Installation: [install
 | Ad-hoc sessions: codes, customer portal, Windows client with consent, browser viewer (screen, input, chat, files, clipboard, shell), administrator mode | ✅ available (milestone M1) |
 | Device groups, permissions, enrollment tokens, device list, supporter page *Devices* | ✅ available |
 | Windows agent as a service (unattended access, consent policies, session window with chat/files/clipboard/shell) | ✅ available (see §5.2) |
-| H.264 video (Windows agents; browsers with WebCodecs), DXGI screen capture, quality presets and 1:1 view in the viewer | ✅ available (Linux agents send JPEG) |
+| H.264 video (browsers with WebCodecs), DXGI screen capture on Windows, quality presets and 1:1 view in the viewer | ✅ available (Linux agents: H.264 if GStreamer with `x264enc` or `openh264enc` is installed, otherwise JPEG) |
 | Admin terminal (SYSTEM/root) with its own permission *Admin shell* | ✅ available (installed agents; ad-hoc in administrator mode) |
 | Rate limits, Prometheus metrics (`/metrics`), agent logging with log level | ✅ available (see §10, §12) |
 | Agent auto-update (signed) | ✅ available once the release key is set up |
