@@ -27,7 +27,7 @@ internal sealed class X11ScreenSource(X11Display display, bool sharedMemory = tr
     private bool _sharedMemory = sharedMemory;
     private int _sharedFailures;
 
-    /// <summary>Whether the last captures went through shared memory (for tests and diagnostics).</summary>
+    /// <summary>Whether shared memory is still in use and a shared image is set up (for tests and diagnostics).</summary>
     internal bool UsesSharedMemory
     {
         get
