@@ -312,7 +312,7 @@ public sealed class ViewerSession : IAsyncDisposable
     private async Task<bool> OnStateAsync(FrameSocket socket, SessionState state, CancellationToken cancellationToken)
     {
         _status = state.Status;
-        _log.StateChanged(state.Status.ToString());
+        _log.StateChanged(state.Status);
 
         // Every state change invalidates the keys; ACTIVE (consent granted, or the agent is back after a reconnect and
         // lost its keys) starts a fresh key exchange – old keys are never reused.

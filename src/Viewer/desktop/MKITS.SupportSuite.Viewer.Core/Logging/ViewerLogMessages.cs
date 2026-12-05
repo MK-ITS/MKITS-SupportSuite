@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using Microsoft.Extensions.Logging;
+using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Viewer.Core.Logging;
 
@@ -20,7 +21,7 @@ internal static partial class ViewerLogMessages
     public static partial void Joined(this ILogger logger, Guid sessionId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Session state {Status}")]
-    public static partial void StateChanged(this ILogger logger, string status);
+    public static partial void StateChanged(this ILogger logger, SessionStatus status);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Key exchange complete")]
     public static partial void KeysEstablished(this ILogger logger);
