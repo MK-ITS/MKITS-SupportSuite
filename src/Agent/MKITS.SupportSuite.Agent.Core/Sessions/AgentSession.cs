@@ -145,6 +145,7 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
     {
         // Forget viewers and stop a recording first: its last chunks may still get out on the open connection.
         _engine.EndSession();
+        _engine.Dispose();
         await _stop.CancelAsync().ConfigureAwait(false);
         if (_socket is { } socket)
         {
