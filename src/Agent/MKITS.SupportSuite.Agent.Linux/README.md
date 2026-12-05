@@ -4,9 +4,9 @@ Linux agent (Debian 12+, Ubuntu 22.04+; x64 and arm64). ADR-0011: X11 and Waylan
 
 | Folder / type | Purpose |
 |---|---|
-| `Native/X11Native`, `TurboJpegNative`, `GStreamerNative`, `LibcNative` | P/Invoke: Xlib, XTest, XRandR, libjpeg-turbo, GStreamer, glibc PTY/spawn |
+| `Native/X11Native`, `XShmNative`, `TurboJpegNative`, `GStreamerNative`, `LibcNative` | P/Invoke: Xlib, XTest, XRandR, MIT-SHM (libXext, System V shm), libjpeg-turbo, GStreamer, glibc PTY/spawn |
 | `Platform/X11Display` | one X connection, serialized access, quiet X error handler (Xlib would otherwise exit the process) |
-| `Platform/X11ScreenSource` | monitors from XRandR, `XGetImage` per monitor, JPEG via libjpeg-turbo |
+| `Platform/X11ScreenSource`, `X11ShmImage` | monitors from XRandR, capture per monitor into a MIT-SHM segment (0600, removed right after attaching) or with `XGetImage` where the X server does not accept it (remote, another user's server), JPEG via libjpeg-turbo |
 | `Platform/H264Streams`, `GStreamerH264Encoder` | H.264 per viewer through the system's GStreamer (ADR-0030; `x264enc` or `openh264enc`), used by the X11 and Wayland sources; JPEG without it |
 | `Platform/X11InputInjector`, `KeyCodes` | XTest: pointer, buttons, wheel, keys by physical position (evdev code + 8), Unicode text via a temporarily mapped spare keycode |
 | `Platform/PtyShellHost` | shells on a pseudo terminal (`posix_openpt`, `posix_spawn`, `setsid --ctty`) |
@@ -18,7 +18,7 @@ Linux agent (Debian 12+, Ubuntu 22.04+; x64 and arm64). ADR-0011: X11 and Waylan
 | `../../../deploy/linux/build-deb.sh`, `mkits-agent.service`, `deb/` | `.deb` package of the installed agent with the systemd unit |
 | `../../../deploy/linux/arch.sh`, `install-arm64-turbojpeg.sh` | `TARGET_ARCH=arm64` for both build scripts (native on ARM, or cross on x86_64 with the arm64 libjpeg-turbo via multiarch) |
 
-Runtime dependencies (Debian / Ubuntu package names): `libx11-6`, `libxtst6`, `libxrandr2`, `libturbojpeg0` / `libturbojpeg`, `util-linux` (`setsid`, `runuser`); for H.264 video `gstreamer1.0-plugins-base` and `gstreamer1.0-plugins-ugly` (or `gstreamer1.0-plugins-bad` with OpenH264) – without them the agent sends JPEG.
+Runtime dependencies (Debian / Ubuntu package names): `libx11-6`, `libxtst6`, `libxrandr2`, `libxext6` (shared-memory capture; optional), `libturbojpeg0` / `libturbojpeg`, `util-linux` (`setsid`, `runuser`); for H.264 video `gstreamer1.0-plugins-base` and `gstreamer1.0-plugins-ugly` (or `gstreamer1.0-plugins-bad` with OpenH264) – without them the agent sends JPEG.
 
 Installed agent: `sudo apt install ./mkits-agent_<version>_amd64.deb`, then `sudo mkits-agent --install --server https://support.example.com --token <enrollment token>` (`--reenroll` for a new identity, `--uninstall` to disconnect). Log: `journalctl -u mkits-agent` (more detail with `"LogLevel": "Debug"` in `/etc/mkits-agent/agent.json`). Configuration in `/etc/mkits-agent`, identity in `/var/lib/mkits-agent` (root only). The remote shell of the installed agent runs as root.
 
