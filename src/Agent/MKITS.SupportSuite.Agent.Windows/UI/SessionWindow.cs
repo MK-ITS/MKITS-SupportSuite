@@ -20,6 +20,7 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
 {
     private readonly Label _status = new() { AutoSize = true, MaximumSize = new Size(380, 0), Font = new Font(SystemFonts.MessageBoxFont ?? DefaultFont, FontStyle.Bold) };
     private readonly Label _supporters = new() { AutoSize = true, MaximumSize = new Size(380, 0) };
+    private readonly Label _recording = new() { AutoSize = true, MaximumSize = new Size(380, 0), Visible = false, ForeColor = Color.DarkRed };
     private readonly Label _securityCode = new() { AutoSize = true, MaximumSize = new Size(380, 0) };
     private readonly ListBox _chatLog = new() { Height = 140, Width = 380, HorizontalScrollbar = true };
     private readonly TextBox _chatInput = new() { Width = 300 };
@@ -59,6 +60,7 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
 
         var layout = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Dock = DockStyle.Fill };
         layout.Controls.Add(_status);
+        layout.Controls.Add(_recording);
         layout.Controls.Add(_supporters);
         layout.Controls.Add(_securityCode);
         layout.Controls.Add(_chatLog);
@@ -184,6 +186,13 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
             Show();
             Location = new Point(area.Right - Width - 16, area.Bottom - Height - 16);
         }
+    });
+
+    /// <summary>Visible for as long as the session is recorded (ADR-0031).</summary>
+    public void OnRecordingChanged(bool recording) => OnUi(() =>
+    {
+        _recording.Text = UiText.Get("Recording_Banner");
+        _recording.Visible = recording;
     });
 
     public void OnStatusChanged(AgentStatus status, string? detail) => OnUi(() =>

@@ -28,6 +28,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
 {
     private readonly TextBlock _status = new() { FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _supporters = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _recording = new() { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.Bold, Foreground = Brushes.DarkRed, IsVisible = false };
     private readonly TextBlock _securityCode = new() { TextWrapping = TextWrapping.Wrap };
     private readonly ObservableCollection<string> _chatLines = [];
     private readonly ListBox _chatLog = new() { Height = 160 };
@@ -75,7 +76,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
         {
             Margin = new Thickness(16),
             Spacing = 8,
-            Children = { _status, _supporters, _securityCode, _chatLog, chatRow, _sendFile, _end },
+            Children = { _status, _recording, _supporters, _securityCode, _chatLog, chatRow, _sendFile, _end },
         };
 
         _send.Click += async (_, _) => await SendChatAsync();
@@ -137,6 +138,11 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
         ArgumentNullException.ThrowIfNull(prompt);
         var text = Ui.Format("Consent_Text", prompt.SupporterDisplayName, prompt.OperatorName, prompt.ServerHost,
             string.Join(", ", prompt.Permissions.Select(p => Ui.Get("Permission_" + p))));
+        if (prompt.Recording)
+        {
+            text += "\n\n" + Ui.Get("Recording_Consent"); // announced before the user agrees (ADR-0031)
+        }
+
         return AskAsync(Ui.Get("Consent_Title"), text, Ui.Get("Consent_Allow"), Ui.Get("Consent_Deny"), cancellationToken);
     }
 
@@ -149,6 +155,13 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
             Show();
             PlaceBottomRight();
         }
+    });
+
+    /// <summary>Visible for as long as the session is recorded (ADR-0031).</summary>
+    public void OnRecordingChanged(bool recording) => Post(() =>
+    {
+        _recording.Text = Ui.Get("Recording_Banner");
+        _recording.IsVisible = recording;
     });
 
     public void OnStatusChanged(AgentStatus status, string? detail) => Post(() =>

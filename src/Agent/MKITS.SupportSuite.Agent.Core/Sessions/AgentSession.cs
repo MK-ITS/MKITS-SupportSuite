@@ -4,7 +4,9 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MKITS.SupportSuite.Agent.Core.Connection;
+using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Core.Logging;
+using MKITS.SupportSuite.Agent.Core.Recording;
 using MKITS.SupportSuite.Common;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
@@ -53,7 +55,13 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
         _options = options;
         _connector = connector;
         _ui = ui;
-        _engine = new SessionEngine(ui, handlers.ToList(), options.ServerUri.Host, logger: options.LoggerFactory?.CreateLogger<SessionEngine>());
+        var handlerList = handlers.ToList();
+
+        // Recording stills come from the screen handler's source (ADR-0031); without one, recordings have no images.
+        var stills = handlerList.OfType<ScreenStreamer>().FirstOrDefault();
+        _engine = new SessionEngine(
+            ui, handlerList, options.ServerUri.Host, logger: options.LoggerFactory?.CreateLogger<SessionEngine>(),
+            recordingStills: stills is null ? null : stills.CaptureStill, timeProvider: timeProvider);
         _log = (ILogger?)options.LoggerFactory?.CreateLogger<AgentSession>() ?? NullLogger.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
@@ -135,13 +143,15 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        // Forget viewers and stop a recording first: its last chunks may still get out on the open connection.
+        _engine.EndSession();
+        _engine.Dispose();
         await _stop.CancelAsync().ConfigureAwait(false);
         if (_socket is { } socket)
         {
             await socket.DisposeAsync().ConfigureAwait(false);
         }
 
-        _engine.ResetViewers();
         _stop.Dispose();
     }
 
@@ -170,7 +180,7 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
                 Role = PeerRole.Agent,
                 Platform = _options.Platform,
                 ProductVersion = ProductInfo.Version,
-                Capabilities = { _options.Capabilities },
+                Capabilities = { _options.Capabilities, SessionRecorder.Capability },
             },
         }, cancellationToken).ConfigureAwait(false);
 

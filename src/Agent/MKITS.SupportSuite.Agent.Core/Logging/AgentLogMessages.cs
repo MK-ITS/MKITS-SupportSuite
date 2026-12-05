@@ -32,6 +32,12 @@ internal static partial class AgentLogMessages
     [LoggerMessage(Level = LogLevel.Information, Message = "Session {SessionId} assigned by {Operator}")]
     public static partial void SessionAssigned(this ILogger logger, string sessionId, string @operator);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "This session is recorded (server key {KeyId})")]
+    public static partial void RecordingStarted(this ILogger logger, string keyId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The server's recording key is not usable; the session is not recorded")]
+    public static partial void RecordingKeyInvalid(this ILogger logger);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Session {SessionId} ended: {Reason}")]
     public static partial void SessionEnded(this ILogger logger, string? sessionId, string reason);
 

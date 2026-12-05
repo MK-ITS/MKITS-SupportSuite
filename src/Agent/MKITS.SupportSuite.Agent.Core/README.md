@@ -18,6 +18,7 @@ the device integrations; everything protocol-related lives here.
 | `Features/InputHandler` + `IInputInjector` | normalized coordinates → desktop pixels, button transitions, stuck-key release |
 | `Features/ClipboardHandler` + `IClipboard` | text both ways, no echo, current content is not pushed to a new supporter |
 | `Features/ChatHandler` + `IChatPresenter` | chat with length limits; local arrival time is displayed |
+| `Recording/SessionRecorder` | session recording when the server asks (ADR-0031): stills of the primary monitor (≤ 2/s, when changed), chat, file offers, viewers and shells as events – sealed to the server's recording key, sent in order, dropped instead of blocking; capability `recording.v0`; `IAgentUserInterface.OnRecordingChanged` and `ConsentPrompt.Recording` tell the user |
 | `Logging/LineLoggerProvider`, `AgentLogMessages` | the agents' log (7.2): one line per entry for a platform sink (file / journal), level from the configuration; what the core logs – never secrets |
 
 Rules:
