@@ -331,4 +331,4 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 | 2026-12-05 | PR #86 merged. Phase 4.5 (PR #87): audit log CSV export – streamed, oldest first, with hashes and user names, filters of the page, formula injection defused, the export itself audited. |
 | 2026-12-05 | PR #87 merged. Phase 11.6 (PR #88): Linux H.264 through the system's GStreamer (ADR-0030) – X11 and Wayland sources, installed agent, `.deb` recommends the plug-ins; tests under Xvfb with x264enc. |
 | 2026-12-05 | PR #88 merged. Phase 11.6 (PR #89): X11 capture through MIT-SHM (shared image per monitor, 0600 segment removed after attaching, `XGetImage` fallback after errors or for remote/other users' X servers). |
-| 2026-12-05 | Phase 13.2 step 1 (PR #90): recording format and cryptography – ADR-0031, protocol 0.4 (`SessionAssigned.recording_key`, `RecordingData`, `recording.proto`), `RecordingCrypto` with tests. |
+| 2026-12-05 | PR #89 merged. Phase 13.2 step 1 (PR #90): recording format and cryptography – ADR-0031, protocol 0.4 (`SessionAssigned.recording_key`, `RecordingData`, `recording.proto`), `RecordingCrypto` with tests. |
