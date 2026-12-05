@@ -214,7 +214,9 @@ Umgebungsvariablen (`Abschnitt__Schlüssel`) haben Vorrang vor Einstellungen aus
 | `Mkits__Smtp__Host`, `__Port` (587), `__Security` (StartTls), `__UserName`, `__Password`, `__From` | – | ✅ | E-Mail (Abschnitt 8); leerer Host = deaktiviert |
 | `Mkits__Smtp__MaxNotificationsPerHour` | `20` | ✅ | Schutz vor Mail-Fluten |
 | `Mkits__Retention__AuditLogDays` | `365` | 🔜 | Aufbewahrung Audit-Log |
-| `Mkits__Retention__RecordingDays` | `30` | 🔜 | Aufbewahrung Aufzeichnungen |
+| `Mkits__Recording__AdHoc` | `Off` | 🔜 | `Off` oder `Required`: jede Ad-hoc-Sitzung aufzeichnen (ADR-0031). Agents, die nicht aufzeichnen können, werden abgewiesen – bis zur Veröffentlichung der Agents mit Aufzeichnung auf `Off` lassen |
+| `Mkits__Recording__RetentionDays` | `30` | ✅ | Aufzeichnungen werden nach so vielen Tagen gelöscht |
+| `Mkits__Recording__MaxBytesPerSession` | `2147483648` | ✅ | Größenlimit einer Aufzeichnung; der Rest wird verworfen (im Audit-Log als `recording.truncated`) |
 | `Mkits__Retention__FailedAttemptDays` | `30` | 🔜 | Aufbewahrung Fehlversuche |
 
 ## 11. Gespeicherte Daten (Datenschutz)

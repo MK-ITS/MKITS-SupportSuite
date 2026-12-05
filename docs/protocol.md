@@ -121,7 +121,7 @@ P-256 is chosen over X25519 because it is available in WebCrypto in all supporte
 
 ## 7. Errors
 
-`Error.code` values (stable, English identifiers; UI text via localization): `PROTOCOL_MISMATCH`, `AUTH_FAILED`, `IP_BLOCKED`, `CODE_INVALID`, `CODE_EXPIRED`, `SESSION_ENDED`, `CONSENT_DENIED`, `NOT_AUTHORIZED`, `RATE_LIMITED`, `MESSAGE_TOO_LARGE`, `INTERNAL`.
+`Error.code` values (stable, English identifiers; UI text via localization): `PROTOCOL_MISMATCH`, `AUTH_FAILED`, `IP_BLOCKED`, `CODE_INVALID`, `CODE_EXPIRED`, `SESSION_ENDED`, `CONSENT_DENIED`, `NOT_AUTHORIZED`, `RATE_LIMITED`, `MESSAGE_TOO_LARGE`, `INTERNAL`, `RECORDING_UNSUPPORTED` (a required recording, but the agent does not announce `recording.v0`).
 
 ## 8. Compatibility rules
 

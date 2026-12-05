@@ -31,10 +31,10 @@ public sealed class TestPeer : IAsyncDisposable
     }
 
     /// <summary>Connects as an agent, says Hello and authenticates with a session code.</summary>
-    public static async Task<(TestPeer Peer, AuthResult Auth, SessionAssigned Assigned)> ConnectAgentAsync(TestServer server, string code)
+    public static async Task<(TestPeer Peer, AuthResult Auth, SessionAssigned Assigned)> ConnectAgentAsync(TestServer server, string code, params string[] capabilities)
     {
         var peer = await ConnectAsync(server, "/ws/agent");
-        await peer.HelloAsync(PeerRole.Agent);
+        await peer.HelloAsync(PeerRole.Agent, capabilities: capabilities);
         await peer.SendAsync(new Frame
         {
             Authenticate = new Authenticate { AdHocCode = new AdHocCode { Code = code, Machine = new MachineInfo { MachineName = "CUSTOMER-PC" } } },
@@ -54,12 +54,11 @@ public sealed class TestPeer : IAsyncDisposable
         return (peer, auth);
     }
 
-    public async Task<HelloAck> HelloAsync(PeerRole role, uint major = ProtocolVersion.Major)
+    public async Task<HelloAck> HelloAsync(PeerRole role, uint major = ProtocolVersion.Major, IEnumerable<string>? capabilities = null)
     {
-        await SendAsync(new Frame
-        {
-            Hello = new Hello { ProtocolMajor = major, ProtocolMinor = ProtocolVersion.Minor, Role = role, Platform = "test", ProductVersion = "test" },
-        });
+        var hello = new Hello { ProtocolMajor = major, ProtocolMinor = ProtocolVersion.Minor, Role = role, Platform = "test", ProductVersion = "test" };
+        hello.Capabilities.AddRange(capabilities ?? []);
+        await SendAsync(new Frame { Hello = hello });
         return (await ExpectAsync(Frame.BodyOneofCase.HelloAck)).HelloAck;
     }
 
