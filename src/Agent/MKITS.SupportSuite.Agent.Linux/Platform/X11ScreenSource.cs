@@ -124,6 +124,11 @@ internal sealed class X11ScreenSource(X11Display display, bool sharedMemory = tr
                 return encode(shared.Pixels, monitor.Width, monitor.Height, shared.Stride, shared.Bgrx);
             }
 
+            if (display.IsBroken)
+            {
+                return null; // the X server is gone (e.g. noticed while setting up shared memory)
+            }
+
             var image = X11Native.XGetImage(
                 display.Handle, display.Root, monitor.Left, monitor.Top, (uint)monitor.Width, (uint)monitor.Height, X11Native.AllPlanes, X11Native.ZPixmap);
             if (image == 0)

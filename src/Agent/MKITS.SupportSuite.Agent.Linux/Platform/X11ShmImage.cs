@@ -106,9 +106,9 @@ internal sealed unsafe class X11ShmImage : IDisposable
     private bool Setup()
     {
         var handle = _display.Handle;
-        if (Width <= 0 || Height <= 0 || !XShmNative.XShmQueryExtension(handle))
+        if (Width <= 0 || Height <= 0 || _display.IsBroken || !XShmNative.XShmQueryExtension(handle) || _display.IsBroken)
         {
-            return false;
+            return false; // never talk to a connection whose X server is gone: Xlib may end the process
         }
 
         var depth = XShmNative.XDefaultDepth(handle, _display.Screen);
@@ -151,9 +151,14 @@ internal sealed unsafe class X11ShmImage : IDisposable
         // XShmAttach fails asynchronously (e.g. the X server runs as another user and may not open our 0600 segment):
         // a round trip shows whether the quiet error handler counted an error.
         var errors = X11Display.Errors;
+        if (_display.IsBroken)
+        {
+            return false;
+        }
+
         _attached = XShmNative.XShmAttach(handle, _info);
         _ = X11Native.XSync(handle, 0);
-        if (!_attached || X11Display.Errors != errors)
+        if (!_attached || X11Display.Errors != errors || _display.IsBroken)
         {
             _attached = false;
             return false;
