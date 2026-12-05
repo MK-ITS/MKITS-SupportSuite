@@ -68,6 +68,7 @@ app.MapAccountEndpoints();
 app.MapRelayEndpoints();
 app.MapViewerPage();
 app.MapPortalEndpoints();
+app.MapRecordingEndpoints();
 app.MapStaticAssets();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 

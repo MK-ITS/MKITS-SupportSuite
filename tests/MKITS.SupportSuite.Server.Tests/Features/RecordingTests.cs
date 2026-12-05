@@ -144,6 +144,64 @@ public sealed class RecordingTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Library_PlaysBackTheTimelineAndStills_AuditsViewing_AndDeletes()
+    {
+        var store = _factory.Services.GetRequiredService<RecordingStore>();
+        var key = _factory.Services.GetRequiredService<RecordingKeyStore>().Current();
+        var library = _factory.Services.GetRequiredService<RecordingLibrary>();
+        var sessionId = Guid.NewGuid();
+        using var sealer = RecordingCrypto.Seal(sessionId.ToString(), key);
+        var entries = new[]
+        {
+            new RecordingEntry { OffsetMs = 0, Event = new RecordedEvent { Kind = "viewer_joined", Detail = "Sam" } },
+            new RecordingEntry { OffsetMs = 500, Screen = new RecordedScreen { Width = 64, Height = 48, Jpeg = ByteString.CopyFrom(0xFF, 0xD8, 1) } },
+            new RecordingEntry { OffsetMs = 900, Chat = new RecordedChat { Author = "Sam", FromSupporter = true, Text = "Hi" } },
+            new RecordingEntry { OffsetMs = 1500, Screen = new RecordedScreen { Width = 64, Height = 48, Jpeg = ByteString.CopyFrom(0xFF, 0xD8, 2) } },
+        };
+        foreach (var entry in entries)
+        {
+            var (sequence, ciphertext) = sealer.Seal(entry.ToByteArray());
+            var data = new RecordingData { SessionId = sessionId.ToString(), Sequence = sequence, Ciphertext = ByteString.CopyFrom(ciphertext), Header = sequence == 1 ? sealer.Header : null };
+            Assert.Equal(RecordingAppendResult.Stored, await store.AppendAsync(sessionId, data, CancellationToken.None));
+        }
+
+        await store.CompleteAsync(sessionId);
+        var recording = await WaitForEndedRecordingAsync(sessionId);
+        var admin = Guid.NewGuid();
+
+        var timeline = await library.ReadTimelineAsync(recording.Id, admin, "192.0.2.1");
+
+        Assert.NotNull(timeline);
+        Assert.Equal([0L, 500L, 900L, 1500L], timeline.Select(i => i.OffsetMs));
+        Assert.Equal(("Sam", "Hi"), (timeline[2].Who, timeline[2].Text));
+        Assert.Equal(("Sam", "viewer_joined"), (timeline[0].Who, timeline[0].Text));
+        Assert.Equal([0xFF, 0xD8, 2], await library.ReadStillAsync(recording.Id, timeline[3].StillPosition!.Value));
+        Assert.Null(await library.ReadStillAsync(recording.Id, timeline[3].StillPosition!.Value + 1)); // not a chunk start
+        Assert.Null(await library.ReadStillAsync(recording.Id, 0)); // the first chunk is an event, not a still
+        Assert.Null(await library.ReadStillAsync(recording.Id, -1));
+        Assert.Null(await library.ReadStillAsync(Guid.NewGuid(), 0));
+        Assert.True(await AuditedAsync(AuditEventTypes.RecordingViewed));
+
+        Assert.True(await library.DeleteAsync(recording.Id, admin));
+        Assert.False(File.Exists(PathOf(recording)));
+        Assert.Null(await library.ReadTimelineAsync(recording.Id, admin, null));
+        Assert.Empty(await library.ListAsync());
+    }
+
+    [Theory]
+    [InlineData("/admin/recordings")]
+    [InlineData("/admin/recordings/0192f0c4-1c2d-7a3b-8000-000000000002/stills/0")]
+    public async Task RecordingPages_Anonymous_RedirectToLogin(string path)
+    {
+        using var client = _factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        using var response = await client.GetAsync(new Uri(path, UriKind.Relative));
+
+        Assert.Equal(System.Net.HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Contains("/account/login", response.Headers.Location?.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void KeyStore_KeepsItsKey_AndFindsOnlyValidIds()
     {
         var keys = _factory.Services.GetRequiredService<RecordingKeyStore>();

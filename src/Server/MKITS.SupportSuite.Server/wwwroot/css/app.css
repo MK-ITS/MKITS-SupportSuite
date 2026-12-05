@@ -271,3 +271,13 @@ button.danger { background: var(--danger-text); color: #fff; border-color: var(-
 .viewer-terminal-header button { margin-top: 0; padding: 0.1rem 0.5rem; }
 .viewer-terminal.elevated .viewer-terminal-header { color: #ff9a8a; font-weight: 600; }
 .viewer-terminal-host { flex: 1; min-height: 0; }
+
+/* Recording player (/admin/recordings/{id}) */
+.recording-player { display: grid; grid-template-columns: minmax(0, 3fr) minmax(14rem, 1fr); gap: 1rem; align-items: start; }
+.recording-screen img { max-width: 100%; height: auto; border: 1px solid var(--border, #ccc); background: #000; }
+.recording-controls { display: flex; gap: .5rem; align-items: center; margin-top: .5rem; }
+.recording-controls input[type=range] { flex: 1; }
+.recording-events { max-height: 70vh; overflow-y: auto; margin: 0; padding-left: 1.2rem; }
+.recording-events li.past { color: inherit; }
+.recording-events li:not(.past) { opacity: .6; }
+@media (max-width: 800px) { .recording-player { grid-template-columns: 1fr; } }

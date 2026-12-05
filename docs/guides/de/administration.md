@@ -179,7 +179,7 @@ Benachrichtigungen gehen an jeden aktiven Admin mit E-Mail-Adresse, in dessen Ob
 ## 9. Audit-Log und Aufzeichnungen
 
 - *Audit-Log* (obere Navigation): Filter nach Ereignistyp und Freitext (IP, IDs, Details), neueste zuerst, 50 je Seite. Das Log ist per Hash-Kette verkettet; *Integrität prüfen* erkennt veränderte oder gelöschte Einträge. *(Export als CSV/JSON: geplant.)*
-- *Aufzeichnungen* *(geplant)*: abspielen, herunterladen oder löschen. Das Abspielen wird protokolliert. Aufzeichnungen werden nach Ablauf der Aufbewahrungsfrist automatisch gelöscht.
+- *Aufzeichnungen* (Admin → Aufzeichnungen): aufgezeichnete Sitzungen abspielen oder löschen. Der Player zeigt die Standbilder des Kundenbildschirms im zeitlichen Verlauf neben Chat, Dateiübertragungen und Ereignissen; Tastatureingaben und Terminal-Inhalte werden nicht aufgezeichnet. Das Öffnen (`recording.viewed`) und Löschen (`recording.deleted`) einer Aufzeichnung wird protokolliert. Aufzeichnungen werden nach Ablauf der Aufbewahrungsfrist automatisch gelöscht. Welche Sitzungen aufgezeichnet werden: siehe `Mkits__Recording__*` unten.
 
 ## 10. Einstellungsreferenz
 

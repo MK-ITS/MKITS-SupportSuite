@@ -1,0 +1,93 @@
+@* SPDX-License-Identifier: AGPL-3.0-only — Copyright (C) MK-ITSolutions and contributors *@
+@page "/admin/recordings"
+@rendermode InteractiveServer
+@using System.Globalization
+@using System.Security.Claims
+@using MKITS.SupportSuite.Server.Features.Recordings
+@inject RecordingLibrary Library
+
+<PageTitle>@L["Recordings_Title"]</PageTitle>
+
+<AuthorizeView Policy="@Policies.Admin">
+    <Authorized>
+        <section class="card wide">
+            <h1>@L["Recordings_Title"]</h1>
+            <p>@L["Recordings_Intro"]</p>
+            <StatusMessage Kind="success" Text="@_message" />
+            @if (_recordings.Count == 0)
+            {
+                <p class="hint">@L["Recordings_None"]</p>
+            }
+            else
+            {
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>@L["Recordings_Column_Started"]</th>
+                            <th>@L["Recordings_Column_Session"]</th>
+                            <th>@L["Recordings_Column_Size"]</th>
+                            <th>@L["Recordings_Column_Expires"]</th>
+                            <th>@L["Common_Actions"]</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var recording in _recordings)
+                        {
+                            <tr>
+                                <td>@Format(recording.CreatedAt)@(recording.EndedAt is null ? " – " + L["Recordings_Running"] : string.Empty)</td>
+                                <td><code>@recording.SessionId.ToString()[..8]</code></td>
+                                <td>@Size(recording.SizeBytes)@(recording.Truncated ? " (" + L["Recordings_Truncated"] + ")" : string.Empty)</td>
+                                <td>@Format(recording.ExpiresAt)</td>
+                                <td>
+                                    <a class="button secondary" href="/admin/recordings/@recording.Id">@L["Recordings_Action_Play"]</a>
+                                    @if (_confirm == recording.Id)
+                                    {
+                                        <button type="button" class="danger" @onclick="() => DeleteAsync(recording.Id)">@L["Recordings_Action_ConfirmDelete"]</button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="secondary" @onclick="() => _confirm = recording.Id">@L["Recordings_Action_Delete"]</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </section>
+    </Authorized>
+</AuthorizeView>
+
+@code {
+    private IReadOnlyList<Recording> _recordings = [];
+    private Guid _actorId;
+    private Guid? _confirm;
+    private string? _message;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthenticationState;
+        _ = Guid.TryParse(state.User.FindFirstValue(ClaimTypes.NameIdentifier), out _actorId);
+        _recordings = await Library.ListAsync();
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        _confirm = null;
+        if (await Library.DeleteAsync(id, _actorId))
+        {
+            _message = L["Recordings_Deleted"];
+        }
+
+        _recordings = await Library.ListAsync();
+    }
+
+    private static string Format(DateTimeOffset value) => value.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
+
+    private static string Size(long bytes) => bytes >= 1024 * 1024
+        ? (bytes / 1024d / 1024d).ToString("0.0 'MB'", CultureInfo.CurrentCulture)
+        : (bytes / 1024d).ToString("0 'KB'", CultureInfo.CurrentCulture);
+}
