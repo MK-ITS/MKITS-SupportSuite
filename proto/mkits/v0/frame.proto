@@ -29,6 +29,7 @@ message Frame {
     EndSession end_session = 16;
     KeyExchange key_exchange = 17;
     SessionData session_data = 20;
+    RecordingData recording_data = 21; // since 0.4
   }
 }
 
@@ -128,6 +129,13 @@ message SessionAssigned {
   ConsentPolicy consent_policy = 2;
   bool recording = 3;
   string operator_name = 4;       // shown in the agent UI (who is connecting)
+  RecordingKey recording_key = 5; // set when recording is true: where the agent encrypts the recording to (ADR-0031). Since 0.4
+}
+
+// The server's recording public key (ADR-0031).
+message RecordingKey {
+  string key_id = 1;
+  bytes public_key = 2;           // SubjectPublicKeyInfo (DER), ECDH P-256
 }
 
 enum SessionStatus {
@@ -190,4 +198,18 @@ message SessionData {
   uint32 channel = 3;             // see Channel in session.proto
   uint64 sequence = 4;
   bytes ciphertext = 5;           // AES-256-GCM(SessionPayload) including tag
+}
+
+// Agent → server only, never forwarded: one encrypted chunk of the session recording (ADR-0031, docs/protocol.md §6.6).
+message RecordingData {
+  string session_id = 1;
+  uint64 sequence = 2;            // 1, 2, 3, … per recording; strictly increasing
+  bytes ciphertext = 3;           // AES-256-GCM(RecordingEntry) including tag
+  RecordingHeader header = 4;     // only with sequence 1
+}
+
+message RecordingHeader {
+  string key_id = 1;              // RecordingKey.key_id the recording is encrypted to
+  bytes agent_public_key = 2;     // SubjectPublicKeyInfo (DER), ephemeral ECDH P-256 of this recording
+  bytes salt = 3;                 // 32 random bytes
 }
