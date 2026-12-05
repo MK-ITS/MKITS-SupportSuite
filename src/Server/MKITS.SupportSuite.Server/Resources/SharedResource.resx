@@ -373,4 +373,36 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Tokens_Action_Revoke" xml:space="preserve"><value>Revoke</value></data>
   <data name="Tokens_Revoked" xml:space="preserve"><value>revoked</value></data>
   <data name="Tokens_Used" xml:space="preserve"><value>used up or expired</value></data>
+  <data name="Nav_Recordings" xml:space="preserve"><value>Recordings</value></data>
+  <data name="Recordings_Title" xml:space="preserve"><value>Recordings</value></data>
+  <data name="Recordings_Intro" xml:space="preserve"><value>Recorded sessions (ADR-0031). Only Admins can play them back; every playback and deletion is in the audit log. Recordings are deleted automatically when they expire.</value></data>
+  <data name="Recordings_None" xml:space="preserve"><value>No recordings.</value></data>
+  <data name="Recordings_Column_Started" xml:space="preserve"><value>Started</value></data>
+  <data name="Recordings_Column_Session" xml:space="preserve"><value>Session</value></data>
+  <data name="Recordings_Column_Size" xml:space="preserve"><value>Size</value></data>
+  <data name="Recordings_Column_Expires" xml:space="preserve"><value>Deleted on</value></data>
+  <data name="Recordings_Running" xml:space="preserve"><value>running</value></data>
+  <data name="Recordings_Truncated" xml:space="preserve"><value>size limit reached</value></data>
+  <data name="Recordings_Action_Play" xml:space="preserve"><value>Play</value></data>
+  <data name="Recordings_Action_Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Recordings_Action_ConfirmDelete" xml:space="preserve"><value>Really delete</value></data>
+  <data name="Recordings_Deleted" xml:space="preserve"><value>The recording was deleted.</value></data>
+  <data name="Player_Title" xml:space="preserve"><value>Recording</value></data>
+  <data name="Player_Back" xml:space="preserve"><value>← All recordings</value></data>
+  <data name="Player_Loading" xml:space="preserve"><value>Decrypting …</value></data>
+  <data name="Player_Unavailable" xml:space="preserve"><value>This recording cannot be played: it, its file or its key is missing.</value></data>
+  <data name="Player_Hint" xml:space="preserve"><value>Still images of the customer's screen (at most two per second, when the screen changed), chat, file transfers and events. Keystrokes and terminal contents are not recorded.</value></data>
+  <data name="Player_Screen" xml:space="preserve"><value>Recorded screen</value></data>
+  <data name="Player_NoScreen" xml:space="preserve"><value>No screen images in this recording.</value></data>
+  <data name="Player_Play" xml:space="preserve"><value>Play</value></data>
+  <data name="Player_Pause" xml:space="preserve"><value>Pause</value></data>
+  <data name="Player_Position" xml:space="preserve"><value>Position</value></data>
+  <data name="Player_Customer" xml:space="preserve"><value>Customer</value></data>
+  <data name="Player_File_FromCustomer" xml:space="preserve"><value>Customer sent {0}</value></data>
+  <data name="Player_File_ToCustomer" xml:space="preserve"><value>{1} sent {0}</value></data>
+  <data name="Player_Event_viewer_joined" xml:space="preserve"><value>{0} joined</value></data>
+  <data name="Player_Event_viewer_left" xml:space="preserve"><value>{0} left</value></data>
+  <data name="Player_Event_shell_opened" xml:space="preserve"><value>{0} opened a terminal</value></data>
+  <data name="Player_Event_admin_shell_opened" xml:space="preserve"><value>{0} opened an admin terminal</value></data>
+  <data name="Player_Event_ended" xml:space="preserve"><value>Session ended</value></data>
 </root>

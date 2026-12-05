@@ -373,4 +373,36 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Tokens_Action_Revoke" xml:space="preserve"><value>Widerrufen</value></data>
   <data name="Tokens_Revoked" xml:space="preserve"><value>widerrufen</value></data>
   <data name="Tokens_Used" xml:space="preserve"><value>aufgebraucht oder abgelaufen</value></data>
+  <data name="Nav_Recordings" xml:space="preserve"><value>Aufzeichnungen</value></data>
+  <data name="Recordings_Title" xml:space="preserve"><value>Aufzeichnungen</value></data>
+  <data name="Recordings_Intro" xml:space="preserve"><value>Aufgezeichnete Sitzungen (ADR-0031). Nur Admins können sie abspielen; jedes Abspielen und Löschen steht im Audit-Log. Aufzeichnungen werden nach Ablauf automatisch gelöscht.</value></data>
+  <data name="Recordings_None" xml:space="preserve"><value>Keine Aufzeichnungen.</value></data>
+  <data name="Recordings_Column_Started" xml:space="preserve"><value>Beginn</value></data>
+  <data name="Recordings_Column_Session" xml:space="preserve"><value>Sitzung</value></data>
+  <data name="Recordings_Column_Size" xml:space="preserve"><value>Größe</value></data>
+  <data name="Recordings_Column_Expires" xml:space="preserve"><value>Gelöscht am</value></data>
+  <data name="Recordings_Running" xml:space="preserve"><value>läuft</value></data>
+  <data name="Recordings_Truncated" xml:space="preserve"><value>Größenlimit erreicht</value></data>
+  <data name="Recordings_Action_Play" xml:space="preserve"><value>Abspielen</value></data>
+  <data name="Recordings_Action_Delete" xml:space="preserve"><value>Löschen</value></data>
+  <data name="Recordings_Action_ConfirmDelete" xml:space="preserve"><value>Wirklich löschen</value></data>
+  <data name="Recordings_Deleted" xml:space="preserve"><value>Die Aufzeichnung wurde gelöscht.</value></data>
+  <data name="Player_Title" xml:space="preserve"><value>Aufzeichnung</value></data>
+  <data name="Player_Back" xml:space="preserve"><value>← Alle Aufzeichnungen</value></data>
+  <data name="Player_Loading" xml:space="preserve"><value>Wird entschlüsselt …</value></data>
+  <data name="Player_Unavailable" xml:space="preserve"><value>Diese Aufzeichnung kann nicht abgespielt werden: Sie selbst, ihre Datei oder ihr Schlüssel fehlt.</value></data>
+  <data name="Player_Hint" xml:space="preserve"><value>Standbilder des Kundenbildschirms (höchstens zwei pro Sekunde, wenn sich etwas geändert hat), Chat, Dateiübertragungen und Ereignisse. Tastatureingaben und Terminal-Inhalte werden nicht aufgezeichnet.</value></data>
+  <data name="Player_Screen" xml:space="preserve"><value>Aufgezeichneter Bildschirm</value></data>
+  <data name="Player_NoScreen" xml:space="preserve"><value>Diese Aufzeichnung enthält keine Bildschirmbilder.</value></data>
+  <data name="Player_Play" xml:space="preserve"><value>Abspielen</value></data>
+  <data name="Player_Pause" xml:space="preserve"><value>Pause</value></data>
+  <data name="Player_Position" xml:space="preserve"><value>Position</value></data>
+  <data name="Player_Customer" xml:space="preserve"><value>Kunde</value></data>
+  <data name="Player_File_FromCustomer" xml:space="preserve"><value>Kunde hat {0} gesendet</value></data>
+  <data name="Player_File_ToCustomer" xml:space="preserve"><value>{1} hat {0} gesendet</value></data>
+  <data name="Player_Event_viewer_joined" xml:space="preserve"><value>{0} ist beigetreten</value></data>
+  <data name="Player_Event_viewer_left" xml:space="preserve"><value>{0} hat die Sitzung verlassen</value></data>
+  <data name="Player_Event_shell_opened" xml:space="preserve"><value>{0} hat ein Terminal geöffnet</value></data>
+  <data name="Player_Event_admin_shell_opened" xml:space="preserve"><value>{0} hat ein Admin-Terminal geöffnet</value></data>
+  <data name="Player_Event_ended" xml:space="preserve"><value>Sitzung beendet</value></data>
 </root>

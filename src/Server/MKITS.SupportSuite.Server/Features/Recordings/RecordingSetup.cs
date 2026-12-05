@@ -20,6 +20,7 @@ public static class RecordingSetup
         services.AddSingleton<RecordingKeyStore>();
         services.AddSingleton<RecordingStore>();
         services.AddSingleton<RecordingRetention>();
+        services.AddSingleton<RecordingLibrary>();
         services.AddHostedService(provider => provider.GetRequiredService<RecordingRetention>());
         return services;
     }
