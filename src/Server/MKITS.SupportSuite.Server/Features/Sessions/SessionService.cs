@@ -12,6 +12,7 @@ using MKITS.SupportSuite.Common.Sessions;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.Devices;
 using MKITS.SupportSuite.Server.Features.IpBans;
+using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
 
 namespace MKITS.SupportSuite.Server.Features.Sessions;
@@ -45,7 +46,7 @@ public sealed class SessionEndedEventArgs(Guid sessionId, string reason) : Event
 }
 
 /// <summary>Persisted facts about a session that the relay needs when a peer attaches.</summary>
-public sealed record SessionFacts(Guid Id, SessionKind Kind, SessionStatus Status, Guid OwnerUserId, string? AgentMachineName, Guid? DeviceId = null);
+public sealed record SessionFacts(Guid Id, SessionKind Kind, SessionStatus Status, Guid OwnerUserId, string? AgentMachineName, Guid? DeviceId = null, bool Recorded = false);
 
 /// <summary>One row of the session list.</summary>
 public sealed record SessionSummary(
@@ -72,7 +73,8 @@ public sealed class SessionService(
     ViewerTicketStore viewerTickets,
     DeviceService devices,
     IAuditLog auditLog,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    IOptionsMonitor<RecordingOptions>? recordingOptions = null)
 {
     public const string ErrorTooManyCodes = "Sessions_Error_TooManyCodes";
     public const string ErrorServerBusy = "Sessions_Error_ServerBusy";
@@ -89,7 +91,11 @@ public sealed class SessionService(
     public event EventHandler<SessionEndedEventArgs>? SessionEnded;
 
     /// <summary>Creates an ad-hoc session with a new code (WaitingForAgent).</summary>
-    public async Task<CreateSessionResult> CreateAdHocAsync(Guid ownerUserId, string? customerLabel, CancellationToken cancellationToken = default)
+    /// <param name="ownerUserId">The supporter.</param>
+    /// <param name="customerLabel">Free text shown in the session list.</param>
+    /// <param name="record">The supporter's choice when ad-hoc recording is <c>Optional</c>; ignored otherwise.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    public async Task<CreateSessionResult> CreateAdHocAsync(Guid ownerUserId, string? customerLabel, bool record = false, CancellationToken cancellationToken = default)
     {
         var settings = options.CurrentValue;
         var now = timeProvider.GetUtcNow();
@@ -132,6 +138,12 @@ public sealed class SessionService(
             CodeExpiresAt = now + settings.CodeLifetime,
             OwnerUserId = ownerUserId,
             CustomerLabel = NormalizeLabel(customerLabel),
+            Recorded = recordingOptions?.CurrentValue.AdHoc switch
+            {
+                RecordingPolicy.Required => true,
+                RecordingPolicy.Optional => record,
+                _ => false,
+            },
             CreatedAt = now,
         };
         db.Sessions.Add(session);
@@ -140,7 +152,7 @@ public sealed class SessionService(
         await auditLog.WriteAsync(new AuditEntry(
             AuditEventTypes.SessionCreated, AuditActorType.User, ActorId: ownerUserId.ToString(),
             TargetType: "session", TargetId: session.Id.ToString(),
-            Details: new Dictionary<string, string?> { ["kind"] = nameof(SessionKind.AdHoc), ["label"] = session.CustomerLabel }),
+            Details: new Dictionary<string, string?> { ["kind"] = nameof(SessionKind.AdHoc), ["label"] = session.CustomerLabel, ["recorded"] = session.Recorded ? "true" : "false" }),
             cancellationToken).ConfigureAwait(false);
 
         return new CreateSessionResult(new CreatedSession(session.Id, code, session.CodeExpiresAt.Value), null);
@@ -150,7 +162,8 @@ public sealed class SessionService(
     /// Creates a session for a permanent device (no code). The relay attaches the device's connection right away;
     /// callers check the supporter's permission for the device first.
     /// </summary>
-    public async Task<Guid> CreatePermanentAsync(Guid ownerUserId, Guid deviceId, string deviceName, CancellationToken cancellationToken = default)
+    /// <summary>Creates a session for a permanent device; <paramref name="recorded"/> follows the group's policy.</summary>
+    public async Task<Guid> CreatePermanentAsync(Guid ownerUserId, Guid deviceId, string deviceName, bool recorded = false, CancellationToken cancellationToken = default)
     {
         var now = timeProvider.GetUtcNow();
         var session = new SupportSession
@@ -161,6 +174,7 @@ public sealed class SessionService(
             OwnerUserId = ownerUserId,
             DeviceId = deviceId,
             AgentMachineName = Truncate(deviceName, 100),
+            Recorded = recorded,
             CreatedAt = now,
         };
 
@@ -322,7 +336,7 @@ public sealed class SessionService(
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         return await db.Sessions.AsNoTracking()
             .Where(s => s.Id == sessionId)
-            .Select(s => new SessionFacts(s.Id, s.Kind, s.Status, s.OwnerUserId, s.AgentMachineName, s.DeviceId))
+            .Select(s => new SessionFacts(s.Id, s.Kind, s.Status, s.OwnerUserId, s.AgentMachineName, s.DeviceId, s.Recorded))
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }
 

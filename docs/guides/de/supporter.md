@@ -72,6 +72,7 @@ Anmeldebildschirm, wenn er unter X11 läuft. Admin-Terminals funktionieren auch 
 - Codes nur dem Kunden geben, mit dem Sie gerade sprechen, und nur wenn er ihn braucht.
 - Sicherheitscode vergleichen, bevor Sie mit Passwörtern oder sensiblen Daten arbeiten.
 - Dem Kunden sagen, bevor Sie Dateien oder Terminals öffnen, und die Sitzung beenden, sobald Sie fertig sind.
+- **Aufzeichnung:** Je nach Einstellung Ihrer Organisation wird eine Sitzung immer, nie oder nach Ihrer Wahl aufgezeichnet – *Sitzung aufzeichnen* beim Erstellen des Codes, *Verbinden und aufzeichnen* bei installierten Geräten. Der Kunde erfährt das vor seiner Zustimmung; Admins können Aufzeichnungen abspielen.
 - Alles Wesentliche (Sitzungen, Zustimmungen, Dateiübertragungen, Terminals) steht im Audit-Log.
 
 ## 5. Probleme lösen

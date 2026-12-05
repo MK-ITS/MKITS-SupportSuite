@@ -22,7 +22,7 @@ public sealed class RecordingOptions
 {
     public const string SectionName = "Mkits:Recording";
 
-    /// <summary>Recording of ad-hoc sessions: <c>Off</c> or <c>Required</c> (<c>Optional</c> follows with the supporter's choice).</summary>
+    /// <summary>Recording of ad-hoc sessions: <c>Off</c>, <c>Optional</c> (the supporter decides per session) or <c>Required</c>.</summary>
     public RecordingPolicy AdHoc { get; set; } = RecordingPolicy.Off;
 
     /// <summary>Upper limit of one recording; further chunks are dropped (and the truncation audited).</summary>
@@ -39,9 +39,9 @@ public sealed class RecordingOptionsValidator : IValidateOptions<RecordingOption
         ArgumentNullException.ThrowIfNull(options);
 
         var errors = new List<string>();
-        if (options.AdHoc is not (RecordingPolicy.Off or RecordingPolicy.Required))
+        if (!Enum.IsDefined(options.AdHoc))
         {
-            errors.Add("Mkits:Recording:AdHoc must be Off or Required.");
+            errors.Add("Mkits:Recording:AdHoc must be Off, Optional or Required.");
         }
 
         if (options.MaxBytesPerSession < 1024 * 1024)

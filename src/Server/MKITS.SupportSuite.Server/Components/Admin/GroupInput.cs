@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using MKITS.SupportSuite.Server.Features.Devices;
+using MKITS.SupportSuite.Server.Features.Recordings;
 
 namespace MKITS.SupportSuite.Server.Components.Admin;
 
@@ -15,4 +16,6 @@ public sealed class GroupInput
     public DeviceConsentPolicy ConsentPolicy { get; set; } = DeviceConsentPolicy.Ask;
 
     public bool RequireApproval { get; set; }
+
+    public RecordingPolicy RecordingPolicy { get; set; } = RecordingPolicy.Off;
 }

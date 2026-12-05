@@ -406,4 +406,13 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Player_Event_admin_shell_opened" xml:space="preserve"><value>{0} opened an admin terminal</value></data>
   <data name="Player_Event_ended" xml:space="preserve"><value>Session ended</value></data>
   <data name="Recordings_DeleteFailed" xml:space="preserve"><value>The recording could not be deleted (its file is in use or gone). Try again later.</value></data>
+  <data name="Groups_Field_Recording" xml:space="preserve"><value>Recording</value></data>
+  <data name="Groups_Recording_Off" xml:space="preserve"><value>Off</value></data>
+  <data name="Groups_Recording_Optional" xml:space="preserve"><value>Optional (supporter decides)</value></data>
+  <data name="Groups_Recording_Required" xml:space="preserve"><value>Always</value></data>
+  <data name="MyDevices_Action_ConnectRecorded" xml:space="preserve"><value>Connect and record</value></data>
+  <data name="MyDevices_Recorded" xml:space="preserve"><value>recorded</value></data>
+  <data name="Devices_Error_RecordingUnsupported" xml:space="preserve"><value>Sessions on this device must be recorded, but its agent cannot record yet. Update the agent.</value></data>
+  <data name="Sessions_Field_Record" xml:space="preserve"><value>Record this session</value></data>
+  <data name="Sessions_Recorded" xml:space="preserve"><value>Sessions are recorded; the customer is told before agreeing.</value></data>
 </root>

@@ -234,7 +234,7 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 
 ### Phase 13 – Native viewer & extended features
 - [ ] 13.1 Native viewer (C#, Avalonia), same protocol as browser viewer
-- [~] 13.2 Session recording (per ADR from 2.4), retention, playback in web UI – ADR-0031; step 1 done: protocol (`RecordingData`, `recording.proto`, protocol 0.4) and `RecordingCrypto`; step 2a: server keys (`/data/keys/recording`), storage of the agents' chunks, retention, ad-hoc policy (`Mkits:Recording`), `RECORDING_UNSUPPORTED`. step 3: agents record (`SessionRecorder`, capability `recording.v0`, consent text and banner in both agents EN/DE). step 4: Admin list and player (`/admin/recordings`, stills served one by one, viewing and deletion audited). Next: device-group policy and supporter choice (Optional)
+- [x] 13.2 Session recording (per ADR from 2.4), retention, playback in web UI – ADR-0031; step 1 done: protocol (`RecordingData`, `recording.proto`, protocol 0.4) and `RecordingCrypto`; step 2a: server keys (`/data/keys/recording`), storage of the agents' chunks, retention, ad-hoc policy (`Mkits:Recording`), `RECORDING_UNSUPPORTED`. step 3: agents record (`SessionRecorder`, capability `recording.v0`, consent text and banner in both agents EN/DE). step 4: Admin list and player (`/admin/recordings`, stills served one by one, viewing and deletion audited); step 2b: policy per device group and `Optional` (supporter decides; ad-hoc checkbox, *Connect and record*), `SupportSessions.Recorded`, devices without `recording.v0` refused for recorded sessions
 - [ ] 13.3 Further hardening based on security review
 
 **→ M5**
@@ -335,3 +335,4 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 | 2026-12-05 | PR #90 merged. Phase 13.2 step 2a (PR #91): recording on the server – key store, chunk storage with framing checks and size limit, retention job, ad-hoc policy, capability check (`recording.v0`), audit events `recording.*`. |
 | 2026-12-05 | PR #91 merged. Phase 13.2 step 3 (PR #97): agents record – `SessionRecorder` (stills of the primary monitor, chat, file offers, events; sealed and sent in order), capability `recording.v0`, consent text and banner (Windows, Linux GUI and console). |
 | 2026-12-05 | PR #97 merged. Phase 13.2 step 4 (PR #98): recordings list and player for Admins – timeline decrypted on the server, stills by chunk position, `recording.viewed`/`recording.deleted` audited. |
+| 2026-12-05 | PR #98 merged. Phase 13.2 step 2b (PR #101): recording policy per device group (Off/Optional/Required), optional ad-hoc recording chosen by the supporter, `SupportSessions.Recorded`; 13.2 done. |
