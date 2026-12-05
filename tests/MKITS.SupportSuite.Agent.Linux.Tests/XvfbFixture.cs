@@ -13,7 +13,7 @@ namespace MKITS.SupportSuite.Agent.Linux.Tests;
 /// the others (Xlib then ends the process).
 /// </summary>
 [CollectionDefinition(Name)]
-public sealed class XvfbCollection : ICollectionFixture<XvfbFixture>
+public sealed class XvfbGroup : ICollectionFixture<XvfbFixture>
 {
     public const string Name = "Xvfb";
 }

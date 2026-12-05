@@ -8,7 +8,7 @@ using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Linux.Tests;
 
-[Collection(XvfbCollection.Name)]
+[Collection(XvfbGroup.Name)]
 public sealed class X11Tests(XvfbFixture xvfb)
 {
     [Fact]
