@@ -82,7 +82,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
     public EncodedFrame? CaptureStill(CancellationToken cancellationToken)
     {
         var monitors = _source.GetMonitors();
-        var monitor = monitors.FirstOrDefault(m => m.Primary) ?? monitors.FirstOrDefault();
+        var monitor = monitors.FirstOrDefault(m => m.Primary) ?? (monitors.Count > 0 ? monitors[0] : null);
         return monitor is null ? null : _source.Capture(monitor.Id, RecordingQuality, cancellationToken);
     }
 

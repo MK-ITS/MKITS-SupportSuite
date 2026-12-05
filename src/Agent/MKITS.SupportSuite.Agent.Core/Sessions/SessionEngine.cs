@@ -20,7 +20,7 @@ namespace MKITS.SupportSuite.Agent.Core.Sessions;
 /// viewer, decrypting and dispatching session-plane payloads to the channel handlers, and the viewers' permissions
 /// (checked here as well as on the relay). The owner runs the connection and feeds the frames in.
 /// </summary>
-internal sealed class SessionEngine : ISessionContext
+internal sealed class SessionEngine : ISessionContext, IDisposable
 {
     private readonly IAgentUserInterface _ui;
     private readonly IReadOnlyList<ISessionChannelHandler> _handlers;
@@ -371,6 +371,9 @@ internal sealed class SessionEngine : ISessionContext
 
         _ui.OnRecordingChanged(_recorder is not null);
     }
+
+    /// <summary>Stops a running recording (its last chunks are sent in the background).</summary>
+    public void Dispose() => StopRecording();
 
     private void StopRecording()
     {

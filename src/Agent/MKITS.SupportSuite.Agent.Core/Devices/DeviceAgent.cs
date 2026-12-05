@@ -94,6 +94,7 @@ public sealed class DeviceAgent : IAsyncDisposable
                 }
             }
 
+            _engine?.Dispose();
             _engine = new SessionEngine(_ui, _handlers, _options.ServerUri.Host, _identity.Sign, _options.LoggerFactory?.CreateLogger<SessionEngine>());
             var delay = _options.MinReconnectDelay;
             while (!cancellationToken.IsCancellationRequested)
@@ -163,7 +164,8 @@ public sealed class DeviceAgent : IAsyncDisposable
             await socket.DisposeAsync().ConfigureAwait(false);
         }
 
-        _engine?.ResetViewers();
+        _engine?.EndSession();
+        _engine?.Dispose();
         _identity?.Dispose();
     }
 

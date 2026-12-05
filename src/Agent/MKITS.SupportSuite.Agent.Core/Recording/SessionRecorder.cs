@@ -32,7 +32,7 @@ internal sealed class SessionRecorder : IAsyncDisposable
     private readonly TimeProvider _timeProvider;
     private readonly long _started;
     private readonly Lock _sealLock = new();
-    private readonly Channel<Frame> _queue = Channel.CreateBounded<Frame>(
+    private readonly Channel<Frame> _queue = System.Threading.Channels.Channel.CreateBounded<Frame>(
         new BoundedChannelOptions(QueueCapacity) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
 
     private readonly CancellationTokenSource _stop = new();
