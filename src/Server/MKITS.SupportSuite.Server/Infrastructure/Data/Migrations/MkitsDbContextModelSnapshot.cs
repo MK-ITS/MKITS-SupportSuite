@@ -18,7 +18,7 @@ namespace MKITS.SupportSuite.Server.Infrastructure.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.14");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
 
             modelBuilder.Entity("MKITS.SupportSuite.Server.Features.Audit.AuditEvent", b =>
                 {
@@ -158,6 +158,9 @@ namespace MKITS.SupportSuite.Server.Infrastructure.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("RecordingPolicy")
+                        .HasColumnType("INTEGER");
 
                     b.Property<bool>("RequireEnrollmentApproval")
                         .HasColumnType("INTEGER");
