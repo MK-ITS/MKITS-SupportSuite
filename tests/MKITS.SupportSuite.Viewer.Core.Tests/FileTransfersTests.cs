@@ -22,9 +22,9 @@ public sealed class FileTransfersTests : IDisposable
     public FileTransfersTests()
     {
         _ui = new FakeUi(_directory);
-        _files = new FileTransfers((payload, _) =>
+        _files = new FileTransfers((payload, cancellationToken) =>
         {
-            _sent.Add(payload);
+            _sent.Add(payload, cancellationToken);
             return Task.FromResult(true);
         }, _ui);
     }
