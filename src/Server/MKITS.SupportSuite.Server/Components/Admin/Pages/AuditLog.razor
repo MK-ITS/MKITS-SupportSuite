@@ -30,7 +30,7 @@
                 </select>
 
                 <label for="audit-text">@L["Audit_Filter_Text"]</label>
-                <input id="audit-text" @bind="_text" @bind:event="onchange" @bind:after="SearchAsync" placeholder="IP, ID …" maxlength="@AuditEndpoints.MaxFilterLength" />
+                <input id="audit-text" @bind="_text" @bind:event="onchange" @bind:after="SearchAsync" placeholder="@L["Audit_Filter_Placeholder"]" maxlength="@AuditEndpoints.MaxFilterLength" />
 
                 <button type="button" class="secondary" @onclick="VerifyAsync">@L["Audit_Verify"]</button>
                 @* "download" keeps Blazor's router out of it: the browser fetches the file with the current filters. *@

@@ -14,8 +14,10 @@ public static class AuditCsv
     public const string Header =
         "id,timestamp_utc,event_type,actor_type,actor_id,actor_name,ip,target_type,target_id,details,previous_hash,hash";
 
-    /// <summary>Writes the header and one line per event, in the order of <paramref name="events"/>.</summary>
-    /// <param name="userName">Resolves user ids to user names (null if unknown) for the actor_name column.</param>
+    /// <summary>
+    /// Writes the header and one line per event, in the order of <paramref name="events"/>; <paramref name="userName"/>
+    /// resolves user ids to user names (null if unknown) for the actor_name column.
+    /// </summary>
     public static async Task WriteAsync(
         TextWriter writer,
         IAsyncEnumerable<AuditEvent> events,
@@ -54,8 +56,9 @@ public static class AuditCsv
     }
 
     /// <summary>
-    /// One field: quoted if needed. Values that a spreadsheet would run as a formula (leading = + - @ tab CR) get a
-    /// leading apostrophe – user names, IPs and details come from outside (OWASP "CSV injection").
+    /// One field: quoted if needed. Values that a spreadsheet would run as a formula get a leading apostrophe – a
+    /// leading tab or CR, or = + - @ as the first character after leading white space (spreadsheets skip it). User
+    /// names, IPs and details come from outside (OWASP "CSV injection").
     /// </summary>
     internal static string Field(string? value)
     {
@@ -64,7 +67,8 @@ public static class AuditCsv
             return string.Empty;
         }
 
-        if (value[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
+        var start = value.AsSpan().TrimStart();
+        if (value[0] is '\t' or '\r' || (!start.IsEmpty && start[0] is '=' or '+' or '-' or '@'))
         {
             value = "'" + value;
         }

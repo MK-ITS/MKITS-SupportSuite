@@ -143,6 +143,7 @@
   <data name="Audit_Filter_Type" xml:space="preserve"><value>Event</value></data>
   <data name="Audit_Filter_All" xml:space="preserve"><value>All</value></data>
   <data name="Audit_Filter_Text" xml:space="preserve"><value>Search</value></data>
+  <data name="Audit_Filter_Placeholder" xml:space="preserve"><value>IP, ID …</value></data>
   <data name="Audit_Verify" xml:space="preserve"><value>Verify integrity</value></data>
   <data name="Audit_Export" xml:space="preserve"><value>Export CSV</value></data>
   <data name="Audit_Verify_Ok" xml:space="preserve"><value>Integrity verified: {0} entries, hash chain intact.</value></data>

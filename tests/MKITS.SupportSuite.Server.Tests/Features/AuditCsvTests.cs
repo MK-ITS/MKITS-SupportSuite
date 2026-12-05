@@ -18,6 +18,10 @@ public sealed class AuditCsvTests
     [InlineData("+49 30", "'+49 30")]
     [InlineData("-x", "'-x")]
     [InlineData("@SUM(A1)", "'@SUM(A1)")]
+    [InlineData(" =1+1", "' =1+1")]
+    [InlineData("\n=1+1", "\"'\n=1+1\"")]
+    [InlineData("\t", "'\t")]
+    [InlineData("a=b", "a=b")]
     [InlineData("=HYPERLINK(\"x\",\"y\")", "\"'=HYPERLINK(\"\"x\"\",\"\"y\"\")\"")]
     public void Field_QuotesAndDefusesFormulas(string? value, string expected) =>
         Assert.Equal(expected, AuditCsv.Field(value));
