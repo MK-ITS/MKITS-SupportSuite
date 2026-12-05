@@ -52,13 +52,15 @@ public sealed class ViewerPageTests
         Assert.Contains("frame-ancestors 'none'", directives);
     }
 
-    [Fact]
-    public async Task Anonymous_IsRedirectedToLogin()
+    [Theory]
+    [InlineData("view")]
+    [InlineData("app")]
+    public async Task Anonymous_IsRedirectedToLogin(string page)
     {
         using var factory = new MkitsWebApplicationFactory();
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-        using var response = await client.GetAsync(new Uri($"/sessions/{Guid.NewGuid()}/view", UriKind.Relative));
+        using var response = await client.GetAsync(new Uri($"/sessions/{Guid.NewGuid()}/{page}", UriKind.Relative));
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Contains("/account/login", HtmlForms.RedirectTarget(response), StringComparison.Ordinal);

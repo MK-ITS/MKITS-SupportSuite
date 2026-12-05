@@ -2,12 +2,12 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using MKITS.SupportSuite.Agent.Core.Bridge;
-using MKITS.SupportSuite.Agent.Core.Connection;
 using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Agent.Linux.Platform;
 using MKITS.SupportSuite.Agent.Linux.Wayland;
 using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Transport;
 
 namespace MKITS.SupportSuite.Agent.Linux.Gui;
 

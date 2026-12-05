@@ -1,12 +1,11 @@
 # MKITS.SupportSuite.Agent.Core
 
 Platform-independent agent logic. Platform projects (Windows, Linux) and later the Android port provide the UI and
-the device integrations; everything protocol-related lives here.
+the device integrations; everything protocol-related lives here. The WebSocket transport (`FrameSocket`, `IWebSocketConnector`) is in
+Common (`Transport`), shared with the native viewer.
 
 | Folder / type | Purpose |
 |---|---|
-| `Connection/IWebSocketConnector` | opens the WebSocket (`ClientWebSocketConnector` in production, a test-server connector in tests) |
-| `Connection/FrameSocket` | one frame per WebSocket message, serialized sends |
 | `Sessions/AgentSession` | ad-hoc: handshake, authentication with the code, resume after a connection loss |
 | `Sessions/SessionEngine` | shared by both modes: viewers and their permissions, consent, E2E key exchange per supporter, decrypt + dispatch |
 | `Devices/DeviceAgent` | permanent: enrollment, device-key authentication, idle presence, sessions over the presence connection, reconnect with backoff |

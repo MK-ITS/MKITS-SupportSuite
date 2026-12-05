@@ -8,9 +8,12 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Options;
+using MKITS.SupportSuite.Common.Viewer;
 using MKITS.SupportSuite.Server.Features.Devices;
 using MKITS.SupportSuite.Server.Features.Identity;
 using MKITS.SupportSuite.Server.Features.Sessions;
+using MKITS.SupportSuite.Server.Infrastructure.Configuration;
 
 namespace MKITS.SupportSuite.Server.Features.Relay;
 
@@ -22,6 +25,9 @@ namespace MKITS.SupportSuite.Server.Features.Relay;
 public static class ViewerPage
 {
     public const string Path = "/sessions/{sessionId:guid}/view";
+
+    /// <summary>"Open in the desktop viewer" (ADR-0032): redirects to a <c>mkits-viewer://</c> link with a fresh ticket.</summary>
+    public const string AppLinkPath = "/sessions/{sessionId:guid}/app";
 
     /// <summary>
     /// The default policy plus <c>style-src 'unsafe-inline'</c>: the terminal (xterm.js) creates &lt;style&gt; elements
@@ -55,6 +61,7 @@ public static class ViewerPage
         ArgumentNullException.ThrowIfNull(endpoints);
 
         endpoints.MapGet(Path, RenderAsync).RequireAuthorization(Policies.Supporter);
+        endpoints.MapGet(AppLinkPath, OpenInAppAsync).RequireAuthorization(Policies.Supporter);
         return endpoints;
     }
 
@@ -79,17 +86,61 @@ public static class ViewerPage
         }
 
         var displayName = await sessions.GetActiveUserDisplayNameAsync(userId, context.RequestAborted).ConfigureAwait(false) ?? string.Empty;
-
-        // Permanent devices: the viewer verifies the agent's key exchange against the enrolled device key.
-        var facts = await sessions.GetFactsAsync(sessionId, context.RequestAborted).ConfigureAwait(false);
-        var deviceKey = facts?.DeviceId is { } deviceId
-            ? await devices.GetPublicKeyAsync(deviceId, context.RequestAborted).ConfigureAwait(false)
-            : null;
+        var deviceKey = await GetDeviceKeyAsync(sessionId, sessions, devices, context.RequestAborted).ConfigureAwait(false);
 
         // The page carries a one-time ticket: never cache it.
         context.Response.Headers.CacheControl = "no-store";
         context.Items[Infrastructure.Security.SecurityHeadersMiddleware.PolicyOverrideKey] = ContentSecurityPolicy;
         return Results.Content(Render(sessionId, ticket, displayName, localizer, deviceKey), "text/html; charset=utf-8");
+    }
+
+    /// <summary>
+    /// Hands the session to the native viewer (ADR-0032): the browser follows the redirect to the <c>mkits-viewer://</c>
+    /// link and starts the app registered for the user. The link carries the same as the page – a fresh one-time ticket
+    /// and, for permanent devices, the enrolled device key. Without a server URL the app can use (https, or http on
+    /// loopback), the browser viewer opens instead.
+    /// </summary>
+    private static async Task<IResult> OpenInAppAsync(
+        Guid sessionId,
+        HttpContext context,
+        SessionService sessions,
+        DeviceService devices,
+        IAuthorizationService authorization,
+        IOptions<MkitsOptions> options)
+    {
+        if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+        {
+            return Results.Forbid();
+        }
+
+        var server = new Uri(options.Value.PublicBaseUrl);
+        if (!ViewerLaunchLink.IsSupportedServer(server))
+        {
+            return Results.Redirect($"/sessions/{sessionId}/view");
+        }
+
+        var isAdmin = (await authorization.AuthorizeAsync(context.User, Policies.Admin).ConfigureAwait(false)).Succeeded;
+        var ticket = await sessions.IssueViewerTicketAsync(sessionId, userId, isAdmin, context.RequestAborted).ConfigureAwait(false);
+        if (ticket is null)
+        {
+            return Results.Redirect("/sessions");
+        }
+
+        var deviceKey = await GetDeviceKeyAsync(sessionId, sessions, devices, context.RequestAborted).ConfigureAwait(false);
+        var link = ViewerLaunchLink.Create(server, sessionId, ticket, deviceKey);
+
+        // The redirect carries a one-time ticket: never cache it.
+        context.Response.Headers.CacheControl = "no-store";
+        return Results.Redirect(link.ToString());
+    }
+
+    /// <summary>Permanent devices: the viewer verifies the agent's key exchange against the enrolled device key.</summary>
+    private static async Task<byte[]?> GetDeviceKeyAsync(Guid sessionId, SessionService sessions, DeviceService devices, CancellationToken cancellationToken)
+    {
+        var facts = await sessions.GetFactsAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        return facts?.DeviceId is { } deviceId
+            ? await devices.GetPublicKeyAsync(deviceId, cancellationToken).ConfigureAwait(false)
+            : null;
     }
 
     internal static string Render(Guid sessionId, string ticket, string displayName, IStringLocalizer localizer, byte[]? deviceKey = null)

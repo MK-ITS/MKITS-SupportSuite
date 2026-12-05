@@ -1,0 +1,441 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using Google.Protobuf;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using MKITS.SupportSuite.Common;
+using MKITS.SupportSuite.Common.Crypto;
+using MKITS.SupportSuite.Common.Protocol;
+using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Transport;
+using MKITS.SupportSuite.Common.Viewer;
+using MKITS.SupportSuite.Viewer.Core.Logging;
+
+namespace MKITS.SupportSuite.Viewer.Core.Sessions;
+
+/// <summary>
+/// The supporter's side of one session in the native viewer (docs/protocol.md, ADR-0032) – the same behaviour as the
+/// browser viewer's <c>session.ts</c>: handshake with the one-time viewer ticket from the launch link, a fresh E2E key
+/// exchange whenever the session becomes active, the device-signature check for permanent devices, then encrypted
+/// payloads in both directions. The server never sees plaintext payloads.
+/// </summary>
+/// <remarks>
+/// A ticket is valid once, so a session runs once: after a connection loss the supporter reopens it from the browser.
+/// </remarks>
+public sealed class ViewerSession : IAsyncDisposable
+{
+    /// <summary>End reason sent when the supporter ends the session.</summary>
+    public const string EndedBySupporter = "ended_by_supporter";
+
+    private static readonly TimeSpan DisposeWait = TimeSpan.FromSeconds(5);
+
+    private readonly ViewerLaunchLink _launch;
+    private readonly IWebSocketConnector _connector;
+    private readonly IViewerSessionEvents _events;
+    private readonly string _platform;
+    private readonly ILogger _log;
+    private readonly string _sessionId;
+
+    // Held while encrypting and sending (sequence numbers must reach the wire in order) and while the cipher is
+    // replaced, so a cipher is never disposed while it is in use.
+    private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private readonly CancellationTokenSource _stop = new();
+    private readonly TaskCompletionSource _loopDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private FrameSocket? _socket;
+    private E2EKeyPair? _keyPair;
+    private SessionCipher? _cipher;
+    private volatile SessionStatus _status;
+    private int _started;
+    private string? _endReason;
+    private string? _lastError;
+
+    /// <param name="launch">The validated launch link (server, session, ticket, device key).</param>
+    /// <param name="connector">Opens the WebSocket (<see cref="ClientWebSocketConnector"/> in production).</param>
+    /// <param name="events">The UI.</param>
+    /// <param name="platform">Sent in <c>Hello.platform</c>, e.g. <c>windows</c> or <c>linux</c>.</param>
+    /// <param name="logger">Optional logger.</param>
+    public ViewerSession(ViewerLaunchLink launch, IWebSocketConnector connector, IViewerSessionEvents events, string platform, ILogger<ViewerSession>? logger = null)
+    {
+        ArgumentNullException.ThrowIfNull(launch);
+        ArgumentNullException.ThrowIfNull(connector);
+        ArgumentNullException.ThrowIfNull(events);
+        ArgumentException.ThrowIfNullOrEmpty(platform);
+
+        _launch = launch;
+        _connector = connector;
+        _events = events;
+        _platform = platform;
+        _log = (ILogger?)logger ?? NullLogger.Instance;
+        _sessionId = launch.SessionId.ToString(); // the wire form the agent and the browser use ("D", lower case)
+    }
+
+    /// <summary>The last state the server reported.</summary>
+    public SessionStatus Status => _status;
+
+    /// <summary><c>true</c> once the key exchange finished and payloads can be sent.</summary>
+    public bool IsReady => Volatile.Read(ref _cipher) is not null;
+
+    /// <summary>This viewer's id on the relay (after authentication).</summary>
+    public string? ViewerId { get; private set; }
+
+    /// <summary>
+    /// Connects, authenticates with the ticket and runs until the session ends, the connection drops or
+    /// <paramref name="cancellationToken"/> (or <see cref="DisposeAsync"/>) stops it. Call once.
+    /// </summary>
+    public async Task<ViewerSessionResult> RunAsync(CancellationToken cancellationToken)
+    {
+        if (Interlocked.Exchange(ref _started, 1) != 0)
+        {
+            throw new InvalidOperationException("A viewer session runs once; its ticket is single-use.");
+        }
+
+        try
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
+            return await RunCoreAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return new ViewerSessionResult(_endReason, null); // closed locally
+        }
+        finally
+        {
+            await CloseSessionPlaneAsync().ConfigureAwait(false);
+            _loopDone.TrySetResult();
+        }
+    }
+
+    /// <summary>
+    /// Encrypts and sends a payload to the agent. Returns <c>false</c> (and drops it) before the key exchange is complete
+    /// or after the connection closed.
+    /// </summary>
+    public async Task<bool> SendAsync(SessionPayload payload, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+
+        var channel = (uint)PayloadChannels.For(payload);
+        if (channel == 0)
+        {
+            throw new ArgumentException("The payload has no session channel.", nameof(payload));
+        }
+
+        var plaintext = payload.ToByteArray();
+        await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_cipher is not { } cipher || _socket is not { } socket)
+            {
+                return false;
+            }
+
+            var (sequence, ciphertext) = cipher.Encrypt(channel, plaintext);
+            await socket.SendAsync(new Frame
+            {
+                SessionData = new SessionData { SessionId = _sessionId, Channel = channel, Sequence = sequence, Ciphertext = ByteString.CopyFrom(ciphertext) },
+            }, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException)
+        {
+            return false; // the connection is gone; the receive loop reports it
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
+    }
+
+    /// <summary>Ends the session for everyone (supporter action). The server confirms with the <c>Ended</c> state.</summary>
+    public async Task EndAsync(CancellationToken cancellationToken)
+    {
+        if (_socket is not { } socket)
+        {
+            return;
+        }
+
+        try
+        {
+            await socket.SendAsync(new Frame { EndSession = new EndSession { SessionId = _sessionId, Reason = EndedBySupporter } }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException)
+        {
+            // the connection is gone anyway
+        }
+    }
+
+    /// <summary>Leaves the session (without ending it for others) and releases keys and the connection.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        await _stop.CancelAsync().ConfigureAwait(false);
+        if (Volatile.Read(ref _started) != 0)
+        {
+            try
+            {
+                await _loopDone.Task.WaitAsync(DisposeWait).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // a UI callback blocks the loop; release anyway – the loop then ends on the disposed connection
+            }
+        }
+
+        await CloseSessionPlaneAsync().ConfigureAwait(false);
+        if (Interlocked.Exchange(ref _socket, null) is { } socket)
+        {
+            await socket.DisposeAsync().ConfigureAwait(false);
+        }
+
+        _stop.Dispose();
+        _sendLock.Dispose();
+    }
+
+    // ------------------------------------------------------------------ connection
+
+    private async Task<ViewerSessionResult> RunCoreAsync(CancellationToken cancellationToken)
+    {
+        FrameSocket socket;
+        try
+        {
+            socket = new FrameSocket(await _connector.ConnectAsync(_launch.ViewerEndpoint, cancellationToken).ConfigureAwait(false));
+        }
+        catch (Exception ex) when (ex is WebSocketException or HttpRequestException or IOException)
+        {
+            _log.ConnectFailed(_launch.ViewerEndpoint, ex);
+            return new ViewerSessionResult(null, ViewerErrors.ConnectionFailed);
+        }
+
+        _socket = socket;
+        if (await HandshakeAsync(socket, cancellationToken).ConfigureAwait(false) is { } refused)
+        {
+            _log.ServerRefused(refused);
+            return new ViewerSessionResult(null, refused);
+        }
+
+        _log.Joined(_launch.SessionId);
+        while (true)
+        {
+            var frame = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+            if (frame is null)
+            {
+                _log.Closed();
+                return _endReason is not null
+                    ? new ViewerSessionResult(_endReason, null)
+                    : new ViewerSessionResult(null, _lastError ?? ViewerErrors.ConnectionLost);
+            }
+
+            if (await HandleAsync(socket, frame, cancellationToken).ConfigureAwait(false))
+            {
+                return new ViewerSessionResult(_endReason, null);
+            }
+        }
+    }
+
+    /// <summary>Hello and ticket authentication. Returns <c>null</c> on success, otherwise the error code.</summary>
+    private async Task<string?> HandshakeAsync(FrameSocket socket, CancellationToken cancellationToken)
+    {
+        await socket.SendAsync(new Frame
+        {
+            Hello = new Hello
+            {
+                ProtocolMajor = ProtocolVersion.Major,
+                ProtocolMinor = ProtocolVersion.Minor,
+                Role = PeerRole.Viewer,
+                Platform = _platform,
+                ProductVersion = ProductInfo.Version,
+            },
+        }, cancellationToken).ConfigureAwait(false);
+
+        var ack = await ReceiveSkippingPingsAsync(socket, cancellationToken).ConfigureAwait(false);
+        if (ack?.BodyCase != Frame.BodyOneofCase.HelloAck)
+        {
+            return ack?.Error?.Code ?? ErrorCodes.ProtocolMismatch;
+        }
+
+        await socket.SendAsync(new Frame { Authenticate = new Authenticate { ViewerTicket = new ViewerTicket { Ticket = _launch.Ticket } } }, cancellationToken).ConfigureAwait(false);
+        var result = await ReceiveSkippingPingsAsync(socket, cancellationToken).ConfigureAwait(false);
+        if (result?.BodyCase != Frame.BodyOneofCase.AuthResult || !result.AuthResult.Ok)
+        {
+            return result?.Error?.Code ?? ErrorCodes.AuthFailed;
+        }
+
+        ViewerId = result.AuthResult.PeerId;
+        return null;
+    }
+
+    private static async Task<Frame?> ReceiveSkippingPingsAsync(FrameSocket socket, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var frame = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+            if (frame?.BodyCase != Frame.BodyOneofCase.Ping)
+            {
+                return frame;
+            }
+
+            await socket.SendAsync(new Frame { Pong = new Pong { TimestampMs = frame.Ping.TimestampMs } }, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    // ------------------------------------------------------------------ receive
+
+    /// <summary>Handles one frame; returns <c>true</c> when the session ended.</summary>
+    private async Task<bool> HandleAsync(FrameSocket socket, Frame frame, CancellationToken cancellationToken)
+    {
+        switch (frame.BodyCase)
+        {
+            case Frame.BodyOneofCase.SessionState:
+                return await OnStateAsync(socket, frame.SessionState, cancellationToken).ConfigureAwait(false);
+            case Frame.BodyOneofCase.KeyExchange:
+                await OnKeyExchangeAsync(frame.KeyExchange, cancellationToken).ConfigureAwait(false);
+                break;
+            case Frame.BodyOneofCase.SessionData:
+                OnSessionData(frame.SessionData);
+                break;
+            case Frame.BodyOneofCase.Ping:
+                await socket.SendAsync(new Frame { Pong = new Pong { TimestampMs = frame.Ping.TimestampMs } }, cancellationToken).ConfigureAwait(false);
+                break;
+            case Frame.BodyOneofCase.Error:
+                _lastError = frame.Error.Code;
+                _log.ServerError(frame.Error.Code);
+                _events.OnError(frame.Error.Code);
+                break;
+            default:
+                break; // unknown or irrelevant frames are ignored (forward compatibility)
+        }
+
+        return false;
+    }
+
+    private async Task<bool> OnStateAsync(FrameSocket socket, SessionState state, CancellationToken cancellationToken)
+    {
+        _status = state.Status;
+        _log.StateChanged(state.Status);
+
+        // Every state change invalidates the keys; ACTIVE (consent granted, or the agent is back after a reconnect and
+        // lost its keys) starts a fresh key exchange – old keys are never reused.
+        await ReplaceCipherAsync(null, cancellationToken).ConfigureAwait(false);
+        Interlocked.Exchange(ref _keyPair, null)?.Dispose();
+
+        var ended = state.Status == SessionStatus.Ended;
+        if (ended)
+        {
+            _endReason = string.IsNullOrEmpty(state.EndReason) ? "ended" : state.EndReason;
+        }
+
+        _events.OnStatusChanged(state.Status, string.IsNullOrEmpty(state.EndReason) ? null : state.EndReason);
+
+        if (state.Status == SessionStatus.Active)
+        {
+            var keyPair = new E2EKeyPair();
+            _keyPair = keyPair;
+            await socket.SendAsync(new Frame
+            {
+                KeyExchange = new KeyExchange { SessionId = _sessionId, EphemeralPublicKey = ByteString.CopyFrom(keyPair.PublicKey) },
+            }, cancellationToken).ConfigureAwait(false);
+        }
+
+        return ended;
+    }
+
+    private async Task OnKeyExchangeAsync(KeyExchange exchange, CancellationToken cancellationToken)
+    {
+        // Only the answer to our own, current request counts; anything else (duplicates, unsolicited) is ignored.
+        using var own = Interlocked.Exchange(ref _keyPair, null);
+        if (own is null)
+        {
+            return;
+        }
+
+        var agentKey = exchange.EphemeralPublicKey.ToByteArray();
+        if (_launch.DeviceKey is { } deviceKey && !DeviceSignatures.Verify(deviceKey, agentKey, exchange.DeviceSignature.Span))
+        {
+            // Not the enrolled device (or a man in the middle): never talk to it.
+            _log.DeviceSignatureInvalid();
+            _events.OnError(ViewerErrors.DeviceSignatureInvalid);
+            return;
+        }
+
+        var ownKey = own.PublicKey;
+        SessionCipher cipher;
+        try
+        {
+            cipher = SessionCrypto.Establish(E2ERole.Viewer, own, _sessionId, agentKey, ownKey);
+        }
+        catch (CryptographicException ex)
+        {
+            _log.KeyExchangeFailed(ex);
+            _events.OnError(ViewerErrors.KeyExchangeFailed);
+            return;
+        }
+
+        await ReplaceCipherAsync(cipher, cancellationToken).ConfigureAwait(false);
+        _log.KeysEstablished();
+        _events.OnReady(SessionCrypto.ComputeSecurityCode(_sessionId, agentKey, ownKey));
+    }
+
+    private void OnSessionData(SessionData data)
+    {
+        // Decryption runs only on this loop, and the cipher is replaced only from here: no lock needed to use it.
+        if (Volatile.Read(ref _cipher) is not { } cipher)
+        {
+            return;
+        }
+
+        var plaintext = cipher.Decrypt(data.Channel, data.Sequence, data.Ciphertext.Span);
+        if (plaintext is null)
+        {
+            return; // forged, replayed or reordered
+        }
+
+        SessionPayload payload;
+        try
+        {
+            payload = SessionPayload.Parser.ParseFrom(plaintext);
+        }
+        catch (InvalidProtocolBufferException)
+        {
+            return;
+        }
+
+        if (PayloadChannels.Matches(data.Channel, payload))
+        {
+            _events.OnPayload(payload);
+        }
+    }
+
+    // ------------------------------------------------------------------ keys
+
+    private async Task ReplaceCipherAsync(SessionCipher? cipher, CancellationToken cancellationToken)
+    {
+        await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        SessionCipher? previous;
+        try
+        {
+            previous = Interlocked.Exchange(ref _cipher, cipher);
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
+
+        previous?.Dispose();
+    }
+
+    /// <summary>Forgets all keys (end of the loop or disposal).</summary>
+    private async Task CloseSessionPlaneAsync()
+    {
+        try
+        {
+            await ReplaceCipherAsync(null, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // already disposed
+        }
+
+        Interlocked.Exchange(ref _keyPair, null)?.Dispose();
+    }
+}

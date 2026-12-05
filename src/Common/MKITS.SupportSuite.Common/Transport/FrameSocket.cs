@@ -6,7 +6,7 @@ using System.Net.WebSockets;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
 
-namespace MKITS.SupportSuite.Agent.Core.Connection;
+namespace MKITS.SupportSuite.Common.Transport;
 
 /// <summary>
 /// Sends and receives protocol frames over one WebSocket. Sending is serialized (WebSocket allows one

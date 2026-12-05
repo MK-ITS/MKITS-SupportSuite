@@ -4,7 +4,7 @@
 using System.Net.WebSockets;
 using MKITS.SupportSuite.Common.Protocol;
 
-namespace MKITS.SupportSuite.Agent.Core.Connection;
+namespace MKITS.SupportSuite.Common.Transport;
 
 /// <summary>Opens the WebSocket to the server. Replaceable for tests (in-memory test server).</summary>
 public interface IWebSocketConnector
