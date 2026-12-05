@@ -178,7 +178,7 @@ Notifications are sent to every active Admin with an e-mail address, in the Admi
 
 ## 9. Audit log and recordings
 
-- *Audit log* (top navigation): filter by event type and free text (IP, IDs, details), newest first, 50 per page. The log is hash-chained; *Verify integrity* detects modified or deleted entries. *(CSV/JSON export: planned.)*
+- *Audit log* (top navigation): filter by event type and free text (IP, IDs, details), newest first, 50 per page. The log is hash-chained; *Verify integrity* detects modified or deleted entries. *Export CSV* downloads all entries that match the current filters (oldest first, UTF-8; columns `id, timestamp_utc, event_type, actor_type, actor_id, actor_name, ip, target_type, target_id, details, previous_hash, hash`), e.g. for archiving or a SIEM. Values that a spreadsheet would run as a formula are prefixed with `'`. Every export is itself recorded (`audit.exported`).
 - *Recordings* *(planned)*: play back, download or delete recordings. Playback is audited. Recordings are deleted automatically after the retention period.
 
 ## 10. Settings reference

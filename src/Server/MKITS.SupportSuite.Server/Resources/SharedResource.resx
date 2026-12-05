@@ -144,6 +144,7 @@
   <data name="Audit_Filter_All" xml:space="preserve"><value>All</value></data>
   <data name="Audit_Filter_Text" xml:space="preserve"><value>Search</value></data>
   <data name="Audit_Verify" xml:space="preserve"><value>Verify integrity</value></data>
+  <data name="Audit_Export" xml:space="preserve"><value>Export CSV</value></data>
   <data name="Audit_Verify_Ok" xml:space="preserve"><value>Integrity verified: {0} entries, hash chain intact.</value></data>
   <data name="Audit_Verify_Broken" xml:space="preserve"><value>Integrity check FAILED at entry {0}: the log has been modified or entries were deleted.</value></data>
   <data name="Audit_Column_Time" xml:space="preserve"><value>Time</value></data>

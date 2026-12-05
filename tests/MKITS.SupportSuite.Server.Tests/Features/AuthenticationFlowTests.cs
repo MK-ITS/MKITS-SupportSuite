@@ -145,6 +145,23 @@ public sealed class AuthenticationFlowTests
         using var sessions = await client.GetAsync(new Uri("/sessions", UriKind.Relative));
         Assert.Equal(HttpStatusCode.OK, sessions.StatusCode);
         Assert.Contains("Support sessions", await sessions.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+        // 6. CSV export of the audit log, filtered; the export is audited itself.
+        using var export = await client.GetAsync(new Uri("/admin/audit/export.csv?type=auth.&text=", UriKind.Relative));
+        var csv = await export.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, export.StatusCode);
+        Assert.Equal("text/csv", export.Content.Headers.ContentType?.MediaType);
+        Assert.StartsWith("attachment", export.Content.Headers.ContentDisposition?.ToString(), StringComparison.Ordinal);
+        Assert.StartsWith(AuditCsv.Header + "\r\n", csv, StringComparison.Ordinal);
+        Assert.Contains(",auth.login_succeeded,User,", csv, StringComparison.Ordinal);
+        Assert.Contains("," + AdminUser + ",", csv, StringComparison.Ordinal); // actor name resolved
+        Assert.DoesNotContain("user.created", csv, StringComparison.Ordinal); // filtered by type
+
+        using var tooLong = await client.GetAsync(new Uri("/admin/audit/export.csv?text=" + new string('x', 201), UriKind.Relative));
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+
+        await using var db = await factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
+        Assert.True(await db.AuditEvents.AnyAsync(e => e.EventType == AuditEventTypes.AuditExported));
     }
 
     [Theory]
@@ -152,6 +169,7 @@ public sealed class AuthenticationFlowTests
     [InlineData("/admin/devices")]
     [InlineData("/admin/ip-bans")]
     [InlineData("/admin/audit")]
+    [InlineData("/admin/audit/export.csv")]
     [InlineData("/admin/settings")]
     [InlineData("/sessions")]
     [InlineData("/devices")]

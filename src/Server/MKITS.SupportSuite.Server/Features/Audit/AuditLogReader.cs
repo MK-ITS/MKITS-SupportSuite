@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
 
@@ -30,8 +31,38 @@ public sealed class AuditLogReader(IDbContextFactory<MkitsDbContext> dbFactory)
         var page = Math.Max(1, query.Page);
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        IQueryable<AuditEvent> events = db.AuditEvents.AsNoTracking();
+        var events = Filter(db.AuditEvents.AsNoTracking(), query);
 
+        var total = await events.CountAsync(cancellationToken).ConfigureAwait(false);
+        var items = await events
+            .OrderByDescending(e => e.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        return new AuditPage(items, total, page, pageSize);
+    }
+
+    /// <summary>All matching entries for the export, oldest first (the order of the hash chain), streamed.</summary>
+    public async IAsyncEnumerable<AuditEvent> ExportAsync(
+        AuditQuery query,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (db.ConfigureAwait(false))
+        {
+            var events = Filter(db.AuditEvents.AsNoTracking(), query).OrderBy(e => e.Id).AsAsyncEnumerable();
+            await foreach (var entry in events.WithCancellation(cancellationToken).ConfigureAwait(false))
+            {
+                yield return entry;
+            }
+        }
+    }
+
+    private static IQueryable<AuditEvent> Filter(IQueryable<AuditEvent> events, AuditQuery query)
+    {
         if (!string.IsNullOrWhiteSpace(query.EventTypePrefix))
         {
             var prefix = EscapeLike(query.EventTypePrefix.Trim()) + "%";
@@ -48,14 +79,7 @@ public sealed class AuditLogReader(IDbContextFactory<MkitsDbContext> dbFactory)
                 EF.Functions.Like(e.Details, pattern, LikeEscape));
         }
 
-        var total = await events.CountAsync(cancellationToken).ConfigureAwait(false);
-        var items = await events
-            .OrderByDescending(e => e.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        return new AuditPage(items, total, page, pageSize);
+        return events;
     }
 
     /// <summary>User input is matched literally: LIKE wildcards (% _) and the escape character are escaped.</summary>

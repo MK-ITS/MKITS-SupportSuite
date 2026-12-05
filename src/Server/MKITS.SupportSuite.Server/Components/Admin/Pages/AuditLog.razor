@@ -22,13 +22,19 @@
                     <option value="ipban.">ipban.*</option>
                     <option value="iplist.">iplist.*</option>
                     <option value="session.">session.*</option>
+                    <option value="group.">group.*</option>
+                    <option value="enrollment_token.">enrollment_token.*</option>
+                    <option value="device.">device.*</option>
+                    <option value="audit.">audit.*</option>
                     <option value="server.">server.*</option>
                 </select>
 
                 <label for="audit-text">@L["Audit_Filter_Text"]</label>
-                <input id="audit-text" @bind="_text" @bind:event="onchange" @bind:after="SearchAsync" placeholder="IP, ID …" />
+                <input id="audit-text" @bind="_text" @bind:event="onchange" @bind:after="SearchAsync" placeholder="IP, ID …" maxlength="@AuditEndpoints.MaxFilterLength" />
 
                 <button type="button" class="secondary" @onclick="VerifyAsync">@L["Audit_Verify"]</button>
+                @* "download" keeps Blazor's router out of it: the browser fetches the file with the current filters. *@
+                <a class="button secondary" href="@ExportUrl" download>@L["Audit_Export"]</a>
             </div>
 
             @if (_verification is { } verification)
@@ -90,6 +96,9 @@
         _userNames = (await Users.ListAsync()).ToDictionary(u => u.Id.ToString(), u => u.UserName, StringComparer.Ordinal);
         await LoadAsync(1);
     }
+
+    private string ExportUrl =>
+        $"{AuditEndpoints.ExportPath}?type={Uri.EscapeDataString(_type)}&text={Uri.EscapeDataString(_text)}";
 
     private Task SearchAsync() => LoadAsync(1);
 
