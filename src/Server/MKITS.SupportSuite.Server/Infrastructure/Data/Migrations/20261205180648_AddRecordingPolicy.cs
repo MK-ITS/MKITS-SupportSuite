@@ -18,7 +18,7 @@ namespace MKITS.SupportSuite.Server.Infrastructure.Data.Migrations
                 table: "DeviceGroups",
                 type: "INTEGER",
                 nullable: false,
-                defaultValue: 0);
+                defaultValue: 1); // RecordingPolicy.Off for existing groups (0 is not a valid value)
         }
 
         /// <inheritdoc />
