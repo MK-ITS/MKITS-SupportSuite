@@ -10,7 +10,8 @@ namespace MKITS.SupportSuite.Agent.Linux.Tests;
 /// H.264 through GStreamer (ADR-0030). The encoder tests need GStreamer with x264enc or openh264enc; CI installs them
 /// and requires them there, elsewhere the tests pass without checking anything when no encoder is installed.
 /// </summary>
-public sealed class H264Tests(XvfbFixture xvfb) : IClassFixture<XvfbFixture>
+[Collection(XvfbCollection.Name)]
+public sealed class H264Tests(XvfbFixture xvfb)
 {
     [Fact]
     public void Pipeline_ContainsOnlyTheGivenNumbersAndElements()

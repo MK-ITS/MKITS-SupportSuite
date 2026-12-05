@@ -8,7 +8,8 @@ using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Linux.Tests;
 
-public sealed class X11Tests(XvfbFixture xvfb) : IClassFixture<XvfbFixture>
+[Collection(XvfbCollection.Name)]
+public sealed class X11Tests(XvfbFixture xvfb)
 {
     [Fact]
     public void Monitors_AndCapture_ProduceJpegOfTheScreenSize()
