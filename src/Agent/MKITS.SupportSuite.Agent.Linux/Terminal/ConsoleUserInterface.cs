@@ -25,12 +25,25 @@ internal sealed class ConsoleUserInterface : IAgentUserInterface, IChatPresenter
             {
                 Write(Ui.Format("Consent_Question", prompt.SupporterDisplayName, prompt.OperatorName, prompt.ServerHost));
                 Write(Ui.Format("Consent_Permissions", string.Join(", ", prompt.Permissions.Select(p => Ui.Get("Permission_" + p)))));
+                if (prompt.Recording)
+                {
+                    Write(Ui.Get("Recording_Consent"));
+                }
+
                 Console.Write(Ui.Get("Consent_Prompt") + " ");
                 var answer = Console.ReadLine()?.Trim();
                 return string.Equals(answer, Ui.Get("Consent_YesLetter"), StringComparison.OrdinalIgnoreCase)
                     || string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase);
             }
         }, cancellationToken);
+    }
+
+    public void OnRecordingChanged(bool recording)
+    {
+        if (recording)
+        {
+            Write(Ui.Get("Recording_Banner"));
+        }
     }
 
     public void OnStatusChanged(AgentStatus status, string? detail) => Write(status switch

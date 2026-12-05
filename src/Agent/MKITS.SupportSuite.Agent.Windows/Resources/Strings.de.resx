@@ -69,4 +69,6 @@ Datei annehmen?</value></data>
   <data name="Elevate_Active" xml:space="preserve"><value>Administratormodus: Der Supporter kann auch Windows-Sicherheitsabfragen und den Sperrbildschirm sehen und bedienen. Er endet mit der Sitzung.</value></data>
   <data name="Elevate_Lost" xml:space="preserve"><value>Administratormodus beendet.</value></data>
   <data name="Elevate_ChatNotice" xml:space="preserve"><value>Der Kunde hat den Administratormodus aktiviert (UAC-Abfragen, Sperrbildschirm, Strg+Alt+Entf).</value></data>
+  <data name="Recording_Consent" xml:space="preserve"><value>Diese Sitzung wird aufgezeichnet: Bildschirm, Chat und Dateiübertragungen werden auf dem Support-Server gespeichert und können von dessen Administratoren angesehen werden.</value></data>
+  <data name="Recording_Banner" xml:space="preserve"><value>● Diese Sitzung wird aufgezeichnet.</value></data>
 </root>

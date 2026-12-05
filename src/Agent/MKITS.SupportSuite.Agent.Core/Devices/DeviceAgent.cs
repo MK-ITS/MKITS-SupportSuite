@@ -5,7 +5,9 @@ using Google.Protobuf;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MKITS.SupportSuite.Agent.Core.Connection;
+using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Core.Logging;
+using MKITS.SupportSuite.Agent.Core.Recording;
 using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Common;
 using MKITS.SupportSuite.Common.Protocol;
@@ -93,7 +95,12 @@ public sealed class DeviceAgent : IAsyncDisposable
                 }
             }
 
-            _engine = new SessionEngine(_ui, _handlers, _options.ServerUri.Host, _identity.Sign, _options.LoggerFactory?.CreateLogger<SessionEngine>());
+            _engine?.EndSession();
+            _engine?.Dispose();
+            var stills = _handlers.OfType<ScreenStreamer>().FirstOrDefault();
+            _engine = new SessionEngine(
+                _ui, _handlers, _options.ServerUri.Host, _identity.Sign, _options.LoggerFactory?.CreateLogger<SessionEngine>(),
+                recordingStills: stills is null ? null : stills.CaptureStill, timeProvider: _timeProvider);
             var delay = _options.MinReconnectDelay;
             while (!cancellationToken.IsCancellationRequested)
             {
@@ -162,7 +169,8 @@ public sealed class DeviceAgent : IAsyncDisposable
             await socket.DisposeAsync().ConfigureAwait(false);
         }
 
-        _engine?.ResetViewers();
+        _engine?.EndSession();
+        _engine?.Dispose();
         _identity?.Dispose();
     }
 
@@ -292,7 +300,7 @@ public sealed class DeviceAgent : IAsyncDisposable
                 Role = PeerRole.Agent,
                 Platform = _options.Platform,
                 ProductVersion = ProductInfo.Version,
-                Capabilities = { _options.Capabilities },
+                Capabilities = { _options.Capabilities, SessionRecorder.Capability },
             },
         }, cancellationToken).ConfigureAwait(false);
 

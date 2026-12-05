@@ -66,4 +66,6 @@ Sie können die Sitzung jederzeit beenden.</value></data>
   <data name="Permission_shell" xml:space="preserve"><value>ein Terminal mit Ihren Benutzerrechten öffnen</value></data>
   <data name="Permission_clipboard" xml:space="preserve"><value>die Zwischenablage verwenden</value></data>
   <data name="Permission_shell_admin" xml:space="preserve"><value>eine Kommandozeile mit Administratorrechten (root) verwenden</value></data>
+  <data name="Recording_Consent" xml:space="preserve"><value>Diese Sitzung wird aufgezeichnet: Bildschirm, Chat und Dateiübertragungen werden auf dem Support-Server gespeichert und können von dessen Administratoren angesehen werden.</value></data>
+  <data name="Recording_Banner" xml:space="preserve"><value>● Diese Sitzung wird aufgezeichnet.</value></data>
 </root>

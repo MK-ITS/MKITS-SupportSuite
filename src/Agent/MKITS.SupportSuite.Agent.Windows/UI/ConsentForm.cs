@@ -38,6 +38,19 @@ internal sealed class ConsentForm : Form
 
         var layout = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, Dock = DockStyle.Fill };
         layout.Controls.Add(text);
+        if (prompt.Recording)
+        {
+            // Announced before the user agrees (ADR-0018, ADR-0031).
+            layout.Controls.Add(new Label
+            {
+                AutoSize = true,
+                MaximumSize = new Size(460, 0),
+                Text = UiText.Get("Recording_Consent"),
+                Font = new Font(SystemFonts.MessageBoxFont ?? DefaultFont, FontStyle.Bold),
+                Margin = new Padding(0, 0, 0, 16),
+            });
+        }
+
         layout.Controls.Add(buttons);
         Controls.Add(layout);
 
