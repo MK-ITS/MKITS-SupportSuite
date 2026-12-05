@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The native viewer for supporters (ADR-0032): an Avalonia app (code only, no XAML) for Windows and Linux, started
+    from the browser through mkits-viewer:// links. Session logic lives in Viewer.Core.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>MKITS.SupportSuite.Viewer.Desktop</RootNamespace>
+    <AssemblyName>mkits-viewer</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MKITS.SupportSuite.Viewer.Core\MKITS.SupportSuite.Viewer.Core.csproj" />
+  </ItemGroup>
+</Project>

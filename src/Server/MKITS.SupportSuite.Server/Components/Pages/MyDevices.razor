@@ -64,6 +64,7 @@
                                 <button type="button" disabled="@_busy" @onclick="() => ConnectAsync(device.Id, false)">
                                     @(inSession ? L["MyDevices_Action_Join"] : L["MyDevices_Action_Connect"])
                                 </button>
+                                <button type="button" class="secondary" disabled="@_busy" title="@L["Sessions_Action_OpenInAppHint"]" @onclick="() => ConnectAsync(device.Id, false, inApp: true)">@L["Sessions_Action_OpenInApp"]</button>
                                 @if (!inSession && device.RecordingPolicy == RecordingPolicy.Optional)
                                 {
                                     <button type="button" class="secondary" disabled="@_busy" @onclick="() => ConnectAsync(device.Id, true)">@L["MyDevices_Action_ConnectRecorded"]</button>
@@ -110,7 +111,8 @@
 
     private async Task ReloadAsync() => _devices = await DeviceService.ListDevicesAsync(_userId, _isAdmin);
 
-    private async Task ConnectAsync(Guid deviceId, bool record)
+    /// <summary>Opens (or joins) the device's session in the browser viewer, or – <paramref name="inApp"/> – in the desktop viewer (ADR-0032).</summary>
+    private async Task ConnectAsync(Guid deviceId, bool record, bool inApp = false)
     {
         _busy = true;
         try
@@ -118,7 +120,7 @@
             var (sessionId, errorKey) = await Launcher.OpenAsync(_userId, _isAdmin, deviceId, record);
             if (sessionId is { } id)
             {
-                Navigation.NavigateTo($"/sessions/{id}/view", forceLoad: true);
+                Navigation.NavigateTo(inApp ? $"/sessions/{id}/app" : $"/sessions/{id}/view", forceLoad: true);
                 return;
             }
 

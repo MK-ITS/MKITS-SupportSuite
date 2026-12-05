@@ -6,6 +6,7 @@
     <Project Path="src/Server/MKITS.SupportSuite.Server/MKITS.SupportSuite.Server.csproj" />
     <Project Path="src/Common/MKITS.SupportSuite.Common/MKITS.SupportSuite.Common.csproj" />
     <Project Path="src/Viewer/desktop/MKITS.SupportSuite.Viewer.Core/MKITS.SupportSuite.Viewer.Core.csproj" />
+    <Project Path="src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/MKITS.SupportSuite.Viewer.Desktop.csproj" />
     <Project Path="src/Tools/MKITS.SupportSuite.UpdateSigner/MKITS.SupportSuite.UpdateSigner.csproj" />
   </Folder>
   <Folder Name="/tests/">
@@ -14,5 +15,6 @@
     <Project Path="tests/MKITS.SupportSuite.Agent.Core.Tests/MKITS.SupportSuite.Agent.Core.Tests.csproj" />
     <Project Path="tests/MKITS.SupportSuite.Agent.Windows.Tests/MKITS.SupportSuite.Agent.Windows.Tests.csproj" />
     <Project Path="tests/MKITS.SupportSuite.Agent.Linux.Tests/MKITS.SupportSuite.Agent.Linux.Tests.csproj" />
+    <Project Path="tests/MKITS.SupportSuite.Viewer.Core.Tests/MKITS.SupportSuite.Viewer.Core.Tests.csproj" />
   </Folder>
 </Solution>

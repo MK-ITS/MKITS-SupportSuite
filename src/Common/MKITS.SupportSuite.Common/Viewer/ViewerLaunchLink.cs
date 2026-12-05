@@ -9,7 +9,7 @@ namespace MKITS.SupportSuite.Common.Viewer;
 
 /// <summary>
 /// The link that starts the native viewer from the browser (ADR-0032):
-/// <c>mkits-viewer://open?server=https%3A%2F%2Fsupport.example.com&amp;session=&lt;id&gt;&amp;ticket=&lt;t&gt;&amp;devicekey=&lt;b64url&gt;</c>.
+/// <c>mkits-viewer://open?server=https%3A%2F%2Fsupport.example.com&amp;session=&lt;id&gt;&amp;ticket=&lt;t&gt;&amp;devicekey=&lt;b64url&gt;&amp;name=&lt;supporter&gt;</c>.
 /// The server builds it with a fresh one-time viewer ticket; the viewer parses it. A link can come from anywhere
 /// (e-mail, a hostile web page), so parsing is strict and the viewer still asks before it trusts a new server.
 /// </summary>
@@ -26,13 +26,15 @@ public sealed class ViewerLaunchLink
 
     internal const int MaxTicketLength = 100;
     internal const int MaxDeviceKeyLength = 512;
+    internal const int MaxNameLength = 100;
 
-    private ViewerLaunchLink(Uri server, Guid sessionId, string ticket, byte[]? deviceKey)
+    private ViewerLaunchLink(Uri server, Guid sessionId, string ticket, byte[]? deviceKey, string supporterName)
     {
         Server = server;
         SessionId = sessionId;
         Ticket = ticket;
         DeviceKey = deviceKey;
+        SupporterName = supporterName;
     }
 
     /// <summary>The server's origin (<c>https://host[:port]</c>, no path).</summary>
@@ -45,6 +47,12 @@ public sealed class ViewerLaunchLink
 
     /// <summary>Permanent devices: the enrolled device key (SPKI) the agent's key exchange must be signed with.</summary>
     public byte[]? DeviceKey { get; }
+
+    /// <summary>
+    /// The supporter's display name, used as the author of chat messages (like the browser viewer). Not trusted for
+    /// anything else: the customer sees the server's name for the supporter. Empty if the link has none.
+    /// </summary>
+    public string SupporterName { get; }
 
     /// <summary>What the user sees when asked whether to trust the server: host, plus the port if it is not the default.</summary>
     public string ServerDisplayName => Server.IsDefaultPort ? Server.IdnHost : $"{Server.IdnHost}:{Server.Port.ToString(CultureInfo.InvariantCulture)}";
@@ -81,7 +89,8 @@ public sealed class ViewerLaunchLink
     /// Builds a link (server side). <paramref name="server"/> may contain a path (e.g. a configured public base URL);
     /// only its origin is used. Throws <see cref="ArgumentException"/> for values the viewer would reject.
     /// </summary>
-    public static ViewerLaunchLink Create(Uri server, Guid sessionId, string ticket, byte[]? deviceKey = null)
+    /// <remarks><paramref name="supporterName"/> is shortened and stripped of control characters, never rejected.</remarks>
+    public static ViewerLaunchLink Create(Uri server, Guid sessionId, string ticket, byte[]? deviceKey = null, string? supporterName = null)
     {
         ArgumentNullException.ThrowIfNull(server);
         ArgumentNullException.ThrowIfNull(ticket);
@@ -107,7 +116,13 @@ public sealed class ViewerLaunchLink
             throw new ArgumentException("The device key is not an ECDSA P-256 SubjectPublicKeyInfo.", nameof(deviceKey));
         }
 
-        return new ViewerLaunchLink(origin, sessionId, ticket, deviceKey?.ToArray());
+        var name = new string((supporterName ?? string.Empty).Where(c => !char.IsControl(c)).Take(MaxNameLength).ToArray());
+        if (name.Length > 0 && char.IsHighSurrogate(name[^1]))
+        {
+            name = name[..^1]; // never cut a character in half
+        }
+
+        return new ViewerLaunchLink(origin, sessionId, ticket, deviceKey?.ToArray(), name);
     }
 
     /// <summary>Parses and validates a link; <c>false</c> for anything that is not exactly a well-formed launch link.</summary>
@@ -157,7 +172,13 @@ public sealed class ViewerLaunchLink
             }
         }
 
-        result = new ViewerLaunchLink(server, sessionId, ticket, deviceKey);
+        var name = query.TryGetValue("name", out var nameText) ? nameText : string.Empty;
+        if (name.Length > MaxNameLength || name.Any(char.IsControl))
+        {
+            return false;
+        }
+
+        result = new ViewerLaunchLink(server, sessionId, ticket, deviceKey, name);
         return true;
     }
 
@@ -170,6 +191,11 @@ public sealed class ViewerLaunchLink
         if (DeviceKey is not null)
         {
             link.Append(CultureInfo.InvariantCulture, $"&devicekey={ToBase64Url(DeviceKey)}");
+        }
+
+        if (SupporterName.Length > 0)
+        {
+            link.Append(CultureInfo.InvariantCulture, $"&name={Uri.EscapeDataString(SupporterName)}");
         }
 
         return link.ToString();

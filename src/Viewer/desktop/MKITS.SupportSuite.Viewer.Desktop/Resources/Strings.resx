@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from one table so that English and German stay in sync. -->
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="App_Title" xml:space="preserve"><value>MKITS Viewer</value></data>
+  <data name="Info_Text" xml:space="preserve"><value>Sessions are opened from the web interface: choose “Open in desktop viewer” for a session. This app is now registered for those links.</value></data>
+  <data name="Info_RegistrationFailed" xml:space="preserve"><value>The app could not register itself for viewer links: {0}</value></data>
+  <data name="Info_InvalidLink" xml:space="preserve"><value>This link cannot be opened. Open the session again in the web interface.</value></data>
+  <data name="Ok" xml:space="preserve"><value>OK</value></data>
+  <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Trust_Title" xml:space="preserve"><value>Unknown server</value></data>
+  <data name="Trust_Text" xml:space="preserve"><value>This session is on {0}. You have not connected to this server with this app before.
+
+Only continue if you opened the session yourself in the web interface of this server.</value></data>
+  <data name="Trust_Connect" xml:space="preserve"><value>Connect</value></data>
+  <data name="Viewer_Title" xml:space="preserve"><value>Remote session – {0}</value></data>
+  <data name="Viewer_Connecting" xml:space="preserve"><value>Connecting …</value></data>
+  <data name="Viewer_Closed" xml:space="preserve"><value>Connection closed. Open the session again in the web interface to reconnect.</value></data>
+  <data name="Viewer_SecurityCode" xml:space="preserve"><value>Security code: {0}</value></data>
+  <data name="Viewer_SecurityCodeHint" xml:space="preserve"><value>Compare this code with the customer (e.g. by phone). If it differs, end the session.</value></data>
+  <data name="Viewer_Monitor" xml:space="preserve"><value>Monitor</value></data>
+  <data name="Viewer_MonitorItem" xml:space="preserve"><value>{0} ({1}×{2})</value></data>
+  <data name="Viewer_Primary" xml:space="preserve"><value>primary</value></data>
+  <data name="Viewer_Quality" xml:space="preserve"><value>Picture quality</value></data>
+  <data name="Viewer_Quality_Speed" xml:space="preserve"><value>Low bandwidth</value></data>
+  <data name="Viewer_Quality_Balanced" xml:space="preserve"><value>Balanced</value></data>
+  <data name="Viewer_Quality_Best" xml:space="preserve"><value>Best quality</value></data>
+  <data name="Viewer_ScreenLabel" xml:space="preserve"><value>Remote screen – click to control</value></data>
+  <data name="Viewer_Chat" xml:space="preserve"><value>Chat</value></data>
+  <data name="Viewer_ChatSend" xml:space="preserve"><value>Send</value></data>
+  <data name="Viewer_ChatYou" xml:space="preserve"><value>You</value></data>
+  <data name="Viewer_End" xml:space="preserve"><value>End session</value></data>
+  <data name="Viewer_Status_WAITING_FOR_AGENT" xml:space="preserve"><value>Waiting for the customer to start the client …</value></data>
+  <data name="Viewer_Status_WAITING_FOR_VIEWER" xml:space="preserve"><value>Customer connected.</value></data>
+  <data name="Viewer_Status_AWAITING_CONSENT" xml:space="preserve"><value>Waiting for the customer to allow the connection …</value></data>
+  <data name="Viewer_Status_ACTIVE" xml:space="preserve"><value>Connected</value></data>
+  <data name="Viewer_Status_SUSPENDED" xml:space="preserve"><value>Customer connection interrupted – waiting …</value></data>
+  <data name="Viewer_Status_ENDED" xml:space="preserve"><value>Session ended</value></data>
+  <data name="Viewer_StatusEnded" xml:space="preserve"><value>Session ended: {0}</value></data>
+  <data name="Viewer_Error_CONSENT_DENIED" xml:space="preserve"><value>The customer denied the connection.</value></data>
+  <data name="Viewer_Error_SESSION_ENDED" xml:space="preserve"><value>The session has ended.</value></data>
+  <data name="Viewer_Error_AUTH_FAILED" xml:space="preserve"><value>The link is no longer valid. Open the session again in the web interface.</value></data>
+  <data name="Viewer_Error_RATE_LIMITED" xml:space="preserve"><value>Too many supporters are connected to this session.</value></data>
+  <data name="Viewer_Error_KEY_EXCHANGE_FAILED" xml:space="preserve"><value>The encrypted connection could not be established.</value></data>
+  <data name="Viewer_Error_DEVICE_SIGNATURE_INVALID" xml:space="preserve"><value>The device could not prove its identity. The connection was not established.</value></data>
+  <data name="Viewer_Error_NOT_AUTHORIZED" xml:space="preserve"><value>Not authorized.</value></data>
+  <data name="Viewer_Error_IP_BLOCKED" xml:space="preserve"><value>Your network address is blocked by the server.</value></data>
+  <data name="Viewer_Error_PROTOCOL_MISMATCH" xml:space="preserve"><value>This viewer version does not match the server. Please download it again.</value></data>
+  <data name="Viewer_Error_CONNECTION_FAILED" xml:space="preserve"><value>The server cannot be reached.</value></data>
+  <data name="Viewer_Error_CONNECTION_LOST" xml:space="preserve"><value>The connection to the server was lost. Open the session again in the web interface.</value></data>
+  <data name="Viewer_Error_Generic" xml:space="preserve"><value>Error: {0}</value></data>
+  <data name="Sessions_EndReason_code_expired" xml:space="preserve"><value>code expired</value></data>
+  <data name="Sessions_EndReason_revoked" xml:space="preserve"><value>code revoked</value></data>
+  <data name="Sessions_EndReason_ended_by_supporter" xml:space="preserve"><value>ended by supporter</value></data>
+  <data name="Sessions_EndReason_ended_by_customer" xml:space="preserve"><value>ended by customer</value></data>
+  <data name="Sessions_EndReason_consent_denied" xml:space="preserve"><value>consent denied</value></data>
+  <data name="Sessions_EndReason_consent_timeout" xml:space="preserve"><value>no answer to consent request</value></data>
+  <data name="Sessions_EndReason_no_viewer" xml:space="preserve"><value>no supporter joined</value></data>
+  <data name="Sessions_EndReason_connection_lost" xml:space="preserve"><value>connection lost</value></data>
+  <data name="Sessions_EndReason_max_duration" xml:space="preserve"><value>maximum duration reached</value></data>
+  <data name="Sessions_EndReason_server_restart" xml:space="preserve"><value>server restarted</value></data>
+  <data name="Sessions_EndReason_device_disabled" xml:space="preserve"><value>device disabled or removed</value></data>
+</root>

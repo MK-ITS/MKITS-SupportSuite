@@ -1,0 +1,469 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.Threading.Channels;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Transport;
+using MKITS.SupportSuite.Common.Viewer;
+using MKITS.SupportSuite.Viewer.Core.Display;
+using MKITS.SupportSuite.Viewer.Core.Input;
+using MKITS.SupportSuite.Viewer.Core.Sessions;
+using RemoteMonitor = MKITS.SupportSuite.Common.Protocol.V0.Monitor;
+
+namespace MKITS.SupportSuite.Viewer.Desktop.Windows;
+
+/// <summary>
+/// One remote session: toolbar (status, security code, monitor, quality, special keys, end), the remote screen with
+/// mouse and keyboard, and the chat. The session runs in <see cref="ViewerSession"/>; its events arrive on the receive
+/// loop and are posted to the UI thread. Closing the window leaves the session (it keeps running for others).
+/// </summary>
+internal sealed class SessionWindow : Window, IViewerSessionEvents
+{
+    private const int MaxChatLines = 500;
+    private static readonly TimeSpan MoveInterval = TimeSpan.FromMilliseconds(16); // at most ~60 moves per second
+
+    private readonly ViewerLaunchLink _link;
+    private readonly ViewerSession _session;
+    private readonly Channel<SessionPayload> _outgoing = System.Threading.Channels.Channel.CreateBounded<SessionPayload>(
+        new BoundedChannelOptions(1024) { SingleReader = true, FullMode = BoundedChannelFullMode.DropWrite });
+
+    private readonly CancellationTokenSource _closing = new();
+    private readonly TextBlock _status = new() { FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _securityCode = new() { VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
+    private readonly ComboBox _monitors = new() { MinWidth = 180, IsVisible = false };
+    private readonly ComboBox _quality = new() { MinWidth = 150 };
+    private readonly Panel _stage = new() { Background = Brushes.Black, Focusable = true, ClipToBounds = true };
+    private readonly Image _screen = new() { Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ObservableCollection<string> _chatLines = [];
+    private readonly TextBox _chatInput = new() { MaxLength = 4000, Watermark = Ui.Get("Viewer_Chat") };
+    private readonly Button _end = new() { Content = Ui.Get("Viewer_End"), Background = Brushes.Firebrick, Foreground = Brushes.White };
+    private readonly List<uint> _monitorIds = [];
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private Bitmap? _frame;
+    private uint _monitorId;
+    private bool _streaming;
+    private bool _updatingMonitors;
+    private SessionPayload? _pendingMove;
+    private bool _moveScheduled;
+    private TimeSpan _lastMove;
+
+    public SessionWindow(ViewerLaunchLink link)
+    {
+        _link = link;
+        _session = new ViewerSession(link, new ClientWebSocketConnector(), this, OperatingSystem.IsWindows() ? "windows" : "linux");
+
+        Title = Ui.Format("Viewer_Title", link.ServerDisplayName);
+        Width = 1280;
+        Height = 800;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+        _status.Text = Ui.Get("Viewer_Connecting");
+        ToolTip.SetTip(_securityCode, Ui.Get("Viewer_SecurityCodeHint"));
+        ToolTip.SetTip(_monitors, Ui.Get("Viewer_Monitor"));
+        ToolTip.SetTip(_quality, Ui.Get("Viewer_Quality"));
+        AutomationProperties.SetName(_stage, Ui.Get("Viewer_ScreenLabel"));
+        _quality.ItemsSource = new[] { Ui.Get("Viewer_Quality_Speed"), Ui.Get("Viewer_Quality_Balanced"), Ui.Get("Viewer_Quality_Best") };
+        _quality.SelectedIndex = (int)QualityPreset.Balanced;
+        _stage.Children.Add(_screen);
+
+        var toolbar = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8), ItemSpacing = 8, LineSpacing = 8 };
+        toolbar.Children.Add(_status);
+        toolbar.Children.Add(_securityCode);
+        toolbar.Children.Add(_monitors);
+        toolbar.Children.Add(_quality);
+        toolbar.Children.Add(SpecialKeyButton("Ctrl+Alt+Del", SpecialKeyKind.CtrlAltDel));
+        toolbar.Children.Add(SpecialKeyButton("Win", SpecialKeyKind.Win));
+        toolbar.Children.Add(SpecialKeyButton("Alt+Tab", SpecialKeyKind.AltTab));
+        toolbar.Children.Add(SpecialKeyButton("PrtScn", SpecialKeyKind.PrintScreen));
+        toolbar.Children.Add(_end);
+
+        var send = new Button { Content = Ui.Get("Viewer_ChatSend"), IsDefault = false };
+        var chatInputRow = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(send, Dock.Right);
+        chatInputRow.Children.Add(send);
+        chatInputRow.Children.Add(_chatInput);
+        var chatLog = new ListBox { ItemsSource = _chatLines };
+        var chat = new DockPanel { Width = 300, Margin = new Thickness(8, 0, 8, 8), LastChildFill = true };
+        var chatTitle = new TextBlock { Text = Ui.Get("Viewer_Chat"), FontWeight = FontWeight.Bold, Margin = new Thickness(0, 0, 0, 4) };
+        DockPanel.SetDock(chatTitle, Dock.Top);
+        DockPanel.SetDock(chatInputRow, Dock.Bottom);
+        chat.Children.Add(chatTitle);
+        chat.Children.Add(chatInputRow);
+        chat.Children.Add(chatLog);
+
+        var layout = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(toolbar, Dock.Top);
+        DockPanel.SetDock(chat, Dock.Right);
+        layout.Children.Add(toolbar);
+        layout.Children.Add(chat);
+        layout.Children.Add(_stage);
+        Content = layout;
+
+        _monitors.SelectionChanged += (_, _) => OnMonitorSelected();
+        _quality.SelectionChanged += (_, _) => SendQuality();
+        _end.Click += async (_, _) => await _session.EndAsync(_closing.Token);
+        send.Click += (_, _) => SendChat();
+        _chatInput.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                SendChat();
+                e.Handled = true;
+            }
+        };
+
+        _stage.PointerPressed += (_, e) =>
+        {
+            _stage.Focus();
+            SendPointer(e, 0, 0);
+            e.Handled = true;
+        };
+        _stage.PointerReleased += (_, e) =>
+        {
+            SendPointer(e, 0, 0);
+            e.Handled = true;
+        };
+        _stage.PointerMoved += (_, e) => QueueMove(e);
+        _stage.PointerWheelChanged += (_, e) =>
+        {
+            // Avalonia: Delta.Y > 0 scrolls up (as the protocol), Delta.X > 0 scrolls left (the protocol: right).
+            SendPointer(e, InputMapping.WheelNotches(-e.Delta.X), InputMapping.WheelNotches(e.Delta.Y));
+            e.Handled = true;
+        };
+        _stage.KeyDown += (_, e) => SendKey(e, down: true);
+        _stage.KeyUp += (_, e) => SendKey(e, down: false);
+
+        Opened += async (_, _) => await RunAsync();
+        Closed += async (_, _) => await CloseAsync();
+    }
+
+    // ------------------------------------------------------------------ IViewerSessionEvents (receive loop)
+
+    public void OnStatusChanged(SessionStatus status, string? endReason) => Dispatcher.UIThread.Post(() =>
+    {
+        _status.Text = status == SessionStatus.Ended
+            ? Ui.Format("Viewer_StatusEnded", Ui.ForEndReason(endReason ?? "ended"))
+            : Ui.Get("Viewer_Status_" + WireName(status));
+        if (status != SessionStatus.Active)
+        {
+            _streaming = false; // keys are gone; streaming starts again after the next key exchange
+            _securityCode.IsVisible = false;
+        }
+    });
+
+    public void OnReady(string securityCode) => Dispatcher.UIThread.Post(() =>
+    {
+        _securityCode.Text = Ui.Format("Viewer_SecurityCode", securityCode);
+        _securityCode.IsVisible = true;
+        _streaming = true;
+        SendQuality(); // starts the stream (JPEG; ADR-0032) and asks for a keyframe
+    });
+
+    public void OnPayload(SessionPayload payload)
+    {
+        switch (payload.BodyCase)
+        {
+            case SessionPayload.BodyOneofCase.VideoFrame:
+                ShowFrame(payload.VideoFrame);
+                break;
+            case SessionPayload.BodyOneofCase.MonitorList:
+                var monitors = payload.MonitorList.Monitors.ToList();
+                Dispatcher.UIThread.Post(() => ShowMonitors(monitors));
+                break;
+            case SessionPayload.BodyOneofCase.ChatMessage:
+                var message = payload.ChatMessage;
+                Dispatcher.UIThread.Post(() => AddChatLine(Truncate(message.Author, 100), Truncate(message.Text, 4000)));
+                break;
+            default:
+                break; // clipboard and files follow in the next step; shells stay in the browser viewer
+        }
+    }
+
+    public void OnError(string code) => Dispatcher.UIThread.Post(() => _status.Text = Ui.ForError(code));
+
+    // ------------------------------------------------------------------ session
+
+    private async Task RunAsync()
+    {
+        var sender = SendLoopAsync();
+        var result = await _session.RunAsync(_closing.Token);
+        _outgoing.Writer.TryComplete();
+        await sender;
+
+        if (_closing.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _streaming = false;
+        _status.Text = result.ErrorCode is { } error
+            ? Ui.ForError(error)
+            : Ui.Format("Viewer_StatusEnded", Ui.ForEndReason(result.EndReason ?? "ended"));
+        _securityCode.IsVisible = false;
+        _end.IsEnabled = false;
+    }
+
+    private async Task CloseAsync()
+    {
+        await _closing.CancelAsync();
+        _outgoing.Writer.TryComplete();
+        await _session.DisposeAsync();
+        _screen.Source = null;
+        _frame?.Dispose();
+        _frame = null;
+        _closing.Dispose();
+    }
+
+    /// <summary>Sends queued payloads one at a time, in order (input events must not overtake each other).</summary>
+    private async Task SendLoopAsync()
+    {
+        try
+        {
+            await foreach (var payload in _outgoing.Reader.ReadAllAsync(_closing.Token))
+            {
+                await _session.SendAsync(payload, _closing.Token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // window closed
+        }
+        catch (ObjectDisposedException)
+        {
+            // session disposed while sending
+        }
+    }
+
+    private void Send(SessionPayload payload)
+    {
+        if (_session.IsReady)
+        {
+            _outgoing.Writer.TryWrite(payload);
+        }
+    }
+
+    // ------------------------------------------------------------------ display
+
+    private void ShowFrame(VideoFrame frame)
+    {
+        if (frame.Codec != VideoCodec.Jpeg)
+        {
+            return; // only JPEG is announced so far
+        }
+
+        Bitmap? bitmap = null;
+        try
+        {
+            using var stream = new MemoryStream(frame.Data.ToByteArray(), writable: false);
+            bitmap = new Bitmap(stream);
+        }
+#pragma warning disable CA1031 // hostile input: whatever the decoder throws for a broken image, the frame is dropped
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            bitmap?.Dispose();
+            bitmap = null;
+        }
+
+        var sequence = frame.FrameSequence;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (bitmap is not null)
+            {
+                var previous = _frame;
+                _frame = bitmap;
+                _screen.Source = bitmap;
+                previous?.Dispose();
+            }
+
+            // Flow control: the agent keeps only a few frames in flight until they are acknowledged.
+            Send(new SessionPayload { FrameAck = new FrameAck { FrameSequence = sequence } });
+        });
+    }
+
+    private void ShowMonitors(List<RemoteMonitor> monitors)
+    {
+        _updatingMonitors = true;
+        try
+        {
+            _monitorIds.Clear();
+            _monitorIds.AddRange(monitors.Select(m => m.Id));
+            _monitors.ItemsSource = monitors.Select(m => Ui.Format(
+                "Viewer_MonitorItem",
+                m.Primary ? $"{Truncate(m.Name, 60)} – {Ui.Get("Viewer_Primary")}" : Truncate(m.Name, 60),
+                m.Width.ToString(CultureInfo.CurrentCulture),
+                m.Height.ToString(CultureInfo.CurrentCulture))).ToList();
+            if (_monitorId == 0 || !_monitorIds.Contains(_monitorId))
+            {
+                _monitorId = (monitors.FirstOrDefault(m => m.Primary) ?? monitors.FirstOrDefault())?.Id ?? 0;
+            }
+
+            _monitors.SelectedIndex = _monitorIds.IndexOf(_monitorId);
+            _monitors.IsVisible = monitors.Count > 1;
+        }
+        finally
+        {
+            _updatingMonitors = false;
+        }
+    }
+
+    private void OnMonitorSelected()
+    {
+        if (_updatingMonitors || _monitors.SelectedIndex < 0 || _monitors.SelectedIndex >= _monitorIds.Count)
+        {
+            return;
+        }
+
+        _monitorId = _monitorIds[_monitors.SelectedIndex];
+        Send(new SessionPayload { SelectMonitor = new SelectMonitor { MonitorId = _monitorId } });
+    }
+
+    private void SendQuality()
+    {
+        if (_streaming)
+        {
+            var preset = (QualityPreset)Math.Clamp(_quality.SelectedIndex, 0, (int)QualityPreset.Best);
+            Send(new SessionPayload { QualitySettings = QualityPresets.For(preset) });
+        }
+    }
+
+    // ------------------------------------------------------------------ input
+
+    private void SendPointer(PointerEventArgs e, int wheelX, int wheelY) => Send(PointerPayload(e, wheelX, wheelY));
+
+    private SessionPayload PointerPayload(PointerEventArgs e, int wheelX, int wheelY)
+    {
+        var position = e.GetPosition(_stage);
+        var image = _frame?.PixelSize ?? default;
+        var box = InputMapping.ContentBox(_stage.Bounds.Width, _stage.Bounds.Height, image.Width, image.Height);
+        var (x, y) = InputMapping.Normalize(position.X - box.Left, position.Y - box.Top, box.Width, box.Height);
+        var buttons = e.GetCurrentPoint(_stage).Properties;
+        return new SessionPayload
+        {
+            PointerEvent = new PointerEvent
+            {
+                MonitorId = _monitorId,
+                X = x,
+                Y = y,
+                Buttons = InputMapping.ButtonMask(
+                    buttons.IsLeftButtonPressed, buttons.IsRightButtonPressed, buttons.IsMiddleButtonPressed,
+                    buttons.IsXButton1Pressed, buttons.IsXButton2Pressed),
+                WheelX = wheelX,
+                WheelY = wheelY,
+            },
+        };
+    }
+
+    /// <summary>At most one move per <see cref="MoveInterval"/>; the last position always goes out.</summary>
+    private void QueueMove(PointerEventArgs e)
+    {
+        _pendingMove = PointerPayload(e, 0, 0);
+        if (_clock.Elapsed - _lastMove >= MoveInterval)
+        {
+            FlushMove();
+        }
+        else if (!_moveScheduled)
+        {
+            _moveScheduled = true;
+            DispatcherTimer.RunOnce(() =>
+            {
+                _moveScheduled = false;
+                FlushMove();
+            }, MoveInterval);
+        }
+    }
+
+    private void FlushMove()
+    {
+        if (_pendingMove is { } move)
+        {
+            _pendingMove = null;
+            _lastMove = _clock.Elapsed;
+            Send(move);
+        }
+    }
+
+    private void SendKey(KeyEventArgs e, bool down)
+    {
+        if (InputMapping.KeyCode(e.PhysicalKey.ToString()) is not { } code)
+        {
+            return;
+        }
+
+        var modifiers = e.KeyModifiers;
+        Send(new SessionPayload
+        {
+            KeyEvent = new KeyEvent
+            {
+                Code = code,
+                Key = e.KeySymbol ?? string.Empty,
+                Down = down,
+                Modifiers = InputMapping.ModifierBits(
+                    modifiers.HasFlag(KeyModifiers.Shift), modifiers.HasFlag(KeyModifiers.Control),
+                    modifiers.HasFlag(KeyModifiers.Alt), modifiers.HasFlag(KeyModifiers.Meta)),
+            },
+        });
+        e.Handled = true; // Tab, arrows, Alt+… go to the remote computer, not to this window
+    }
+
+    private Button SpecialKeyButton(string label, SpecialKeyKind kind)
+    {
+        var button = new Button { Content = label };
+        button.Click += (_, _) => Send(new SessionPayload { SpecialKey = new SpecialKey { Kind = kind } });
+        return button;
+    }
+
+    // ------------------------------------------------------------------ chat
+
+    private void SendChat()
+    {
+        var text = _chatInput.Text?.Trim();
+        if (string.IsNullOrEmpty(text) || !_session.IsReady)
+        {
+            return;
+        }
+
+        Send(new SessionPayload
+        {
+            ChatMessage = new ChatMessage { Author = _link.SupporterName, Text = text, TimestampMs = (ulong)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() },
+        });
+        AddChatLine(Ui.Get("Viewer_ChatYou"), text);
+        _chatInput.Text = string.Empty;
+    }
+
+    private void AddChatLine(string author, string text)
+    {
+        _chatLines.Add($"{DateTime.Now.ToString("t", CultureInfo.CurrentCulture)} {author}: {text}");
+        while (_chatLines.Count > MaxChatLines)
+        {
+            _chatLines.RemoveAt(0);
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private static string Truncate(string value, int length) => value.Length <= length ? value : value[..length];
+
+    /// <summary>The wire name of a state (<c>WAITING_FOR_AGENT</c> …), the suffix of the status texts.</summary>
+    private static string WireName(SessionStatus status) => status switch
+    {
+        SessionStatus.WaitingForAgent => "WAITING_FOR_AGENT",
+        SessionStatus.WaitingForViewer => "WAITING_FOR_VIEWER",
+        SessionStatus.AwaitingConsent => "AWAITING_CONSENT",
+        SessionStatus.Active => "ACTIVE",
+        SessionStatus.Suspended => "SUSPENDED",
+        SessionStatus.Ended => "ENDED",
+        _ => "WAITING_FOR_AGENT",
+    };
+}
