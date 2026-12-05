@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+using System.Globalization;
+using System.Text;
+using MKITS.SupportSuite.Common.Crypto;
+
+namespace MKITS.SupportSuite.Common.Viewer;
+
+/// <summary>
+/// The link that starts the native viewer from the browser (ADR-0032):
+/// <c>mkits-viewer://open?server=https%3A%2F%2Fsupport.example.com&amp;session=&lt;id&gt;&amp;ticket=&lt;t&gt;&amp;devicekey=&lt;b64url&gt;</c>.
+/// The server builds it with a fresh one-time viewer ticket; the viewer parses it. A link can come from anywhere
+/// (e-mail, a hostile web page), so parsing is strict and the viewer still asks before it trusts a new server.
+/// </summary>
+public sealed class ViewerLaunchLink
+{
+    /// <summary>The URL scheme the native viewer registers for the current user.</summary>
+    public const string Scheme = "mkits-viewer";
+
+    /// <summary>The only action so far (the link's host part).</summary>
+    public const string OpenAction = "open";
+
+    /// <summary>Longer input is rejected before parsing.</summary>
+    public const int MaxLength = 2048;
+
+    internal const int MaxTicketLength = 100;
+    internal const int MaxDeviceKeyLength = 512;
+
+    private ViewerLaunchLink(Uri server, Guid sessionId, string ticket, byte[]? deviceKey)
+    {
+        Server = server;
+        SessionId = sessionId;
+        Ticket = ticket;
+        DeviceKey = deviceKey;
+    }
+
+    /// <summary>The server's origin (<c>https://host[:port]</c>, no path).</summary>
+    public Uri Server { get; }
+
+    public Guid SessionId { get; }
+
+    /// <summary>One-time viewer ticket (docs/protocol.md §3); redeemed on the first connection.</summary>
+    public string Ticket { get; }
+
+    /// <summary>Permanent devices: the enrolled device key (SPKI) the agent's key exchange must be signed with.</summary>
+    public byte[]? DeviceKey { get; }
+
+    /// <summary>What the user sees when asked whether to trust the server: host, plus the port if it is not the default.</summary>
+    public string ServerDisplayName => Server.IsDefaultPort ? Server.IdnHost : $"{Server.IdnHost}:{Server.Port.ToString(CultureInfo.InvariantCulture)}";
+
+    /// <summary>The viewer WebSocket: <c>wss://host/ws/viewer</c> (<c>ws://</c> only for loopback development servers).</summary>
+    public Uri ViewerEndpoint
+    {
+        get
+        {
+            var builder = new UriBuilder(Server)
+            {
+                Scheme = Server.Scheme == Uri.UriSchemeHttp ? "ws" : "wss",
+                Path = "/ws/viewer",
+                Query = string.Empty,
+                Fragment = string.Empty,
+            };
+            if (Server.IsDefaultPort)
+            {
+                builder.Port = -1;
+            }
+
+            return builder.Uri;
+        }
+    }
+
+    /// <summary><c>true</c> if the native viewer can connect to <paramref name="server"/> (https, or http on loopback).</summary>
+    public static bool IsSupportedServer(Uri server)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        return TryGetOrigin(server) is not null;
+    }
+
+    /// <summary>
+    /// Builds a link (server side). <paramref name="server"/> may contain a path (e.g. a configured public base URL);
+    /// only its origin is used. Throws <see cref="ArgumentException"/> for values the viewer would reject.
+    /// </summary>
+    public static ViewerLaunchLink Create(Uri server, Guid sessionId, string ticket, byte[]? deviceKey = null)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        ArgumentNullException.ThrowIfNull(ticket);
+
+        var origin = TryGetOrigin(server) ?? throw new ArgumentException("The server must be an https URL (http only for loopback).", nameof(server));
+        if (sessionId == Guid.Empty)
+        {
+            throw new ArgumentException("A session id is required.", nameof(sessionId));
+        }
+
+        if (!IsValidTicket(ticket))
+        {
+            throw new ArgumentException("The ticket is not a valid viewer ticket.", nameof(ticket));
+        }
+
+        if (deviceKey is { Length: 0 })
+        {
+            deviceKey = null;
+        }
+
+        if (deviceKey is not null && (deviceKey.Length > MaxDeviceKeyLength || !DeviceSignatures.IsValidDeviceKey(deviceKey)))
+        {
+            throw new ArgumentException("The device key is not an ECDSA P-256 SubjectPublicKeyInfo.", nameof(deviceKey));
+        }
+
+        return new ViewerLaunchLink(origin, sessionId, ticket, deviceKey?.ToArray());
+    }
+
+    /// <summary>Parses and validates a link; <c>false</c> for anything that is not exactly a well-formed launch link.</summary>
+    public static bool TryParse(string? link, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ViewerLaunchLink? result)
+    {
+        result = null;
+        if (string.IsNullOrEmpty(link) || link.Length > MaxLength
+            || !Uri.TryCreate(link, UriKind.Absolute, out var uri)
+            || !string.Equals(uri.Scheme, Scheme, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(uri.Host, OpenAction, StringComparison.OrdinalIgnoreCase)
+            || !string.IsNullOrEmpty(uri.UserInfo)
+            || !uri.IsDefaultPort
+            || uri.AbsolutePath is not ("" or "/")
+            || !string.IsNullOrEmpty(uri.Fragment))
+        {
+            return false;
+        }
+
+        var query = ParseQuery(uri.Query);
+        if (query is null
+            || !query.TryGetValue("server", out var serverText)
+            || !query.TryGetValue("session", out var sessionText)
+            || !query.TryGetValue("ticket", out var ticket))
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(serverText, UriKind.Absolute, out var serverUri)
+            || TryGetOrigin(serverUri) is not { } server
+            || serverUri.AbsolutePath is not ("" or "/")
+            || !string.IsNullOrEmpty(serverUri.Query)
+            || !string.IsNullOrEmpty(serverUri.Fragment)
+            || !Guid.TryParseExact(sessionText, "D", out var sessionId)
+            || sessionId == Guid.Empty
+            || !IsValidTicket(ticket))
+        {
+            return false;
+        }
+
+        byte[]? deviceKey = null;
+        if (query.TryGetValue("devicekey", out var deviceKeyText) && deviceKeyText.Length > 0)
+        {
+            deviceKey = FromBase64Url(deviceKeyText);
+            if (deviceKey is null || deviceKey.Length > MaxDeviceKeyLength || !DeviceSignatures.IsValidDeviceKey(deviceKey))
+            {
+                return false;
+            }
+        }
+
+        result = new ViewerLaunchLink(server, sessionId, ticket, deviceKey);
+        return true;
+    }
+
+    /// <summary>The link as a string (server side: the target of the "open in app" redirect).</summary>
+    public override string ToString()
+    {
+        var link = new StringBuilder();
+        link.Append(CultureInfo.InvariantCulture, $"{Scheme}://{OpenAction}?server={Uri.EscapeDataString(Server.GetLeftPart(UriPartial.Authority))}");
+        link.Append(CultureInfo.InvariantCulture, $"&session={SessionId:D}&ticket={Uri.EscapeDataString(Ticket)}");
+        if (DeviceKey is not null)
+        {
+            link.Append(CultureInfo.InvariantCulture, $"&devicekey={ToBase64Url(DeviceKey)}");
+        }
+
+        return link.ToString();
+    }
+
+    /// <summary>https origin, or http for loopback hosts only (development); <c>null</c> otherwise.</summary>
+    private static Uri? TryGetOrigin(Uri server)
+    {
+        if (!server.IsAbsoluteUri || !string.IsNullOrEmpty(server.UserInfo) || string.IsNullOrEmpty(server.Host))
+        {
+            return null;
+        }
+
+        var secure = server.Scheme == Uri.UriSchemeHttps;
+        if (!secure && !(server.Scheme == Uri.UriSchemeHttp && server.IsLoopback))
+        {
+            return null;
+        }
+
+        return new Uri(server.GetLeftPart(UriPartial.Authority) + "/");
+    }
+
+    /// <summary>Viewer tickets are base64url (ViewerTicketStore): nothing else is accepted.</summary>
+    private static bool IsValidTicket(string ticket) =>
+        ticket.Length is > 0 and <= MaxTicketLength && ticket.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
+    /// <summary>Query parameters; <c>null</c> if a parameter is repeated or malformed (ambiguous links are rejected).</summary>
+    private static Dictionary<string, string>? ParseQuery(string query)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var part in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var separator = part.IndexOf('=', StringComparison.Ordinal);
+            if (separator <= 0)
+            {
+                return null;
+            }
+
+            var key = Uri.UnescapeDataString(part[..separator]);
+            var value = Uri.UnescapeDataString(part[(separator + 1)..]);
+            if (!result.TryAdd(key, value))
+            {
+                return null;
+            }
+        }
+
+        return result;
+    }
+
+    private static string ToBase64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private static byte[]? FromBase64Url(string text)
+    {
+        if (text.Length > MaxDeviceKeyLength * 2 || !text.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+        {
+            return null;
+        }
+
+        var base64 = text.Replace('-', '+').Replace('_', '/');
+        base64 += (base64.Length % 4) switch
+        {
+            2 => "==",
+            3 => "=",
+            0 => string.Empty,
+            _ => null,
+        };
+        try
+        {
+            return base64.Length % 4 == 0 ? Convert.FromBase64String(base64) : null;
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+}

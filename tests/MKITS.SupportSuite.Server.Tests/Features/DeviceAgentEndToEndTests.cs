@@ -175,7 +175,7 @@ public sealed class DeviceAgentEndToEndTests : IAsyncLifetime, IDisposable
     };
 
     /// <summary>Keeps the identity in memory (as exported bytes, like a real store).</summary>
-    private sealed class MemoryIdentityStore : IDeviceIdentityStore
+    internal sealed class MemoryIdentityStore : IDeviceIdentityStore
     {
         public (Guid DeviceId, byte[] Key)? Saved { get; private set; }
 

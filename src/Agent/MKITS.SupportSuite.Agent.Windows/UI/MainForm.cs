@@ -4,6 +4,7 @@
 using System.Globalization;
 using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Core.Sessions;
+using MKITS.SupportSuite.Common.Transport;
 
 namespace MKITS.SupportSuite.Agent.Windows.UI;
 
@@ -213,7 +214,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
         var streamer = new ScreenStreamer(_screenSource);
         var input = new InputHandler(_inputInjector, _screenSource);
 
-        _session = new AgentSession(_options, new Core.Connection.ClientWebSocketConnector(), this, [streamer, input, _clipboard, _chat, _files, _shells]);
+        _session = new AgentSession(_options, new ClientWebSocketConnector(), this, [streamer, input, _clipboard, _chat, _files, _shells]);
         try
         {
             var result = await _session.RunAsync(_closing.Token);

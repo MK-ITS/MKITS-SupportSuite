@@ -6,8 +6,10 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using MKITS.SupportSuite.Common.Viewer;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.Identity;
+using MKITS.SupportSuite.Server.Features.Sessions;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
 using MKITS.SupportSuite.Server.Tests.TestSupport;
 
@@ -162,6 +164,21 @@ public sealed class AuthenticationFlowTests
 
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
         Assert.True(await db.AuditEvents.AnyAsync(e => e.EventType == AuditEventTypes.AuditExported));
+
+        // 7. "Open in the desktop viewer" (ADR-0032): a redirect to a mkits-viewer:// link with a fresh, redeemable ticket.
+        var adminId = (await db.Users.SingleAsync(u => u.UserName == AdminUser)).Id;
+        var created = (await factory.Services.GetRequiredService<SessionService>().CreateAdHocAsync(adminId, null)).Session!;
+        using var openInApp = await client.GetAsync(new Uri($"/sessions/{created.SessionId}/app", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.Redirect, openInApp.StatusCode);
+        Assert.True(openInApp.Headers.CacheControl?.NoStore);
+        Assert.True(ViewerLaunchLink.TryParse(openInApp.Headers.Location?.OriginalString, out var launch));
+        Assert.Equal(created.SessionId, launch.SessionId);
+        Assert.Equal(new Uri("https://support.example.test/"), launch.Server);
+        Assert.Null(launch.DeviceKey);
+        Assert.NotNull(factory.Services.GetRequiredService<ViewerTicketStore>().Redeem(launch.Ticket));
+
+        using var unknownSession = await client.GetAsync(new Uri($"/sessions/{Guid.NewGuid()}/app", UriKind.Relative));
+        Assert.Equal("/sessions", HtmlForms.RedirectTarget(unknownSession));
     }
 
     [Theory]

@@ -91,7 +91,7 @@ Answered questions are moved to section 4. Remaining questions use the **propose
 | Q18 | Expected scale: concurrent sessions, number of permanent devices? (relevant for SQLite and relay bandwidth) | ≤ 50 concurrent sessions, ≤ 1000 devices on one server |
 | Q20 | Branding: logo, colors, domain for test/production (e.g. `support.mk-itsolutions.tech`)? | Placeholder branding, configurable in admin UI |
 | Q21 | IP ban details: count window? ban duration configurable? | 5 failures within 10 min → 7 days ban, all values configurable |
-| Q22 | Native viewer platforms (Windows only, or also Linux/macOS)? | Windows + Linux (Avalonia), after M1 |
+| Q22 | Native viewer platforms (Windows only, or also Linux/macOS)? | Windows + Linux (Avalonia), after M1; started from the browser (ADR-0032) |
 | Q23 | Recording storage and retention (how long, who may watch)? Legal basis (GDPR / works council)? | Stored on server volume, 30 days retention, Admins only |
 
 ---
@@ -233,7 +233,7 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 **→ M4: Android**
 
 ### Phase 13 – Native viewer & extended features
-- [ ] 13.1 Native viewer (C#, Avalonia), same protocol as browser viewer
+- [ ] 13.1 Native viewer (C#, Avalonia), same protocol as browser viewer – ADR-0032 (started from the browser with a one-time `mkits-viewer://` link, Windows + Linux); step 1: launch link (`/sessions/{id}/app`, `ViewerLaunchLink`), WebSocket transport moved to Common, `Viewer.Core` (`ViewerSession`: ticket handshake, key exchange with the device-signature check, encrypted payloads) with end-to-end tests against the real agent core
 - [x] 13.2 Session recording (per ADR from 2.4), retention, playback in web UI – ADR-0031; step 1 done: protocol (`RecordingData`, `recording.proto`, protocol 0.4) and `RecordingCrypto`; step 2a: server keys (`/data/keys/recording`), storage of the agents' chunks, retention, ad-hoc policy (`Mkits:Recording`), `RECORDING_UNSUPPORTED`. step 3: agents record (`SessionRecorder`, capability `recording.v0`, consent text and banner in both agents EN/DE). step 4: Admin list and player (`/admin/recordings`, stills served one by one, viewing and deletion audited); step 2b: policy per device group and `Optional` (supporter decides; ad-hoc checkbox, *Connect and record*), `SupportSessions.Recorded`, devices without `recording.v0` refused for recorded sessions
 - [ ] 13.3 Further hardening based on security review
 
@@ -336,3 +336,4 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 | 2026-12-05 | PR #91 merged. Phase 13.2 step 3 (PR #97): agents record – `SessionRecorder` (stills of the primary monitor, chat, file offers, events; sealed and sent in order), capability `recording.v0`, consent text and banner (Windows, Linux GUI and console). |
 | 2026-12-05 | PR #97 merged. Phase 13.2 step 4 (PR #98): recordings list and player for Admins – timeline decrypted on the server, stills by chunk position, `recording.viewed`/`recording.deleted` audited. |
 | 2026-12-05 | PR #98 merged. Phase 13.2 step 2b (PR #101): recording policy per device group (Off/Optional/Required), optional ad-hoc recording chosen by the supporter, `SupportSessions.Recorded`; 13.2 done. |
+| 2026-12-05 | PR #101 merged. Phase 13.1 step 1 (PR #102): native viewer core – ADR-0032, launch link `/sessions/{id}/app` → `mkits-viewer://open?…`, `FrameSocket` moved to Common, `DeviceSignatures`, `Viewer.Core` with `ViewerSession`, end-to-end tests with the real agent cores. |

@@ -3,8 +3,8 @@
 
 using System.Net.WebSockets;
 using Microsoft.AspNetCore.TestHost;
-using MKITS.SupportSuite.Agent.Core.Connection;
 using MKITS.SupportSuite.Common.Protocol;
+using MKITS.SupportSuite.Common.Transport;
 
 namespace MKITS.SupportSuite.Server.Tests.TestSupport;
 

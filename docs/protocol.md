@@ -45,7 +45,7 @@ peer                                   server
 | `AdHocCode` | ad-hoc agent | session code, machine name, OS info |
 | `DeviceSignature` | permanent agent | device id, ECDSA P-256 signature over `HelloAck.nonce` |
 | `Enrollment` | new permanent agent | enrollment token, device public key, machine info |
-| `ViewerTicket` | viewer | one-time ticket (60 s) issued by the server to an authorized supporter's web session |
+| `ViewerTicket` | viewer | one-time ticket (60 s) issued by the server to an authorized supporter's web session – in the viewer page for the browser, in a `mkits-viewer://open?server=…&session=…&ticket=…[&devicekey=…]` link (`GET /sessions/{id}/app`) for the desktop viewer (ADR-0032) |
 | `Resume` | agent after a connection loss | `session_id` + the one-time `AuthResult.resume_token` of its previous connection (while the session is *Suspended*, or while the server still holds the old connection – that one is then dropped) |
 
 `AuthResult.resume_token` (agents only) is replaced on every successful (re)connect; the server stores only its hash.

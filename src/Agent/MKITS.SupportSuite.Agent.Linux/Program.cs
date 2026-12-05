@@ -2,7 +2,6 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Runtime.InteropServices;
-using MKITS.SupportSuite.Agent.Core.Connection;
 using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Agent.Linux;
@@ -13,6 +12,7 @@ using MKITS.SupportSuite.Agent.Linux.Terminal;
 using MKITS.SupportSuite.Agent.Linux.Wayland;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Common.Sessions;
+using MKITS.SupportSuite.Common.Transport;
 
 // Linux ad-hoc client (ADR-0019): MKITS-Support_<host>_<code>.AppImage carries server and code in its file name.
 // Developers: mkits-agent --server https://support.example.com --code 12345678 [--terminal]

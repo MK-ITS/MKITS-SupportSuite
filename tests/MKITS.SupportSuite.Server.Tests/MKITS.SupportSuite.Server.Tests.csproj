@@ -17,7 +17,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Server\MKITS.SupportSuite.Server\MKITS.SupportSuite.Server.csproj" />
-    <!-- End-to-end tests run the real agent core against the test server. -->
+    <!-- End-to-end tests run the real agent core and the native viewer core against the test server. -->
     <ProjectReference Include="..\..\src\Agent\MKITS.SupportSuite.Agent.Core\MKITS.SupportSuite.Agent.Core.csproj" />
+    <ProjectReference Include="..\..\src\Viewer\desktop\MKITS.SupportSuite.Viewer.Core\MKITS.SupportSuite.Viewer.Core.csproj" />
   </ItemGroup>
 </Project>

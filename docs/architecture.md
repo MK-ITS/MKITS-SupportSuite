@@ -31,7 +31,7 @@
 | Linux agent | `src/Agent/MKITS.SupportSuite.Agent.Linux` | X11 (XTest) and Wayland (portal + PipeWire) capture/input, PTY, systemd service, Avalonia UI |
 | Android agent | `android/` | Kotlin app: MediaProjection, MediaCodec, AccessibilityService *(planned, Phase 12)* |
 | Browser viewer | `src/Viewer/web` | TypeScript: canvas + WebCodecs (H.264) / JPEG, input, WebCrypto, xterm.js |
-| Desktop viewer | `src/Viewer/desktop` | Avalonia app *(planned)* |
+| Desktop viewer | `src/Viewer/desktop` | `Viewer.Core` (session, keys, payloads); Avalonia app *(planned)*, started from the browser (ADR-0032) |
 
 ## 3. Server internals
 
