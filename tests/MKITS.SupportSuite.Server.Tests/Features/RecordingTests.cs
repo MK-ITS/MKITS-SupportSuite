@@ -13,6 +13,7 @@ using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.Identity;
 using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Features.Sessions;
+using MKITS.SupportSuite.Server.Infrastructure.Configuration;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
 using MKITS.SupportSuite.Server.Tests.TestSupport;
 
@@ -149,7 +150,7 @@ public sealed class RecordingTests : IAsyncLifetime, IDisposable
         var current = keys.Current();
 
         using var found = keys.Find(current.KeyId);
-        var again = new RecordingKeyStore(_factory.Services.GetRequiredService<Infrastructure.Configuration.DataDirectory>()).Current();
+        var again = new RecordingKeyStore(_factory.Services.GetRequiredService<DataDirectory>()).Current();
 
         Assert.NotNull(found);
         Assert.Equal(current.PublicKey, ByteString.CopyFrom(found.ExportSubjectPublicKeyInfo()));
