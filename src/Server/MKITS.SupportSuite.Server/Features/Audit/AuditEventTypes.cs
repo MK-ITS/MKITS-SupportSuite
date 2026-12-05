@@ -49,4 +49,5 @@ public static class AuditEventTypes
     public const string RecordingStarted = "recording.started";
     public const string RecordingTruncated = "recording.truncated";
     public const string RecordingDeleted = "recording.deleted";
+    public const string RecordingViewed = "recording.viewed";
 }

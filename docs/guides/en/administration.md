@@ -179,7 +179,7 @@ Notifications are sent to every active Admin with an e-mail address, in the Admi
 ## 9. Audit log and recordings
 
 - *Audit log* (top navigation): filter by event type and free text (IP, IDs, details), newest first, 50 per page. The log is hash-chained; *Verify integrity* detects modified or deleted entries. *(CSV/JSON export: planned.)*
-- *Recordings* *(planned)*: play back, download or delete recordings. Playback is audited. Recordings are deleted automatically after the retention period.
+- *Recordings* (Admin → Recordings): play back or delete recorded sessions. The player shows the still images of the customer's screen over time next to chat, file transfers and events; keystrokes and terminal contents are not recorded. Opening a recording (`recording.viewed`) and deleting it (`recording.deleted`) are audited. Recordings are deleted automatically after the retention period. Which sessions are recorded: see `Mkits__Recording__*` below.
 
 ## 10. Settings reference
 
