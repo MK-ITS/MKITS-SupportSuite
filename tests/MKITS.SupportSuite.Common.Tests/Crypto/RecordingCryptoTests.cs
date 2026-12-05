@@ -72,6 +72,11 @@ public sealed class RecordingCryptoTests : IDisposable
 
         Assert.Throws<CryptographicException>(() => RecordingCrypto.Seal(SessionId, wrongCurve));
 
+        // Also 256 bits, but not P-256.
+        using var brainpool = ECDiffieHellman.Create(ECCurve.NamedCurves.brainpoolP256r1);
+        var otherCurve = new RecordingKey { KeyId = "k", PublicKey = ByteString.CopyFrom(brainpool.ExportSubjectPublicKeyInfo()) };
+        Assert.Throws<CryptographicException>(() => RecordingCrypto.Seal(SessionId, otherCurve));
+
         using var sealer = RecordingCrypto.Seal(SessionId, ServerKey());
         var noSalt = sealer.Header.Clone();
         noSalt.Salt = ByteString.Empty;

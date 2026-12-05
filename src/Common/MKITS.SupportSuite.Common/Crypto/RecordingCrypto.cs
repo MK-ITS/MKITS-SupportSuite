@@ -10,7 +10,7 @@ using MKITS.SupportSuite.Common.Protocol.V0;
 namespace MKITS.SupportSuite.Common.Crypto;
 
 /// <summary>
-/// Encryption of session recordings to the server's recording key (ADR-0031, docs/protocol.md §6.6): ECDH P-256
+/// Encryption of session recordings to the server's recording key (ADR-0031, docs/protocol.md §6, item 7): ECDH P-256
 /// between an ephemeral key of the recording and the server key, HKDF-SHA256 with a random salt, AES-256-GCM per
 /// entry with nonce = 0 (32 bit) ‖ sequence (64 bit) and associated data = session id ‖ sequence.
 /// </summary>
@@ -100,7 +100,8 @@ public static class RecordingCrypto
 
     private static void RequireP256(ECDiffieHellman key)
     {
-        if (key.KeySize != 256)
+        var curve = key.ExportParameters(includePrivateParameters: false).Curve;
+        if (!curve.IsNamed || curve.Oid.Value != ECCurve.NamedCurves.nistP256.Oid.Value)
         {
             throw new CryptographicException("Recording keys must be ECDH P-256.");
         }
