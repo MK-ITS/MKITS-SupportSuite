@@ -94,6 +94,8 @@
     {
         _playing = !_playing;
         _player?.Cancel();
+        _player?.Dispose();
+        _player = null;
         if (_playing)
         {
             _player = new CancellationTokenSource();

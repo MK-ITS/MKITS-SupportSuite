@@ -5,6 +5,7 @@
 @using System.Security.Claims
 @using MKITS.SupportSuite.Server.Features.Recordings
 @inject RecordingLibrary Library
+@inject ClientConnectionInfo Connection
 
 <PageTitle>@L["Recordings_Title"]</PageTitle>
 
@@ -77,10 +78,7 @@
     private async Task DeleteAsync(Guid id)
     {
         _confirm = null;
-        if (await Library.DeleteAsync(id, _actorId))
-        {
-            _message = L["Recordings_Deleted"];
-        }
+        _message = await Library.DeleteAsync(id, _actorId, Connection.RemoteIp?.ToString()) ? L["Recordings_Deleted"] : L["Recordings_DeleteFailed"];
 
         _recordings = await Library.ListAsync();
     }

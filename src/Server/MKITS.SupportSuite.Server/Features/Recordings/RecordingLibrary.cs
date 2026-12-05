@@ -53,7 +53,11 @@ public sealed class RecordingLibrary(
             new Dictionary<string, string?> { ["session"] = recording.SessionId.ToString() }), cancellationToken).ConfigureAwait(false);
 
         var items = new List<TimelineItem>();
-        var file = OpenRead(recording);
+        if (TryOpenRead(recording) is not { } file)
+        {
+            return null;
+        }
+
         await using (file.ConfigureAwait(false))
         {
             RecordingOpener? opener = null;
@@ -90,7 +94,11 @@ public sealed class RecordingLibrary(
             return null;
         }
 
-        var file = OpenRead(recording);
+        if (TryOpenRead(recording) is not { } file)
+        {
+            return null;
+        }
+
         await using (file.ConfigureAwait(false))
         {
             if (await ReadChunkAsync(file, cancellationToken).ConfigureAwait(false) is not { } first)
@@ -113,8 +121,11 @@ public sealed class RecordingLibrary(
         }
     }
 
-    /// <summary>Deletes file and row; audited as <c>recording.deleted</c>. <c>false</c> if it did not exist.</summary>
-    public async Task<bool> DeleteAsync(Guid id, Guid actorUserId, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Deletes file and row; audited as <c>recording.deleted</c> with the Admin's address. <c>false</c> if it did not
+    /// exist or its file cannot be deleted right now (the row is kept then).
+    /// </summary>
+    public async Task<bool> DeleteAsync(Guid id, Guid actorUserId, string? ip = null, CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         if (await db.Recordings.SingleOrDefaultAsync(r => r.Id == id, cancellationToken).ConfigureAwait(false) is not { } recording)
@@ -123,11 +134,19 @@ public sealed class RecordingLibrary(
         }
 
         await store.CompleteAsync(recording.SessionId, cancellationToken).ConfigureAwait(false); // still being written
-        File.Delete(store.PathOf(recording));
+        try
+        {
+            File.Delete(store.PathOf(recording));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
         db.Recordings.Remove(recording);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await auditLog.WriteAsync(new AuditEntry(
-            AuditEventTypes.RecordingDeleted, AuditActorType.User, actorUserId.ToString(), TargetType: "recording", TargetId: id.ToString(),
+            AuditEventTypes.RecordingDeleted, AuditActorType.User, actorUserId.ToString(), ip, "recording", id.ToString(),
             Details: new Dictionary<string, string?> { ["session"] = recording.SessionId.ToString(), ["reason"] = "manual" }),
             cancellationToken).ConfigureAwait(false);
         return true;
@@ -186,8 +205,20 @@ public sealed class RecordingLibrary(
         _ => new TimelineItem((long)entry.OffsetMs, entry.BodyCase, null, null, null),
     };
 
-    private FileStream OpenRead(Recording recording) =>
-        new(store.PathOf(recording), new FileStreamOptions { Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.ReadWrite, Options = FileOptions.Asynchronous });
+    /// <summary>The recording's file, or <c>null</c> if it is gone or cannot be opened right now.</summary>
+    private FileStream? TryOpenRead(Recording recording)
+    {
+        try
+        {
+            return new FileStream(
+                store.PathOf(recording),
+                new FileStreamOptions { Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.ReadWrite | FileShare.Delete, Options = FileOptions.Asynchronous });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     private RecordingOpener? Open(Recording recording, RecordingData first)
     {

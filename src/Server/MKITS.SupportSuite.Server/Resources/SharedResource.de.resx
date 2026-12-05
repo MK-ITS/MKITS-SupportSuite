@@ -405,4 +405,5 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Player_Event_shell_opened" xml:space="preserve"><value>{0} hat ein Terminal geöffnet</value></data>
   <data name="Player_Event_admin_shell_opened" xml:space="preserve"><value>{0} hat ein Admin-Terminal geöffnet</value></data>
   <data name="Player_Event_ended" xml:space="preserve"><value>Sitzung beendet</value></data>
+  <data name="Recordings_DeleteFailed" xml:space="preserve"><value>Die Aufzeichnung konnte nicht gelöscht werden (ihre Datei ist in Benutzung oder fehlt). Bitte später erneut versuchen.</value></data>
 </root>
