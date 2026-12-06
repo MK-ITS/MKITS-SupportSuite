@@ -74,7 +74,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
                 if (_incoming.TryRemove(payload.FileCancel.TransferId, out var cancelled))
                 {
                     cancelled.Discard();
-                    ui.OnTransferFailed(cancelled.FileName, "cancelled");
+                    ui.OnTransferFailed(cancelled.FileName, CancelReason(payload.FileCancel.Reason));
                 }
 
                 if (_decisions.TryRemove(payload.FileCancel.TransferId, out var waiting))
@@ -155,13 +155,17 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         var stream = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, TransferFiles.ChunkSize, useAsync: true);
         await using (stream.ConfigureAwait(false))
         {
+            // Exactly the size announced in the offer: a file that grows meanwhile is cut there, one that shrinks
+            // fails (the customer's side would reject the incomplete file anyway).
             long offset = 0;
-            int read;
-            while ((read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            while (offset < info.Length)
             {
-                if (offset + read > info.Length)
+                var wanted = (int)Math.Min(buffer.Length, info.Length - offset);
+                var read = await stream.ReadAsync(buffer.AsMemory(0, wanted), cancellationToken).ConfigureAwait(false);
+                if (read == 0)
                 {
-                    break; // the file grew while sending: the offer announced its old size
+                    await send(new SessionPayload { FileCancel = new FileCancel { TransferId = transferId, Reason = "io" } }, cancellationToken).ConfigureAwait(false);
+                    return false;
                 }
 
                 hash.AppendData(buffer, 0, read);
@@ -282,6 +286,10 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
             ui.OnTransferFailed(transfer.FileName, "io");
         }
     }
+
+    /// <summary>The peer's reason when it is a plain token (it is shown to the supporter), otherwise "cancelled".</summary>
+    internal static string CancelReason(string? reason) =>
+        reason is { Length: > 0 and <= 32 } && reason.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') ? reason : "cancelled";
 
     private async Task FailAsync(string transferId, Incoming transfer, string reason, CancellationToken cancellationToken)
     {

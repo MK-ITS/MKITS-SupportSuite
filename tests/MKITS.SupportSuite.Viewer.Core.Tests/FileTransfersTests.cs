@@ -151,6 +151,39 @@ public sealed class FileTransfersTests : IDisposable
         Assert.Empty(_sent);
     }
 
+    [Fact]
+    public async Task Incoming_CancelledByTheCustomer_ReportsTheirReason_AndDeletesThePart()
+    {
+        await OfferAsync("t6", "a.bin", 10);
+        Next();
+        await _files.HandleAsync(new SessionPayload { FileChunk = new FileChunk { TransferId = "t6", Offset = 0, Data = ByteString.CopyFrom(new byte[4]) } }, CancellationToken.None);
+
+        await _files.HandleAsync(new SessionPayload { FileCancel = new FileCancel { TransferId = "t6", Reason = "checksum" } }, CancellationToken.None);
+
+        Assert.Equal(("a.bin", "checksum"), Assert.Single(_ui.Failed));
+        Assert.Empty(Directory.GetFiles(_directory));
+    }
+
+    [Theory]
+    [InlineData("invalid_chunk", "invalid_chunk")]
+    [InlineData("", "cancelled")]
+    [InlineData("<script>", "cancelled")]
+    [InlineData("a very long reason that nobody should display here", "cancelled")]
+    public void CancelReason_OnlyPlainTokens(string reason, string expected) =>
+        Assert.Equal(expected, FileTransfers.CancelReason(reason));
+
+    [Fact]
+    public async Task Incoming_ShortChecksum_IsAChecksumFailure()
+    {
+        await OfferAsync("t7", "a.bin", 3);
+        Next();
+        await _files.HandleAsync(new SessionPayload { FileChunk = new FileChunk { TransferId = "t7", Offset = 0, Data = ByteString.CopyFrom(new byte[3]) } }, CancellationToken.None);
+
+        await _files.HandleAsync(new SessionPayload { FileComplete = new FileComplete { TransferId = "t7", Sha256 = ByteString.CopyFrom(new byte[5]) } }, CancellationToken.None);
+
+        Assert.Equal("checksum", Next().FileCancel.Reason);
+    }
+
     private async Task OfferAsync(string transferId, string name, long size)
     {
         await _files.HandleAsync(new SessionPayload { FileOffer = new FileOffer { TransferId = transferId, Name = name, Size = (ulong)size } }, CancellationToken.None);
