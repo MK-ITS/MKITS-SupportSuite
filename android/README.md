@@ -1,8 +1,26 @@
-# Android agent (planned – Phase 12)
+# Android agent (Phase 12)
 
-Native Kotlin app for Android 10+: screen capture via MediaProjection + MediaCodec (H.264),
-remote input via AccessibilityService, foreground service for the server connection.
-Distributed as signed APK from the MKITS server.
+Native Kotlin app for Android 10+ (ADR-0012, structure in ADR-0033): the customer side of a support session, like the
+Windows and Linux clients. Distributed as an APK from the MKITS server (signed APK and download: 12.5).
 
-Known OS limitations (consent per session, Accessibility Service must be enabled once):
-see [ADR-0012](../docs/adr/0012-android.md).
+| Module | Purpose |
+|---|---|
+| `core` | plain Kotlin/JVM, tested without a device: the wire protocol generated from `/proto` (Java lite), `crypto/SessionCrypto` (ECDH P-256, HKDF-SHA256, AES-256-GCM, security code – byte-compatible with C# and the browser, checked against `proto/testvectors/e2e-v0.json`), `transport` (OkHttp WebSocket, one frame per message), `session/AgentSession` (handshake, session code, consent per supporter, key exchange per supporter, payloads checked against channel and permissions), feature handlers (`ChatHandler`) |
+| `app` | the Android app: code entry, consent dialog, status, supporters with security codes, chat, *End session*; `SupportService` runs the session as a foreground service with a permanent notification. Texts in `res/values` (EN) and `res/values-de` (DE) |
+
+Build and test (JDK 17, Android SDK; CI job *Android agent*):
+
+```bash
+cd android
+./gradlew :core:test :app:lintDebug :app:assembleDebug   # APK: app/build/outputs/apk/debug/app-debug.apk
+```
+
+Status of Phase 12: 12.1 step 1 (ad-hoc session with consent, keys and chat). Next: reconnect with the resume token,
+then screen capture (MediaProjection + MediaCodec H.264, 12.2), input (AccessibilityService, 12.3), files and
+clipboard (12.4), signed APK and download from the server (12.5).
+
+Known OS limitations (consent per session, the Accessibility Service must be enabled once): ADR-0012.
+
+Rules: the same as for the other agents – never grant consent without the customer's answer, the notification is
+always visible while a session runs, everything from the network is hostile (frames size-limited and parsed
+defensively, payloads checked against channel and permissions), texts in EN and DE, a license header in every file.

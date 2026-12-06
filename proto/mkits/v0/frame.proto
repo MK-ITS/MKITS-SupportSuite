@@ -9,6 +9,8 @@ syntax = "proto3";
 package mkits.v0;
 
 option csharp_namespace = "MKITS.SupportSuite.Common.Protocol.V0";
+option java_package = "tech.mkitsolutions.supportsuite.protocol.v0"; // Android agent (Kotlin)
+option java_multiple_files = true;
 
 // Exactly one Frame per WebSocket binary message.
 message Frame {

@@ -29,7 +29,7 @@
 | Agent core | `src/Agent/MKITS.SupportSuite.Agent.Core` | Connection, protocol, E2E crypto, session state machine, channel handlers, platform abstractions |
 | Windows agent | `src/Agent/MKITS.SupportSuite.Agent.Windows` | DXGI/GDI capture, Media Foundation H.264, SendInput, ConPTY, SYSTEM helper, installed service (WinForms UI) |
 | Linux agent | `src/Agent/MKITS.SupportSuite.Agent.Linux` | X11 (XTest) and Wayland (portal + PipeWire) capture/input, PTY, systemd service, Avalonia UI |
-| Android agent | `android/` | Kotlin app: MediaProjection, MediaCodec, AccessibilityService *(planned, Phase 12)* |
+| Android agent | `android/` | Kotlin (ADR-0033): `core` (protocol, E2E crypto, session) on the JVM, `app` (UI, foreground service); MediaProjection, MediaCodec, AccessibilityService follow (Phase 12) |
 | Browser viewer | `src/Viewer/web` | TypeScript: canvas + WebCodecs (H.264) / JPEG, input, WebCrypto, xterm.js |
 | Desktop viewer | `src/Viewer/desktop` | `Viewer.Core` (session, keys, payloads, input, files) and the Avalonia app `mkits-viewer`, started from the browser with a one-time link (ADR-0032) |
 

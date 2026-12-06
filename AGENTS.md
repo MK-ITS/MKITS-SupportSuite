@@ -19,7 +19,7 @@ Components:
 | Linux agent (X11 + Wayland) | .NET 10 | `src/Agent/*.Agent.Linux` |
 | Browser viewer | TypeScript, Protobuf-ES, WebCrypto (npm, esbuild, vitest) | `src/Viewer/web` |
 | Native viewer | .NET 10 + Avalonia (`Viewer.Core`, `Viewer.Desktop`) | `src/Viewer/desktop` |
-| Android agent | Kotlin (planned) | `android` |
+| Android agent | Kotlin, Gradle (`core` on the JVM, `app`) | `android` |
 
 ## 2. Read before you change anything
 
@@ -59,6 +59,8 @@ dotnet run --project src/Server/MKITS.SupportSuite.Server      # http://localhos
 docker build -f deploy/docker/Dockerfile -t mkits-server .
 # browser viewer (Node 22): tests and bundle → src/Server/.../wwwroot/viewer/viewer.js
 cd src/Viewer/web && npm ci && npm test && npm run build
+# Android agent (JDK 17, Android SDK): JVM tests, lint, debug APK
+cd android && ./gradlew :core:test :app:lintDebug :app:assembleDebug
 ```
 
 The Windows agent targets `net10.0-windows` but compiles on Linux (`EnableWindowsTargeting`). Running it requires Windows.

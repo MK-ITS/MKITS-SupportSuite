@@ -224,7 +224,7 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 **→ M3: Linux**
 
 ### Phase 12 – Android agent (Kotlin, 10+)
-- [ ] 12.1 App skeleton, foreground service, server connection, shared protocol
+- [~] 12.1 App skeleton, foreground service, server connection, shared protocol – ADR-0033; step 1: Gradle project `android/` (`core` on the JVM: generated protocol, E2E crypto checked against the shared test vector, OkHttp transport, `AgentSession` with consent, keys per supporter, chat; `app`: code entry, consent dialog, foreground service, EN/DE), CI job *Android agent*; reconnect follows
 - [ ] 12.2 MediaProjection + MediaCodec H.264
 - [ ] 12.3 Input via AccessibilityService
 - [ ] 12.4 Consent UI, permission onboarding, chat/file/clipboard
@@ -341,3 +341,4 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 | 2026-12-05 | PR #103 merged. Phase 13.1 step 3 (PR #104): clipboard and file transfer in the desktop viewer; `TransferFiles` in Common (name sanitizing, limits) used by agents and viewer. |
 | 2026-12-05 | PR #104 merged. Phase 13.1 step 4 (PR #105): desktop viewer packaging – EXE and AppImages in the server image and releases, `/downloads/viewer/{platform}` for supporters, CI smoke tests, supporter guide; 13.1 done. |
 | 2026-12-06 | PR #105 merged. Phase 13.3 (PR #106): follow-up security review of the features since PR #62 – recordings limited over agent restarts, viewer tickets per user, rejected recording chunks no longer flood the log. |
+| 2026-12-06 | PR #106 merged. Phase 12.1 step 1 (PR #107): Android agent – ADR-0033, Gradle project with JVM-tested `core` (protocol from `/proto`, E2E crypto against the shared vector, `AgentSession`), app with code entry, consent, chat and foreground service, CI job. |
