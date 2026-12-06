@@ -247,6 +247,11 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Sessions_Action_Open" xml:space="preserve"><value>Open</value></data>
   <data name="Sessions_Action_OpenInApp" xml:space="preserve"><value>Desktop viewer</value></data>
   <data name="Sessions_Action_OpenInAppHint" xml:space="preserve"><value>Open in the MKITS desktop viewer (Windows, Linux); it has to be installed on this computer.</value></data>
+  <data name="Sessions_ViewerDownload" xml:space="preserve"><value>Desktop viewer</value></data>
+  <data name="Sessions_ViewerDownloadHint" xml:space="preserve"><value>Optional: with the desktop viewer installed, “Desktop viewer” opens a session in an app instead of the browser. Start the app once after downloading (Linux: make the AppImage executable first); it registers itself for this.</value></data>
+  <data name="Sessions_ViewerPlatform_WindowsX64" xml:space="preserve"><value>Windows</value></data>
+  <data name="Sessions_ViewerPlatform_LinuxX64" xml:space="preserve"><value>Linux (x86-64)</value></data>
+  <data name="Sessions_ViewerPlatform_LinuxArm64" xml:space="preserve"><value>Linux (ARM64)</value></data>
   <data name="Viewer_Title" xml:space="preserve"><value>Remote session</value></data>
   <data name="Viewer_Back" xml:space="preserve"><value>← Sessions</value></data>
   <data name="Viewer_Connecting" xml:space="preserve"><value>Connecting …</value></data>

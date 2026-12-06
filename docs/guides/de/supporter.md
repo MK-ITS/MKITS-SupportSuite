@@ -52,6 +52,21 @@ Bildqualität und *1:1* merkt sich der Viewer in Ihrem Browser.
   des Geräts (vergibt Ihr Admin). Ohne sie wird die Anfrage abgelehnt – Sie bekommen nie unbemerkt eine schwächere
   Shell.
 
+### Desktop-Viewer (optional)
+
+Statt des Browsers können Sie unter Windows oder Linux die App **MKITS Viewer** verwenden. Laden Sie sie unten auf der
+Seite **Sitzungen** herunter und starten Sie sie einmal (Linux: AppImage vorher ausführbar machen, z. B.
+`chmod +x MKITS-Viewer-*.AppImage`) – sie meldet sich für `mkits-viewer://`-Links Ihres Benutzerkontos an. Danach öffnet
+**Desktop-Viewer** in der Sitzungs- oder Geräteliste die Sitzung in der App; eine eigene Anmeldung gibt es nicht, die
+Weboberfläche übergibt der App einen Einmal-Link.
+
+- Beim ersten Verbinden mit einem Server fragt die App, ob Sie ihm vertrauen. Bestätigen Sie nur, wenn Sie die Sitzung
+  selbst in der Weboberfläche dieses Servers geöffnet haben.
+- Die App bietet Bildschirm, Maus und Tastatur, Monitore, Bildqualität, Sondertasten, Chat, Dateien und
+  Zwischenablage. Terminals und die *1:1*-Ansicht gibt es vorerst nur im Browser-Viewer.
+- Empfangene Dateien landen nach Ihrer Zustimmung in Ihrem Ordner *Downloads*.
+- Bricht die Verbindung ab, öffnen Sie die Sitzung erneut aus der Weboberfläche (jeder Link gilt einmal).
+
 ## 3. Installierte Geräte (dauerhafter Zugriff)
 
 Computer mit installiertem Agent erscheinen unter **Geräte**, soweit Ihre Gruppen es erlauben.

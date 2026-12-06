@@ -179,6 +179,21 @@ public sealed class AuthenticationFlowTests
 
         using var unknownSession = await client.GetAsync(new Uri($"/sessions/{Guid.NewGuid()}/app", UriKind.Relative));
         Assert.Equal("/sessions", HtmlForms.RedirectTarget(unknownSession));
+
+        // 8. The desktop viewer download for supporters (operator-provided file in /data/agents).
+        var viewerDirectory = Path.Combine(factory.DataDirectory, "agents", "windows-x64");
+        Directory.CreateDirectory(viewerDirectory);
+        await File.WriteAllTextAsync(Path.Combine(viewerDirectory, "MKITS-Viewer.exe"), "viewer");
+        using var viewer = await client.GetAsync(new Uri("/downloads/viewer/windows-x64", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.OK, viewer.StatusCode);
+        Assert.Equal("MKITS-Viewer.exe", viewer.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+        Assert.Equal("viewer", await viewer.Content.ReadAsStringAsync());
+        using var missing = await client.GetAsync(new Uri("/downloads/viewer/linux-arm64", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        using var unknownPlatform = await client.GetAsync(new Uri("/downloads/viewer/macos", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.NotFound, unknownPlatform.StatusCode);
+        using var sessionsPage = await client.GetAsync(new Uri("/sessions", UriKind.Relative));
+        Assert.Contains("/downloads/viewer/windows-x64", await sessionsPage.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -193,6 +208,7 @@ public sealed class AuthenticationFlowTests
     [InlineData("/admin/downloads/windows-agent")]
     [InlineData("/admin/downloads/linux-agent")]
     [InlineData("/admin/downloads/linux-agent-arm64")]
+    [InlineData("/downloads/viewer/windows-x64")]
     public async Task ProtectedPage_Anonymous_RedirectsToLogin(string path)
     {
         using var factory = new MkitsWebApplicationFactory();

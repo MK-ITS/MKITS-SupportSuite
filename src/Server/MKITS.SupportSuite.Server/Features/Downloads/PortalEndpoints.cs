@@ -22,6 +22,17 @@ public static class PortalEndpoints
 
     public const string LinuxArm64AgentDownloadPath = "/admin/downloads/linux-agent-arm64";
 
+    /// <summary>The supporters' desktop viewer (ADR-0032): <c>/downloads/viewer/{windows-x64|linux-x64|linux-arm64}</c>.</summary>
+    public const string ViewerDownloadPath = "/downloads/viewer/{platform}";
+
+    /// <summary>Platform names in <see cref="ViewerDownloadPath"/>.</summary>
+    public static readonly IReadOnlyDictionary<ClientPlatform, string> ViewerPlatformNames = new Dictionary<ClientPlatform, string>
+    {
+        [ClientPlatform.WindowsX64] = "windows-x64",
+        [ClientPlatform.LinuxX64] = "linux-x64",
+        [ClientPlatform.LinuxArm64] = "linux-arm64",
+    };
+
     /// <summary>File names of the Linux agent packages on download.</summary>
     public const string LinuxAgentFileName = "mkits-agent_amd64.deb";
 
@@ -52,6 +63,21 @@ public static class PortalEndpoints
             context.Response.Headers.CacheControl = "no-store";
             return Results.File(client.FullPath, "application/octet-stream", "MKITS-Agent.exe");
         }).RequireAuthorization(Identity.Policies.Admin);
+
+        // The desktop viewer for every supporter (it only works with a ticket from this server's web UI anyway).
+        endpoints.MapGet(ViewerDownloadPath, (string platform, HttpContext context, ClientCatalog catalog) =>
+        {
+            var match = ViewerPlatformNames.FirstOrDefault(p => string.Equals(p.Value, platform, StringComparison.Ordinal));
+            if (match.Value is null
+                || !ClientCatalog.ViewerPackages.TryGetValue(match.Key, out var package)
+                || catalog.FindFile(package.RelativePath) is not { } file)
+            {
+                return Results.NotFound();
+            }
+
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.File(file.FullName, "application/octet-stream", package.FileName);
+        }).RequireAuthorization(Identity.Policies.Supporter);
 
         MapLinuxAgent(endpoints, LinuxAgentDownloadPath, ClientCatalog.LinuxAgentPackage, LinuxAgentFileName);
         MapLinuxAgent(endpoints, LinuxArm64AgentDownloadPath, ClientCatalog.LinuxArm64AgentPackage, LinuxArm64AgentFileName);

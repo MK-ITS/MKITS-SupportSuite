@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=MKITS Viewer
+Name[de]=MKITS Viewer
+Comment=Desktop viewer for MKITS remote support sessions
+Comment[de]=Desktop-Viewer für MKITS-Fernwartungssitzungen
+Exec=mkits-viewer %u
+Icon=mkits-viewer
+Categories=Network;RemoteAccess;
+MimeType=x-scheme-handler/mkits-viewer;
+Terminal=false

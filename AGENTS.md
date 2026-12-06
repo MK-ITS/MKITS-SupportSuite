@@ -18,7 +18,7 @@ Components:
 | Windows agent | .NET 10 (`net10.0-windows`) | `src/Agent/*.Agent.Windows` |
 | Linux agent (X11 + Wayland) | .NET 10 | `src/Agent/*.Agent.Linux` |
 | Browser viewer | TypeScript, Protobuf-ES, WebCrypto (npm, esbuild, vitest) | `src/Viewer/web` |
-| Native viewer | .NET 10 + Avalonia (planned) | `src/Viewer/desktop` |
+| Native viewer | .NET 10 + Avalonia (`Viewer.Core`, `Viewer.Desktop`) | `src/Viewer/desktop` |
 | Android agent | Kotlin (planned) | `android` |
 
 ## 2. Read before you change anything

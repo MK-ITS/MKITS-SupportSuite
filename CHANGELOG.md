@@ -6,6 +6,14 @@ How a release is made: [docs/releasing.md](docs/releasing.md).
 
 ## [Unreleased]
 
+### Added
+
+- Desktop viewer **MKITS Viewer** for Windows and Linux (x86_64, arm64), started from the web UI with a one-time
+  `mkits-viewer://` link (no separate login), trust prompt per server; screen, input, monitors, quality, special keys,
+  chat, files and clipboard. Downloads on the *Sessions* page and as release assets (ADR-0032).
+- Session recording: per device group (*Off*, *Optional*, *Required*) and for ad-hoc sessions, encrypted to the
+  server's recording key, player for Admins, retention (ADR-0031).
+
 ## [0.1.0] - unreleased
 
 First release: self-hosted server with browser viewer, Windows and Linux clients.

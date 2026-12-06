@@ -149,6 +149,9 @@ jobs:
           cp agents/linux-arm64/MKITS-Support.AppImage "dist/MKITS-Support-$VERSION-aarch64.AppImage"
           cp agents/linux-x64/mkits-agent_amd64.deb "dist/mkits-agent_${VERSION}_amd64.deb"
           cp agents/linux-arm64/mkits-agent_arm64.deb "dist/mkits-agent_${VERSION}_arm64.deb"
+          cp agents/windows-x64/MKITS-Viewer.exe "dist/MKITS-Viewer-$VERSION-windows-x64.exe"
+          cp agents/linux-x64/MKITS-Viewer.AppImage "dist/MKITS-Viewer-$VERSION-x86_64.AppImage"
+          cp agents/linux-arm64/MKITS-Viewer.AppImage "dist/MKITS-Viewer-$VERSION-aarch64.AppImage"
           (cd dist && sha256sum -- * > SHA256SUMS)
           cat dist/SHA256SUMS
 
