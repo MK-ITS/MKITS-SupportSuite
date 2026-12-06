@@ -17,7 +17,7 @@ internal static class LinkHandler
         {
             if (ExecutablePath() is not { } executable)
             {
-                return "unknown executable path";
+                return Ui.Get("Info_UnknownExecutable");
             }
 
             if (OperatingSystem.IsWindows())
@@ -35,7 +35,7 @@ internal static class LinkHandler
                 return null;
             }
 
-            return "unsupported platform";
+            return Ui.Get("Info_UnsupportedPlatform");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
         {

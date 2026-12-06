@@ -35,8 +35,10 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
 
     private readonly ViewerLaunchLink _link;
     private readonly ViewerSession _session;
-    private readonly Channel<SessionPayload> _outgoing = System.Threading.Channels.Channel.CreateBounded<SessionPayload>(
-        new BoundedChannelOptions(1024) { SingleReader = true, FullMode = BoundedChannelFullMode.DropWrite });
+    // Unbounded on purpose: keys, special keys and chat must never be dropped (a lost key-up leaves a key stuck), and
+    // the volume is small – pointer moves are already limited to ~60 per second.
+    private readonly Channel<SessionPayload> _outgoing = System.Threading.Channels.Channel.CreateUnbounded<SessionPayload>(
+        new UnboundedChannelOptions { SingleReader = true });
 
     private readonly CancellationTokenSource _closing = new();
     private readonly TextBlock _status = new() { FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
@@ -83,10 +85,10 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
         toolbar.Children.Add(_securityCode);
         toolbar.Children.Add(_monitors);
         toolbar.Children.Add(_quality);
-        toolbar.Children.Add(SpecialKeyButton("Ctrl+Alt+Del", SpecialKeyKind.CtrlAltDel));
-        toolbar.Children.Add(SpecialKeyButton("Win", SpecialKeyKind.Win));
-        toolbar.Children.Add(SpecialKeyButton("Alt+Tab", SpecialKeyKind.AltTab));
-        toolbar.Children.Add(SpecialKeyButton("PrtScn", SpecialKeyKind.PrintScreen));
+        toolbar.Children.Add(SpecialKeyButton(Ui.Get("Viewer_Key_CtrlAltDel"), SpecialKeyKind.CtrlAltDel));
+        toolbar.Children.Add(SpecialKeyButton(Ui.Get("Viewer_Key_Win"), SpecialKeyKind.Win));
+        toolbar.Children.Add(SpecialKeyButton(Ui.Get("Viewer_Key_AltTab"), SpecialKeyKind.AltTab));
+        toolbar.Children.Add(SpecialKeyButton(Ui.Get("Viewer_Key_PrintScreen"), SpecialKeyKind.PrintScreen));
         toolbar.Children.Add(_end);
 
         var send = new Button { Content = Ui.Get("Viewer_ChatSend"), IsDefault = false };

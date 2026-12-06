@@ -72,9 +72,14 @@ public static class SchemeRegistration
     {
         ArgumentException.ThrowIfNullOrEmpty(executable);
         ArgumentException.ThrowIfNullOrEmpty(displayName);
-        if (executable.Any(char.IsControl) || displayName.Any(char.IsControl))
+        if (executable.Any(char.IsControl))
         {
             throw new ArgumentException("Control characters are not allowed in a desktop entry.", nameof(executable));
+        }
+
+        if (displayName.Any(char.IsControl))
+        {
+            throw new ArgumentException("Control characters are not allowed in a desktop entry.", nameof(displayName));
         }
 
         return new StringBuilder()

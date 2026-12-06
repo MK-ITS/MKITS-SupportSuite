@@ -10,6 +10,12 @@
   <data name="Info_RegistrationFailed" xml:space="preserve"><value>The app could not register itself for viewer links: {0}</value></data>
   <data name="Info_InvalidLink" xml:space="preserve"><value>This link cannot be opened. Open the session again in the web interface.</value></data>
   <data name="Ok" xml:space="preserve"><value>OK</value></data>
+  <data name="Info_UnknownExecutable" xml:space="preserve"><value>the location of the app is unknown</value></data>
+  <data name="Info_UnsupportedPlatform" xml:space="preserve"><value>this operating system is not supported</value></data>
+  <data name="Viewer_Key_CtrlAltDel" xml:space="preserve"><value>Ctrl+Alt+Del</value></data>
+  <data name="Viewer_Key_Win" xml:space="preserve"><value>Win</value></data>
+  <data name="Viewer_Key_AltTab" xml:space="preserve"><value>Alt+Tab</value></data>
+  <data name="Viewer_Key_PrintScreen" xml:space="preserve"><value>PrtScn</value></data>
   <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="Trust_Title" xml:space="preserve"><value>Unknown server</value></data>
   <data name="Trust_Text" xml:space="preserve"><value>This session is on {0}. You have not connected to this server with this app before.

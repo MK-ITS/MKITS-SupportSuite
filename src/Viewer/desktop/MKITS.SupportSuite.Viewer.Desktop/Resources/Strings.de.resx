@@ -10,6 +10,12 @@
   <data name="Info_RegistrationFailed" xml:space="preserve"><value>Die App konnte sich nicht für Viewer-Links registrieren: {0}</value></data>
   <data name="Info_InvalidLink" xml:space="preserve"><value>Dieser Link kann nicht geöffnet werden. Öffnen Sie die Sitzung erneut in der Weboberfläche.</value></data>
   <data name="Ok" xml:space="preserve"><value>OK</value></data>
+  <data name="Info_UnknownExecutable" xml:space="preserve"><value>der Speicherort der App ist unbekannt</value></data>
+  <data name="Info_UnsupportedPlatform" xml:space="preserve"><value>dieses Betriebssystem wird nicht unterstützt</value></data>
+  <data name="Viewer_Key_CtrlAltDel" xml:space="preserve"><value>Strg+Alt+Entf</value></data>
+  <data name="Viewer_Key_Win" xml:space="preserve"><value>Win</value></data>
+  <data name="Viewer_Key_AltTab" xml:space="preserve"><value>Alt+Tab</value></data>
+  <data name="Viewer_Key_PrintScreen" xml:space="preserve"><value>Druck</value></data>
   <data name="Cancel" xml:space="preserve"><value>Abbrechen</value></data>
   <data name="Trust_Title" xml:space="preserve"><value>Unbekannter Server</value></data>
   <data name="Trust_Text" xml:space="preserve"><value>Diese Sitzung liegt auf {0}. Mit diesem Server haben Sie sich in dieser App noch nicht verbunden.
