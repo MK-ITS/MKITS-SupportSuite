@@ -6,14 +6,20 @@ from the browser with a one-time `mkits-viewer://` link (ADR-0032) – no login 
 | Project | Purpose |
 |---|---|
 | `MKITS.SupportSuite.Viewer.Core` | platform- and UI-independent: `Sessions/ViewerSession` (handshake with the viewer ticket, E2E key exchange on every `ACTIVE` state, device-signature check for permanent devices, encrypted payloads in both directions, channel check), `IViewerSessionEvents` for the UI, `ViewerErrors` (same codes as the browser viewer) |
-| `MKITS.SupportSuite.Viewer.Desktop` | the Avalonia app (planned): URL scheme registration per user, trust prompt per server, screen, input, chat, files, clipboard |
+| `MKITS.SupportSuite.Viewer.Core` – `Input/InputMapping`, `Display/QualityPresets` | the browser viewer's input and quality rules (W3C key codes from Avalonia's `PhysicalKey`, button and modifier bits, letterbox and coordinate mapping, wheel notches) |
+| `MKITS.SupportSuite.Viewer.Core` – `Trust/TrustedServerStore`, `Registration/SchemeRegistration` | servers the user trusted (JSON per user); the `mkits-viewer` link handler for the current user (Windows `HKCU\Software\Classes`, Linux desktop entry) |
+| `MKITS.SupportSuite.Viewer.Desktop` (`mkits-viewer`) | the Avalonia app (code only, no XAML): registers the link handler on every start, asks before connecting to a new server, then the session window – screen (JPEG), mouse and keyboard, monitors, quality, special keys, chat. Clipboard, files and packaging follow |
+
+Running from source: `dotnet run --project src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop` registers the handler
+(pointing at the build output) and shows how sessions are opened; then use *Desktop viewer* in the web UI.
 
 Shared with the rest of the suite (Common): `Viewer/ViewerLaunchLink` (the link the server builds and the app parses),
 `Transport/FrameSocket`, `Crypto/SessionCrypto` and `Crypto/DeviceSignatures`.
 
 Tests: `ViewerSession` runs against the real relay and the real agent cores in
 `tests/MKITS.SupportSuite.Server.Tests/Features/NativeViewerEndToEndTests.cs`; the link parser and the signature check
-are covered in the Common tests.
+are covered in the Common tests, input mapping, presets, trust store and registration in
+`tests/MKITS.SupportSuite.Viewer.Core.Tests`.
 
 Rules:
 

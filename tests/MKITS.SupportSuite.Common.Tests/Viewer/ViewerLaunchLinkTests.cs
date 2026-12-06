@@ -42,6 +42,21 @@ public sealed class ViewerLaunchLinkTests
     }
 
     [Fact]
+    public void SupporterName_IsCarried_Cleaned_AndLimited()
+    {
+        var link = ViewerLaunchLink.Create(new Uri("https://a.example"), SessionId, Ticket, supporterName: "Sam \u00dcbel\n&x=1").ToString();
+
+        Assert.EndsWith("&name=Sam%20%C3%9Cbel%26x%3D1", link, StringComparison.Ordinal);
+        Assert.True(ViewerLaunchLink.TryParse(link, out var parsed));
+        Assert.Equal("Sam \u00dcbel&x=1", parsed.SupporterName);
+
+        Assert.Equal(100, ViewerLaunchLink.Create(new Uri("https://a.example"), SessionId, Ticket, supporterName: new string('n', 300)).SupporterName.Length);
+        var cutEmoji = ViewerLaunchLink.Create(new Uri("https://a.example"), SessionId, Ticket, supporterName: new string('a', 99) + "\U0001F600");
+        Assert.Equal(new string('a', 99), cutEmoji.SupporterName); // the surrogate pair is not cut in half
+        Assert.Equal(string.Empty, ViewerLaunchLink.Create(new Uri("https://a.example"), SessionId, Ticket).SupporterName);
+    }
+
+    [Fact]
     public void Parse_TrailingSlashAndUpperCaseScheme_AreAccepted()
     {
         Assert.True(ViewerLaunchLink.TryParse($"MKITS-VIEWER://open/?server=https%3A%2F%2Fa.example&session={SessionId}&ticket={Ticket}", out _));
@@ -89,6 +104,7 @@ public sealed class ViewerLaunchLinkTests
     [InlineData("mkits-viewer://open?server=https%3A%2F%2Fa.example&session={0}&ticket=t&devicekey=AQL7")]
     [InlineData("mkits-viewer://open?server=https%3A%2F%2Fa.example&session={0}&ticket=t&devicekey=%2B%2F")]
     [InlineData("mkits-viewer://open?server=https%3A%2F%2Fa.example&session={0}&ticket=t&noequals")]
+    [InlineData("mkits-viewer://open?server=https%3A%2F%2Fa.example&session={0}&ticket=t&name=a%0Ab")]
     public void TryParse_RejectsAnythingElse(string template)
     {
         var link = string.Format(System.Globalization.CultureInfo.InvariantCulture, template, SessionId);
@@ -103,6 +119,7 @@ public sealed class ViewerLaunchLinkTests
         Assert.False(ViewerLaunchLink.TryParse($"mkits-viewer://open?server=https%3A%2F%2Fa.example&session={SessionId}&ticket={new string('a', 101)}", out _));
         Assert.False(ViewerLaunchLink.TryParse($"mkits-viewer://open?server=https%3A%2F%2Fa.example&session={SessionId}&ticket=t&x={new string('a', 2100)}", out _));
         Assert.False(ViewerLaunchLink.TryParse(null, out _));
+        Assert.False(ViewerLaunchLink.TryParse($"mkits-viewer://open?server=https%3A%2F%2Fa.example&session={SessionId}&ticket=t&name={new string('n', 101)}", out _));
     }
 
     [Fact]

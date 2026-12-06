@@ -245,6 +245,8 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Settings_Clients_Missing" xml:space="preserve"><value>missing</value></data>
   <data name="Settings_Clients_SearchPaths" xml:space="preserve"><value>Searched folders:</value></data>
   <data name="Sessions_Action_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="Sessions_Action_OpenInApp" xml:space="preserve"><value>Desktop viewer</value></data>
+  <data name="Sessions_Action_OpenInAppHint" xml:space="preserve"><value>Open in the MKITS desktop viewer (Windows, Linux); it has to be installed on this computer.</value></data>
   <data name="Viewer_Title" xml:space="preserve"><value>Remote session</value></data>
   <data name="Viewer_Back" xml:space="preserve"><value>← Sessions</value></data>
   <data name="Viewer_Connecting" xml:space="preserve"><value>Connecting …</value></data>

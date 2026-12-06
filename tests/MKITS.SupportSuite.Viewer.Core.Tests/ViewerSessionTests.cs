@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+using System.Net.WebSockets;
+using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Transport;
+using MKITS.SupportSuite.Common.Viewer;
+using MKITS.SupportSuite.Viewer.Core.Sessions;
+
+namespace MKITS.SupportSuite.Viewer.Core.Tests;
+
+/// <summary>Local behaviour of <see cref="ViewerSession"/>; the protocol runs end to end in the server tests.</summary>
+public sealed class ViewerSessionTests
+{
+    private static readonly ViewerLaunchLink Link =
+        ViewerLaunchLink.Create(new Uri("https://support.example.test"), Guid.Parse("0192f0c4-1c2d-7a3b-8000-000000000001"), "ticket");
+
+    [Fact]
+    public async Task UnreachableServer_ReportsConnectionFailed()
+    {
+        await using var session = new ViewerSession(Link, new FailingConnector(), new NoEvents(), "linux");
+
+        var result = await session.RunAsync(CancellationToken.None);
+
+        Assert.Equal(ViewerErrors.ConnectionFailed, result.ErrorCode);
+        Assert.False(session.IsReady);
+    }
+
+    [Fact]
+    public async Task SendBeforeTheKeyExchange_IsDropped()
+    {
+        await using var session = new ViewerSession(Link, new FailingConnector(), new NoEvents(), "linux");
+
+        Assert.False(await session.SendAsync(new SessionPayload { ChatMessage = new ChatMessage { Text = "x" } }, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => session.SendAsync(new SessionPayload(), CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task DisposeTwice_IsHarmless()
+    {
+        var session = new ViewerSession(Link, new FailingConnector(), new NoEvents(), "linux");
+        await session.RunAsync(CancellationToken.None);
+
+        await session.DisposeAsync();
+        await session.DisposeAsync();
+    }
+
+    private sealed class FailingConnector : IWebSocketConnector
+    {
+        public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) =>
+            Task.FromException<WebSocket>(new WebSocketException("unreachable"));
+    }
+
+    private sealed class NoEvents : IViewerSessionEvents
+    {
+        public void OnStatusChanged(SessionStatus status, string? endReason)
+        {
+        }
+
+        public void OnReady(string securityCode)
+        {
+        }
+
+        public void OnPayload(SessionPayload payload)
+        {
+        }
+
+        public void OnError(string code)
+        {
+        }
+    }
+}

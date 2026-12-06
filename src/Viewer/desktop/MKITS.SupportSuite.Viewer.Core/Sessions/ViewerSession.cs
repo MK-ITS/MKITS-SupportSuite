@@ -49,6 +49,7 @@ public sealed class ViewerSession : IAsyncDisposable
     private SessionCipher? _cipher;
     private volatile SessionStatus _status;
     private int _started;
+    private int _disposed;
     private string? _endReason;
     private string? _lastError;
 
@@ -97,9 +98,9 @@ public sealed class ViewerSession : IAsyncDisposable
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
             return await RunCoreAsync(linked.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
         {
-            return new ViewerSessionResult(_endReason, null); // closed locally
+            return new ViewerSessionResult(_endReason, null); // closed locally (cancelled or disposed)
         }
         finally
         {
@@ -169,6 +170,11 @@ public sealed class ViewerSession : IAsyncDisposable
     /// <summary>Leaves the session (without ending it for others) and releases keys and the connection.</summary>
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         await _stop.CancelAsync().ConfigureAwait(false);
         if (Volatile.Read(ref _started) != 0)
         {

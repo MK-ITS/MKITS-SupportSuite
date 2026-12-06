@@ -96,8 +96,8 @@ public static class ViewerPage
 
     /// <summary>
     /// Hands the session to the native viewer (ADR-0032): the browser follows the redirect to the <c>mkits-viewer://</c>
-    /// link and starts the app registered for the user. The link carries the same as the page – a fresh one-time ticket
-    /// and, for permanent devices, the enrolled device key. Without a server URL the app can use (https, or http on
+    /// link and starts the app registered for the user. The link carries the same as the page – a fresh one-time ticket,
+    /// the supporter's display name (chat author) and, for permanent devices, the enrolled device key. Without a server URL the app can use (https, or http on
     /// loopback), the browser viewer opens instead.
     /// </summary>
     private static async Task<IResult> OpenInAppAsync(
@@ -127,7 +127,8 @@ public static class ViewerPage
         }
 
         var deviceKey = await GetDeviceKeyAsync(sessionId, sessions, devices, context.RequestAborted).ConfigureAwait(false);
-        var link = ViewerLaunchLink.Create(server, sessionId, ticket, deviceKey);
+        var displayName = await sessions.GetActiveUserDisplayNameAsync(userId, context.RequestAborted).ConfigureAwait(false);
+        var link = ViewerLaunchLink.Create(server, sessionId, ticket, deviceKey, displayName);
 
         // The redirect carries a one-time ticket: never cache it.
         context.Response.Headers.CacheControl = "no-store";

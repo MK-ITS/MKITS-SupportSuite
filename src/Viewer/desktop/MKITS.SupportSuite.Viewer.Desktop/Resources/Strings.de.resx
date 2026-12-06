@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from one table so that English and German stay in sync. -->
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="App_Title" xml:space="preserve"><value>MKITS Viewer</value></data>
+  <data name="Info_Text" xml:space="preserve"><value>Sitzungen werden aus der Weboberfläche geöffnet: Wählen Sie bei einer Sitzung „Im Desktop-Viewer öffnen“. Diese App ist jetzt für diese Links registriert.</value></data>
+  <data name="Info_RegistrationFailed" xml:space="preserve"><value>Die App konnte sich nicht für Viewer-Links registrieren: {0}</value></data>
+  <data name="Info_InvalidLink" xml:space="preserve"><value>Dieser Link kann nicht geöffnet werden. Öffnen Sie die Sitzung erneut in der Weboberfläche.</value></data>
+  <data name="Ok" xml:space="preserve"><value>OK</value></data>
+  <data name="Info_UnknownExecutable" xml:space="preserve"><value>der Speicherort der App ist unbekannt</value></data>
+  <data name="Info_UnsupportedPlatform" xml:space="preserve"><value>dieses Betriebssystem wird nicht unterstützt</value></data>
+  <data name="Viewer_Key_CtrlAltDel" xml:space="preserve"><value>Strg+Alt+Entf</value></data>
+  <data name="Viewer_Key_Win" xml:space="preserve"><value>Win</value></data>
+  <data name="Viewer_Key_AltTab" xml:space="preserve"><value>Alt+Tab</value></data>
+  <data name="Viewer_Key_PrintScreen" xml:space="preserve"><value>Druck</value></data>
+  <data name="Cancel" xml:space="preserve"><value>Abbrechen</value></data>
+  <data name="Trust_Title" xml:space="preserve"><value>Unbekannter Server</value></data>
+  <data name="Trust_Text" xml:space="preserve"><value>Diese Sitzung liegt auf {0}. Mit diesem Server haben Sie sich in dieser App noch nicht verbunden.
+
+Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Servers geöffnet haben.</value></data>
+  <data name="Trust_Connect" xml:space="preserve"><value>Verbinden</value></data>
+  <data name="Viewer_Title" xml:space="preserve"><value>Fernwartungssitzung – {0}</value></data>
+  <data name="Viewer_Connecting" xml:space="preserve"><value>Verbinde …</value></data>
+  <data name="Viewer_Closed" xml:space="preserve"><value>Verbindung geschlossen. Öffnen Sie die Sitzung erneut in der Weboberfläche, um sich wieder zu verbinden.</value></data>
+  <data name="Viewer_SecurityCode" xml:space="preserve"><value>Sicherheitscode: {0}</value></data>
+  <data name="Viewer_SecurityCodeHint" xml:space="preserve"><value>Vergleichen Sie diesen Code mit dem Kunden (z. B. telefonisch). Weicht er ab, beenden Sie die Sitzung.</value></data>
+  <data name="Viewer_Monitor" xml:space="preserve"><value>Monitor</value></data>
+  <data name="Viewer_MonitorItem" xml:space="preserve"><value>{0} ({1}×{2})</value></data>
+  <data name="Viewer_Primary" xml:space="preserve"><value>Hauptmonitor</value></data>
+  <data name="Viewer_Quality" xml:space="preserve"><value>Bildqualität</value></data>
+  <data name="Viewer_Quality_Speed" xml:space="preserve"><value>Geringe Bandbreite</value></data>
+  <data name="Viewer_Quality_Balanced" xml:space="preserve"><value>Ausgewogen</value></data>
+  <data name="Viewer_Quality_Best" xml:space="preserve"><value>Beste Qualität</value></data>
+  <data name="Viewer_ScreenLabel" xml:space="preserve"><value>Entfernter Bildschirm – zum Steuern anklicken</value></data>
+  <data name="Viewer_Chat" xml:space="preserve"><value>Chat</value></data>
+  <data name="Viewer_ChatSend" xml:space="preserve"><value>Senden</value></data>
+  <data name="Viewer_ChatYou" xml:space="preserve"><value>Sie</value></data>
+  <data name="Viewer_End" xml:space="preserve"><value>Sitzung beenden</value></data>
+  <data name="Viewer_Status_WAITING_FOR_AGENT" xml:space="preserve"><value>Warte darauf, dass der Kunde den Client startet …</value></data>
+  <data name="Viewer_Status_WAITING_FOR_VIEWER" xml:space="preserve"><value>Kunde verbunden.</value></data>
+  <data name="Viewer_Status_AWAITING_CONSENT" xml:space="preserve"><value>Warte auf die Zustimmung des Kunden …</value></data>
+  <data name="Viewer_Status_ACTIVE" xml:space="preserve"><value>Verbunden</value></data>
+  <data name="Viewer_Status_SUSPENDED" xml:space="preserve"><value>Verbindung zum Kunden unterbrochen – warte …</value></data>
+  <data name="Viewer_Status_ENDED" xml:space="preserve"><value>Sitzung beendet</value></data>
+  <data name="Viewer_StatusEnded" xml:space="preserve"><value>Sitzung beendet: {0}</value></data>
+  <data name="Viewer_Error_CONSENT_DENIED" xml:space="preserve"><value>Der Kunde hat die Verbindung abgelehnt.</value></data>
+  <data name="Viewer_Error_SESSION_ENDED" xml:space="preserve"><value>Die Sitzung wurde beendet.</value></data>
+  <data name="Viewer_Error_AUTH_FAILED" xml:space="preserve"><value>Der Link ist nicht mehr gültig. Öffnen Sie die Sitzung erneut in der Weboberfläche.</value></data>
+  <data name="Viewer_Error_RATE_LIMITED" xml:space="preserve"><value>Mit dieser Sitzung sind zu viele Supporter verbunden.</value></data>
+  <data name="Viewer_Error_KEY_EXCHANGE_FAILED" xml:space="preserve"><value>Die verschlüsselte Verbindung konnte nicht aufgebaut werden.</value></data>
+  <data name="Viewer_Error_DEVICE_SIGNATURE_INVALID" xml:space="preserve"><value>Das Gerät konnte seine Identität nicht nachweisen. Die Verbindung wurde nicht aufgebaut.</value></data>
+  <data name="Viewer_Error_NOT_AUTHORIZED" xml:space="preserve"><value>Nicht berechtigt.</value></data>
+  <data name="Viewer_Error_IP_BLOCKED" xml:space="preserve"><value>Ihre Netzwerkadresse ist vom Server gesperrt.</value></data>
+  <data name="Viewer_Error_PROTOCOL_MISMATCH" xml:space="preserve"><value>Diese Viewer-Version passt nicht zum Server. Bitte laden Sie sie erneut herunter.</value></data>
+  <data name="Viewer_Error_CONNECTION_FAILED" xml:space="preserve"><value>Der Server ist nicht erreichbar.</value></data>
+  <data name="Viewer_Error_CONNECTION_LOST" xml:space="preserve"><value>Die Verbindung zum Server wurde unterbrochen. Öffnen Sie die Sitzung erneut in der Weboberfläche.</value></data>
+  <data name="Viewer_Error_Generic" xml:space="preserve"><value>Fehler: {0}</value></data>
+  <data name="Sessions_EndReason_code_expired" xml:space="preserve"><value>Code abgelaufen</value></data>
+  <data name="Sessions_EndReason_revoked" xml:space="preserve"><value>Code widerrufen</value></data>
+  <data name="Sessions_EndReason_ended_by_supporter" xml:space="preserve"><value>vom Supporter beendet</value></data>
+  <data name="Sessions_EndReason_ended_by_customer" xml:space="preserve"><value>vom Kunden beendet</value></data>
+  <data name="Sessions_EndReason_consent_denied" xml:space="preserve"><value>Zustimmung verweigert</value></data>
+  <data name="Sessions_EndReason_consent_timeout" xml:space="preserve"><value>keine Antwort auf Zustimmungsanfrage</value></data>
+  <data name="Sessions_EndReason_no_viewer" xml:space="preserve"><value>kein Supporter beigetreten</value></data>
+  <data name="Sessions_EndReason_connection_lost" xml:space="preserve"><value>Verbindung verloren</value></data>
+  <data name="Sessions_EndReason_max_duration" xml:space="preserve"><value>Höchstdauer erreicht</value></data>
+  <data name="Sessions_EndReason_server_restart" xml:space="preserve"><value>Server neu gestartet</value></data>
+  <data name="Sessions_EndReason_device_disabled" xml:space="preserve"><value>Gerät deaktiviert oder entfernt</value></data>
+</root>
