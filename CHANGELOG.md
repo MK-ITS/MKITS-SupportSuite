@@ -14,6 +14,12 @@ How a release is made: [docs/releasing.md](docs/releasing.md).
 - Session recording: per device group (*Off*, *Optional*, *Required*) and for ad-hoc sessions, encrypted to the
   server's recording key, player for Admins, retention (ADR-0031).
 
+### Security
+
+- Follow-up security review (`docs/security-review.md`, F5–F7): a session's recording size limit now covers agent
+  restarts (at most 8 recordings per session), at most 20 outstanding viewer tickets per user, rejected recording
+  chunks are logged as a warning only once per session.
+
 ## [0.1.0] - unreleased
 
 First release: self-hosted server with browser viewer, Windows and Linux clients.

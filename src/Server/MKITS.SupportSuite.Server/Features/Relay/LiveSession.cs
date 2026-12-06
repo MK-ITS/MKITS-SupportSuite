@@ -62,6 +62,9 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
     /// <summary>The session is recorded by its agent (ADR-0031); fixed when the session goes live.</summary>
     public bool Recording { get; set; }
 
+    /// <summary>A rejected recording chunk was logged as a warning; later ones are logged at debug level only.</summary>
+    public bool RecordingRejectionLogged { get; set; }
+
     public Guid OwnerUserId { get; } = ownerUserId;
 
     public SemaphoreSlim Gate { get; } = new(1, 1);

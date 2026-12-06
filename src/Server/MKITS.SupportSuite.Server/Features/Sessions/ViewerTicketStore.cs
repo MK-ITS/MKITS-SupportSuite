@@ -21,6 +21,12 @@ public sealed class ViewerTicketStore(TimeProvider timeProvider)
     /// <summary>Upper limit of outstanding tickets; protects memory if a logged-in user requests tickets in a loop.</summary>
     internal const int MaxTickets = 10_000;
 
+    /// <summary>
+    /// Outstanding tickets per user; issuing more drops that user's oldest. Without it one logged-in user could use up
+    /// <see cref="MaxTickets"/> and lock every other supporter out of the viewer (security review F6).
+    /// </summary>
+    internal const int MaxTicketsPerUser = 20;
+
     private readonly ConcurrentDictionary<string, Entry> _tickets = new(StringComparer.Ordinal);
 
     public int Count => _tickets.Count;
@@ -37,6 +43,12 @@ public sealed class ViewerTicketStore(TimeProvider timeProvider)
         if (_tickets.Count >= MaxTickets)
         {
             throw new InvalidOperationException("Too many outstanding viewer tickets.");
+        }
+
+        var own = _tickets.Where(t => t.Value.Grant.UserId == userId).OrderBy(t => t.Value.ExpiresAt).ToList();
+        for (var i = 0; i <= own.Count - MaxTicketsPerUser; i++)
+        {
+            _tickets.TryRemove(own[i].Key, out _);
         }
 
         var ticket = Base64Url(RandomNumberGenerator.GetBytes(32));

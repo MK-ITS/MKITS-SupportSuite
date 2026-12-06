@@ -22,6 +22,26 @@ chapters that apply to this product. It complements the threat model in [securit
 
 No finding of severity *high* or *critical* was found.
 
+### Follow-up review (13.3, 2026-12-06)
+
+Scope: everything added after the first review up to PR #105 – audit CSV export, Linux H.264 through GStreamer and
+MIT-SHM capture, session recording (protocol, server storage, agents, player, policies) and the desktop viewer (launch
+link, viewer core, app, file transfer, packaging). Same method as above.
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| F5 | Medium (availability) | A recording restarts when an agent sends a new first chunk (sequence 1). The size limit applied per recording, so a hostile ad-hoc agent (anyone with a session code) could restart again and again and fill the server's disk. | **Fixed (PR #106):** the limit counts all recordings of a session together, and a session can start at most 8 recordings. |
+| F6 | Low (availability) | Viewer tickets were limited to 10,000 outstanding in total only: one logged-in supporter requesting tickets in a loop could use them all up and lock every other supporter out of the viewer for a minute. | **Fixed (PR #106):** at most 20 outstanding tickets per user; more drop that user's oldest. |
+| F7 | Low | Every rejected recording chunk was logged as a warning, so a misbehaving agent could flood the log. | **Fixed (PR #106):** the first rejection per session is a warning, the rest are logged at debug level. |
+
+Checked without findings: the audit export is Admin-only and defuses spreadsheet formulas; recordings are written
+`0600`, decrypted only in the server for Admins, every viewing and deletion audited, still positions only decrypt where
+a chunk starts; the GStreamer pipeline is built from constants (no values from viewers), MIT-SHM segments are `0600`
+and removed right after attaching; the launch link is parsed strictly, the app asks before trusting a new server and
+registers its link handler only for the current user (quoted per the desktop-entry spec); viewer-side file transfers
+follow the agent's rules (sanitized names, ordered chunks, SHA-256, never overwrite); the viewer downloads are for
+supporters only.
+
 ## Verified areas
 
 | ASVS chapter | What was checked | Result |

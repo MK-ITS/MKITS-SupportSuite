@@ -29,7 +29,9 @@ public enum RecordingAppendResult
 /// Writes the encrypted chunks agents send (ADR-0031) to one file per recording – each chunk is the serialized
 /// <c>RecordingData</c> after a 4-byte little-endian length – and keeps the database row. The server never decrypts
 /// here; it only checks the framing: the first chunk is sequence 1 with a header for a key the server has, the
-/// following ones strictly increase. A new sequence 1 (an agent that restarted) starts a new recording.
+/// following ones strictly increase. A new sequence 1 (an agent that restarted) starts a new recording – the size limit
+/// counts all recordings of a session together, and a session gets at most <see cref="MaxRecordingsPerSession"/>, so an
+/// agent cannot get around the limit by restarting (security review F5).
 /// </summary>
 public sealed class RecordingStore(
     DataDirectory dataDirectory,
@@ -42,7 +44,11 @@ public sealed class RecordingStore(
     /// <summary>Same as the largest frame (docs/protocol.md §1); a still image of a large screen fits.</summary>
     internal const int MaxChunkBytes = 1024 * 1024;
 
+    /// <summary>Recordings one session may start (agent restarts); further restarts are rejected.</summary>
+    internal const int MaxRecordingsPerSession = 8;
+
     private readonly ConcurrentDictionary<Guid, Writer> _writers = new();
+    private readonly ConcurrentDictionary<Guid, SessionBudget> _budgets = new();
 
     /// <summary>Stores one chunk of the session's recording. Calls for one session must not overlap.</summary>
     public async Task<RecordingAppendResult> AppendAsync(Guid sessionId, RecordingData data, CancellationToken cancellationToken)
@@ -60,8 +66,15 @@ public sealed class RecordingStore(
                 return RecordingAppendResult.Rejected;
             }
 
+            var budget = _budgets.GetOrAdd(sessionId, _ => new SessionBudget());
+            if (budget.Recordings >= MaxRecordingsPerSession)
+            {
+                return RecordingAppendResult.Rejected;
+            }
+
             await CompleteAsync(sessionId, cancellationToken).ConfigureAwait(false);
             _writers[sessionId] = await StartAsync(sessionId, data.Header.KeyId, cancellationToken).ConfigureAwait(false);
+            budget.Recordings++;
         }
         else if (data.Header is not null)
         {
@@ -74,7 +87,8 @@ public sealed class RecordingStore(
         }
 
         var bytes = data.ToByteArray();
-        if (writer.Size + 4 + bytes.Length > options.CurrentValue.MaxBytesPerSession)
+        var used = _budgets.GetOrAdd(sessionId, _ => new SessionBudget());
+        if (used.Bytes + 4 + bytes.Length > options.CurrentValue.MaxBytesPerSession)
         {
             if (!writer.Truncated)
             {
@@ -93,6 +107,7 @@ public sealed class RecordingStore(
         await writer.File.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
         await writer.File.FlushAsync(cancellationToken).ConfigureAwait(false);
         writer.Size += 4 + bytes.Length;
+        used.Bytes += 4 + bytes.Length;
         writer.LastSequence = data.Sequence;
         return RecordingAppendResult.Stored;
     }
@@ -113,6 +128,19 @@ public sealed class RecordingStore(
                 .SetProperty(r => r.Truncated, writer.Truncated)
                 .SetProperty(r => r.EndedAt, timeProvider.GetUtcNow()),
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The session is over: closes its recording and forgets its budget.</summary>
+    public async Task EndSessionAsync(Guid sessionId, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await CompleteAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _budgets.TryRemove(sessionId, out _);
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -169,6 +197,14 @@ public sealed class RecordingStore(
             AuditEventTypes.RecordingStarted, AuditActorType.System, TargetType: "recording", TargetId: recording.Id.ToString(),
             Details: new Dictionary<string, string?> { ["session"] = sessionId.ToString(), ["key"] = keyId }), cancellationToken).ConfigureAwait(false);
         return new Writer(recording.Id, file);
+    }
+
+    /// <summary>What a session used so far, over all its recordings (calls for one session do not overlap).</summary>
+    private sealed class SessionBudget
+    {
+        public long Bytes { get; set; }
+
+        public int Recordings { get; set; }
     }
 
     private sealed class Writer(Guid id, FileStream file)
