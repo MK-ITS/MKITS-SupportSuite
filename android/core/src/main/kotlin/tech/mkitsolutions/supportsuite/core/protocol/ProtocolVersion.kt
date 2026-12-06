@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+package tech.mkitsolutions.supportsuite.core.protocol
+
+/** Protocol version this agent speaks (`src/Common/.../Protocol/ProtocolVersion.cs`, docs/protocol.md §2). */
+object ProtocolVersion {
+    const val MAJOR = 0
+    const val MINOR = 4
+
+    /** WebSocket sub-protocol of every connection. */
+    const val SUB_PROTOCOL = "mkits.v0"
+
+    /** Largest accepted frame (docs/protocol.md §1). */
+    const val MAX_FRAME_BYTES = 1024 * 1024
+}

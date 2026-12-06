@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (C) MK-ITSolutions and contributors -->
+<resources>
+    <string name="app_name">MKITS Support</string>
+    <string name="intro">Ihr Supporter nennt Ihnen einen Sitzungscode. Geben Sie die Serveradresse und den Code ein und tippen Sie auf Verbinden.</string>
+    <string name="server_hint">Server, z. B. https://support.example.com</string>
+    <string name="code_hint">Sitzungscode</string>
+    <string name="connect">Verbinden</string>
+    <string name="end_session">Sitzung beenden</string>
+    <string name="invalid_server">Geben Sie die Serveradresse mit https:// ein</string>
+    <string name="invalid_code">Geben Sie den Sitzungscode ein</string>
+    <string name="status_connecting">Verbinde mit %1$s …</string>
+    <string name="status_waiting">Warte auf den Supporter …</string>
+    <string name="status_awaiting_consent">Ein Supporter möchte sich verbinden</string>
+    <string name="status_active">Verbunden</string>
+    <string name="status_reconnecting">Verbindung unterbrochen – verbinde neu …</string>
+    <string name="status_ended">Sitzung beendet</string>
+    <string name="status_error">Sitzung beendet: %1$s</string>
+    <string name="error_AUTH_FAILED">der Code ist falsch oder abgelaufen</string>
+    <string name="error_PROTOCOL_MISMATCH">diese App-Version passt nicht zum Server</string>
+    <string name="error_CONNECTION_FAILED">der Server ist nicht erreichbar</string>
+    <string name="error_CONNECTION_LOST">die Verbindung wurde unterbrochen</string>
+    <string name="error_IP_BLOCKED">dieses Netzwerk ist vom Server gesperrt</string>
+    <string name="error_RECORDING_UNSUPPORTED">diese Sitzung muss aufgezeichnet werden, das kann diese App noch nicht</string>
+    <string name="supporters">Verbunden: %1$s</string>
+    <string name="security_code">Sicherheitscode mit %1$s: %2$s</string>
+    <string name="consent_title">Fernwartung erlauben?</string>
+    <string name="consent_text">%1$s (Server %2$s) möchte sich mit diesem Gerät verbinden und fordert an: %3$s.\n\nErlauben Sie das nur, wenn Sie um Hilfe gebeten haben und die Person kennen.</string>
+    <string name="consent_allow">Erlauben</string>
+    <string name="consent_deny">Ablehnen</string>
+    <string name="permission_view">Bildschirm ansehen</string>
+    <string name="permission_control">steuern</string>
+    <string name="permission_files">Dateien übertragen</string>
+    <string name="permission_shell">Terminal</string>
+    <string name="permission_clipboard">Zwischenablage</string>
+    <string name="permission_shell_admin">Administrator-Terminal</string>
+    <string name="chat_hint">Nachricht an den Supporter</string>
+    <string name="chat_send">Senden</string>
+    <string name="chat_you">Sie</string>
+    <string name="chat_author">Kunde</string>
+    <string name="notification_channel">Fernwartungssitzung</string>
+    <string name="notification_title">Fernwartungssitzung</string>
+    <string name="notification_consent">Tippen, um die Anfrage des Supporters zu beantworten</string>
+    <string name="reason_ended_by_supporter">vom Supporter beendet</string>
+    <string name="reason_ended_by_customer">von Ihnen beendet</string>
+    <string name="reason_consent_denied">Sie haben die Anfrage abgelehnt</string>
+    <string name="reason_consent_timeout">die Anfrage wurde nicht rechtzeitig beantwortet</string>
+    <string name="reason_code_expired">der Code ist abgelaufen</string>
+    <string name="reason_connection_lost">die Verbindung wurde unterbrochen</string>
+</resources>

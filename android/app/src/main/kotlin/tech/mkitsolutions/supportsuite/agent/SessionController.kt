@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+package tech.mkitsolutions.supportsuite.agent
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import tech.mkitsolutions.supportsuite.core.session.AgentStatus
+import tech.mkitsolutions.supportsuite.core.session.AgentUserInterface
+import tech.mkitsolutions.supportsuite.core.session.ConsentPrompt
+
+/** One line in the chat view. */
+data class ChatLine(val author: String, val text: String, val fromCustomer: Boolean)
+
+/** Everything the screen shows about the session. */
+data class SessionUiState(
+    val running: Boolean = false,
+    val status: AgentStatus? = null,
+    val detail: String? = null,
+    val supporters: List<String> = emptyList(),
+    val securityCodes: Map<String, String> = emptyMap(),
+    val chat: List<ChatLine> = emptyList(),
+    val pendingConsent: ConsentPrompt? = null,
+)
+
+/**
+ * The bridge between the session (running in [SupportService]) and the screen ([MainActivity]): the session reports
+ * here, the screen observes [state] and answers the consent question. One session at a time.
+ */
+object SessionController : AgentUserInterface {
+    private const val MAX_CHAT_LINES = 500
+
+    private val mutableState = MutableStateFlow(SessionUiState())
+    val state: StateFlow<SessionUiState> = mutableState.asStateFlow()
+
+    @Volatile
+    private var consentAnswer: CompletableDeferred<Boolean>? = null
+
+    /** A new session starts: forget the previous one. */
+    fun reset() {
+        consentAnswer?.complete(false)
+        consentAnswer = null
+        mutableState.value = SessionUiState(running = true)
+    }
+
+    fun stopped() = mutableState.update { it.copy(running = false, pendingConsent = null, supporters = emptyList()) }
+
+    /** The customer's answer to the open question; anything but an explicit "allow" denies. */
+    fun answerConsent(granted: Boolean) {
+        consentAnswer?.complete(granted)
+    }
+
+    fun addChat(line: ChatLine) = mutableState.update { it.copy(chat = (it.chat + line).takeLast(MAX_CHAT_LINES)) }
+
+    override fun onStatusChanged(status: AgentStatus, detail: String?) =
+        mutableState.update { it.copy(status = status, detail = detail) }
+
+    override suspend fun requestConsent(prompt: ConsentPrompt): Boolean {
+        val answer = CompletableDeferred<Boolean>()
+        consentAnswer?.complete(false) // one question at a time; an older one counts as denied
+        consentAnswer = answer
+        mutableState.update { it.copy(pendingConsent = prompt) }
+        try {
+            return answer.await()
+        } finally {
+            if (consentAnswer === answer) {
+                consentAnswer = null
+            }
+
+            mutableState.update { if (it.pendingConsent === prompt) it.copy(pendingConsent = null) else it }
+        }
+    }
+
+    override fun onSecurityCode(supporterName: String, code: String) =
+        mutableState.update { it.copy(securityCodes = it.securityCodes + (supporterName to code)) }
+
+    override fun onSupportersChanged(names: List<String>) =
+        mutableState.update { it.copy(supporters = names, securityCodes = it.securityCodes.filterKeys { name -> name in names }) }
+}

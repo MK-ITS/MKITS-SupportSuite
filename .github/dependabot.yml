@@ -31,6 +31,17 @@ updates:
       protobuf:
         patterns: ["@bufbuild/*"]
 
+  # Android agent (Gradle version catalog in android/gradle/libs.versions.toml).
+  - package-ecosystem: gradle
+    directory: "/android"
+    schedule:
+      interval: weekly
+    groups:
+      kotlin:
+        patterns: ["org.jetbrains.kotlin*", "org.jetbrains.kotlinx*"]
+      protobuf:
+        patterns: ["com.google.protobuf*"]
+
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

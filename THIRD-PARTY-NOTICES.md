@@ -22,6 +22,10 @@ Every dependency must be listed here with its license. Only AGPL-compatible lice
 | Tmds.DBus.Protocol | Linux agent (xdg-desktop-portal on Wayland; also used by Avalonia) | MIT | https://github.com/tmds/Tmds.DBus |
 | libjpeg-turbo (TurboJPEG library, bundled into the Linux AppImage) | Linux agent (JPEG encoding) | IJG / BSD-3-Clause / zlib | https://libjpeg-turbo.org |
 | SQLite (via SQLitePCLRaw bundle) | server | Public Domain (SQLite), Apache-2.0 (SQLitePCLRaw) | https://sqlite.org, https://github.com/ericsink/SQLitePCL.raw |
+| Kotlin standard library | Android agent | Apache-2.0 | https://github.com/JetBrains/kotlin |
+| kotlinx.coroutines | Android agent | Apache-2.0 | https://github.com/Kotlin/kotlinx.coroutines |
+| OkHttp, Okio | Android agent (WebSocket) | Apache-2.0 | https://github.com/square/okhttp, https://github.com/square/okio |
+| protobuf-javalite | Android agent (wire protocol) | BSD-3-Clause | https://github.com/protocolbuffers/protobuf |
 
 ## Development and test dependencies (not distributed)
 
@@ -38,6 +42,9 @@ Every dependency must be listed here with its license. Only AGPL-compatible lice
 | Vitest | browser viewer tests | MIT | https://github.com/vitest-dev/vitest |
 | happy-dom | browser viewer tests (DOM) | MIT | https://github.com/capricorn86/happy-dom |
 | Playwright (`@playwright/test`) | end-to-end tests of the web UI (CI only, not shipped) | Apache-2.0 | https://github.com/microsoft/playwright |
+| Gradle (wrapper), Android Gradle plugin, Kotlin Gradle plugin | Android agent build | Apache-2.0 | https://github.com/gradle/gradle, https://developer.android.com/build |
+| protobuf-gradle-plugin, protoc | Android agent code generation | BSD-3-Clause | https://github.com/google/protobuf-gradle-plugin |
+| TestNG (via kotlin.test) | Android agent tests | Apache-2.0 | https://github.com/testng-team/testng |
 
 ## Planned (to be confirmed when added)
 

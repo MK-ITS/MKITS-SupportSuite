@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (C) MK-ITSolutions and contributors -->
+<resources>
+    <string name="app_name">MKITS Support</string>
+    <string name="intro">Your supporter gives you a session code. Enter the server address and the code, then tap Connect.</string>
+    <string name="server_hint">Server, e.g. https://support.example.com</string>
+    <string name="code_hint">Session code</string>
+    <string name="connect">Connect</string>
+    <string name="end_session">End session</string>
+    <string name="invalid_server">Enter the server address starting with https://</string>
+    <string name="invalid_code">Enter the session code</string>
+    <string name="status_connecting">Connecting to %1$s …</string>
+    <string name="status_waiting">Waiting for the supporter …</string>
+    <string name="status_awaiting_consent">A supporter wants to connect</string>
+    <string name="status_active">Connected</string>
+    <string name="status_reconnecting">Connection interrupted – reconnecting …</string>
+    <string name="status_ended">Session ended</string>
+    <string name="status_error">Session ended: %1$s</string>
+    <string name="error_AUTH_FAILED">the code is wrong or expired</string>
+    <string name="error_PROTOCOL_MISMATCH">this app version does not match the server</string>
+    <string name="error_CONNECTION_FAILED">the server cannot be reached</string>
+    <string name="error_CONNECTION_LOST">the connection was lost</string>
+    <string name="error_IP_BLOCKED">this network is blocked by the server</string>
+    <string name="error_RECORDING_UNSUPPORTED">this session must be recorded, which this app cannot do yet</string>
+    <string name="supporters">Connected: %1$s</string>
+    <string name="security_code">Security code with %1$s: %2$s</string>
+    <string name="consent_title">Allow remote support?</string>
+    <string name="consent_text">%1$s (server %2$s) wants to connect to this device and requests: %3$s.\n\nOnly allow this if you asked for help and know this person.</string>
+    <string name="consent_allow">Allow</string>
+    <string name="consent_deny">Deny</string>
+    <string name="permission_view">view the screen</string>
+    <string name="permission_control">control</string>
+    <string name="permission_files">transfer files</string>
+    <string name="permission_shell">terminal</string>
+    <string name="permission_clipboard">clipboard</string>
+    <string name="permission_shell_admin">administrator terminal</string>
+    <string name="chat_hint">Message to the supporter</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_you">You</string>
+    <string name="chat_author">Customer</string>
+    <string name="notification_channel">Support session</string>
+    <string name="notification_title">Remote support session</string>
+    <string name="notification_consent">Tap to answer the supporter’s request</string>
+    <string name="reason_ended_by_supporter">ended by the supporter</string>
+    <string name="reason_ended_by_customer">ended by you</string>
+    <string name="reason_consent_denied">you denied the request</string>
+    <string name="reason_consent_timeout">the request was not answered in time</string>
+    <string name="reason_code_expired">the code expired</string>
+    <string name="reason_connection_lost">the connection was lost</string>
+</resources>

@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+package tech.mkitsolutions.supportsuite.agent
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Typeface
+import android.os.Build
+import android.os.Bundle
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import tech.mkitsolutions.supportsuite.core.session.ConsentPrompt
+import java.net.URI
+
+/**
+ * The only screen: server and code to start a session; while it runs, its status, the connected supporters with the
+ * security codes, the chat and "End session" (always available). The consent question is shown here as a dialog.
+ */
+class MainActivity : Activity() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var observer: Job? = null
+    private var consentDialog: AlertDialog? = null
+    private var shownPrompt: ConsentPrompt? = null
+
+    private lateinit var form: LinearLayout
+    private lateinit var server: EditText
+    private lateinit var code: EditText
+    private lateinit var status: TextView
+    private lateinit var supporters: TextView
+    private lateinit var chatLog: TextView
+    private lateinit var chatInput: EditText
+    private lateinit var sessionPanel: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(buildLayout())
+        server.setText(preferences().getString(PREF_SERVER, ""))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        observer = scope.launch { SessionController.state.collectLatest { render(it) } }
+    }
+
+    override fun onStop() {
+        observer?.cancel()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        consentDialog?.dismiss()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun connect() {
+        val serverText = server.text.toString().trim()
+        val codeText = code.text.toString().filterNot { it.isWhitespace() }
+        val uri = runCatching { URI(serverText) }.getOrNull()
+        val scheme = uri?.scheme?.lowercase()
+        if (uri == null || uri.host.isNullOrEmpty() || (scheme != "https" && scheme != "http")) {
+            server.error = getString(R.string.invalid_server)
+            return
+        }
+
+        if (codeText.isEmpty()) {
+            code.error = getString(R.string.invalid_code)
+            return
+        }
+
+        preferences().edit().putString(PREF_SERVER, serverText).apply()
+        SupportService.start(this, serverText, codeText)
+    }
+
+    private fun sendChat() {
+        val text = chatInput.text.toString().trim()
+        val chat = SupportService.chatHandler ?: return
+        if (text.isEmpty()) {
+            return
+        }
+
+        scope.launch {
+            if (chat.send(getString(R.string.chat_author), text, System.currentTimeMillis())) {
+                SessionController.addChat(ChatLine(getString(R.string.chat_you), text, fromCustomer = true))
+                chatInput.setText("")
+            }
+        }
+    }
+
+    private fun render(state: SessionUiState) {
+        form.visibility = if (state.running) View.GONE else View.VISIBLE
+        sessionPanel.visibility = if (state.running || state.status != null) View.VISIBLE else View.GONE
+        status.text = if (state.status == null) "" else StatusTexts.of(this, state)
+        val lines = mutableListOf<String>()
+        if (state.supporters.isNotEmpty()) {
+            lines += getString(R.string.supporters, state.supporters.joinToString(", "))
+        }
+
+        state.securityCodes.forEach { (name, securityCode) -> lines += getString(R.string.security_code, name, securityCode) }
+        supporters.text = lines.joinToString("\n")
+        chatLog.text = state.chat.joinToString("\n") { "${it.author}: ${it.text}" }
+        showConsent(state.pendingConsent)
+    }
+
+    /** The question stays until it is answered; it never grants by itself. */
+    private fun showConsent(prompt: ConsentPrompt?) {
+        if (prompt === shownPrompt) {
+            return
+        }
+
+        consentDialog?.dismiss()
+        consentDialog = null
+        shownPrompt = prompt
+        if (prompt == null) {
+            return
+        }
+
+        consentDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.consent_title)
+            .setMessage(getString(R.string.consent_text, prompt.supporterName, prompt.serverHost, StatusTexts.permissions(this, prompt.permissions)))
+            .setCancelable(false)
+            .setPositiveButton(R.string.consent_allow) { _, _ -> SessionController.answerConsent(true) }
+            .setNegativeButton(R.string.consent_deny) { _, _ -> SessionController.answerConsent(false) }
+            .show()
+    }
+
+    private fun buildLayout(): View {
+        val padding = (16 * resources.displayMetrics.density).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padding, padding, padding, padding)
+        }
+
+        form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        form.addView(TextView(this).apply { setText(R.string.intro) })
+        server = EditText(this).apply {
+            setHint(R.string.server_hint)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            isSingleLine = true
+        }
+        code = EditText(this).apply {
+            setHint(R.string.code_hint)
+            inputType = InputType.TYPE_CLASS_NUMBER
+            isSingleLine = true
+        }
+        form.addView(server, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        form.addView(code, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        form.addView(Button(this).apply {
+            setText(R.string.connect)
+            setOnClickListener { connect() }
+        })
+        root.addView(form)
+
+        sessionPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        status = TextView(this).apply { setTypeface(typeface, Typeface.BOLD) }
+        supporters = TextView(this)
+        chatLog = TextView(this)
+        chatInput = EditText(this).apply {
+            setHint(R.string.chat_hint)
+            isSingleLine = true
+        }
+        sessionPanel.addView(status)
+        sessionPanel.addView(supporters)
+        sessionPanel.addView(Button(this).apply {
+            setText(R.string.end_session)
+            setOnClickListener { SupportService.end(this@MainActivity) }
+        })
+        sessionPanel.addView(ScrollView(this).apply { addView(chatLog) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        sessionPanel.addView(chatInput, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        sessionPanel.addView(Button(this).apply {
+            setText(R.string.chat_send)
+            setOnClickListener { sendChat() }
+        })
+        root.addView(sessionPanel, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        return root
+    }
+
+    private fun preferences() = getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+
+    private companion object {
+        const val PREFERENCES = "agent"
+        const val PREF_SERVER = "server"
+    }
+}
