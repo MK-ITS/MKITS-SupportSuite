@@ -3,9 +3,9 @@
 
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
-using System.Text;
 using Google.Protobuf;
 using MKITS.SupportSuite.Agent.Core.Sessions;
+using MKITS.SupportSuite.Common.Files;
 using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Core.Features;
@@ -34,19 +34,12 @@ public interface IFileTransferUi
 /// </summary>
 public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timeProvider = null) : ISessionChannelHandler
 {
-    public const int ChunkSize = 64 * 1024;
-    public const long MaxFileSize = 4L * 1024 * 1024 * 1024;
+    public const int ChunkSize = TransferFiles.ChunkSize;
+    public const long MaxFileSize = TransferFiles.MaxFileSize;
     internal const int MaxConcurrentIncoming = 3;
     internal static readonly TimeSpan DecisionTimeout = TimeSpan.FromMinutes(2);
 
-    private const string PartSuffix = ".mkits-part";
-
-    private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "CON", "PRN", "AUX", "NUL",
-        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-    };
+    private const string PartSuffix = TransferFiles.PartSuffix;
 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, Incoming> _incoming = new(StringComparer.Ordinal);
@@ -200,36 +193,8 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Makes a received name safe: no directories, no characters invalid on Windows or Linux, no reserved device
-    /// names, no trailing dots/spaces, at most 200 characters. Never returns an empty name.
-    /// </summary>
-    public static string SanitizeFileName(string? name)
-    {
-        var candidate = (name ?? string.Empty).Replace('\\', '/');
-        candidate = candidate[(candidate.LastIndexOf('/') + 1)..];
-
-        var builder = new StringBuilder(candidate.Length);
-        foreach (var c in candidate)
-        {
-            builder.Append(char.IsControl(c) || c is '<' or '>' or ':' or '"' or '|' or '?' or '*' ? '_' : c);
-        }
-
-        var result = builder.ToString().Trim().TrimEnd('.', ' ');
-        if (result.Length > 200)
-        {
-            var extension = Path.GetExtension(result);
-            result = extension.Length is > 0 and <= 20 ? result[..(200 - extension.Length)] + extension : result[..200];
-        }
-
-        if (result.Length == 0 || result.All(c => c == '.'))
-        {
-            return "file";
-        }
-
-        var stem = result.Split('.')[0];
-        return ReservedNames.Contains(stem) ? "_" + result : result;
-    }
+    /// <summary>Sanitizes a received file name (<see cref="TransferFiles.SanitizeFileName"/>).</summary>
+    public static string SanitizeFileName(string? name) => TransferFiles.SanitizeFileName(name);
 
     private async Task OfferInBackgroundAsync(ISessionContext context, string viewerId, FileOffer offer, CancellationToken cancellationToken)
     {
@@ -330,23 +295,9 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
 
     private static string Key(string viewerId, string transferId) => viewerId + "/" + transferId;
 
-    /// <summary>Transfer ids are opaque tokens: 1–64 letters, digits, '-' or '_'.</summary>
-    internal static bool IsValidTransferId(string? transferId) =>
-        !string.IsNullOrEmpty(transferId) && transferId.Length <= 64 && transferId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+    internal static bool IsValidTransferId(string? transferId) => TransferFiles.IsValidTransferId(transferId);
 
-    /// <summary><c>name.ext</c>, then <c>name (1).ext</c>, <c>name (2).ext</c>, … – never overwrites.</summary>
-    internal static string UniquePath(string directory, string fileName)
-    {
-        var path = Path.Combine(directory, fileName);
-        var stem = Path.GetFileNameWithoutExtension(fileName);
-        var extension = Path.GetExtension(fileName);
-        for (var i = 1; File.Exists(path) && i < 10_000; i++)
-        {
-            path = Path.Combine(directory, $"{stem} ({i}){extension}");
-        }
-
-        return path;
-    }
+    internal static string UniquePath(string directory, string fileName) => TransferFiles.UniquePath(directory, fileName);
 
     private sealed class Incoming(string fileName, long size, string partPath, FileStream stream, string directory) : IDisposable
     {

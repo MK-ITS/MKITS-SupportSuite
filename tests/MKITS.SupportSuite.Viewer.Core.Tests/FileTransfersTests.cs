@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using Google.Protobuf;
+using MKITS.SupportSuite.Common.Files;
+using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Viewer.Core.Files;
+
+namespace MKITS.SupportSuite.Viewer.Core.Tests;
+
+public sealed class FileTransfersTests : IDisposable
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), $"mkits-viewer-files-{Guid.NewGuid():N}");
+    private readonly BlockingCollection<SessionPayload> _sent = new();
+    private readonly FakeUi _ui;
+    private readonly FileTransfers _files;
+
+    public FileTransfersTests()
+    {
+        _ui = new FakeUi(_directory);
+        _files = new FileTransfers((payload, cancellationToken) =>
+        {
+            _sent.Add(payload, cancellationToken);
+            return Task.FromResult(true);
+        }, _ui);
+    }
+
+    public void Dispose()
+    {
+        _files.Dispose();
+        _sent.Dispose();
+        if (Directory.Exists(_directory))
+        {
+            Directory.Delete(_directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Incoming_Accepted_IsVerifiedAndSavedUnderASafeName()
+    {
+        var content = RandomNumberGenerator.GetBytes(150_000);
+        await OfferAsync("t1", "../../evil:name.txt", content.Length);
+        Assert.True(Next().FileDecision.Accepted);
+        Assert.Equal("evil_name.txt", Assert.Single(_ui.Confirmed));
+
+        await SendChunksAsync("t1", content);
+        await _files.HandleAsync(new SessionPayload { FileComplete = new FileComplete { TransferId = "t1", Sha256 = ByteString.CopyFrom(SHA256.HashData(content)) } }, CancellationToken.None);
+
+        var path = Assert.Single(_ui.Received);
+        Assert.Equal(Path.Combine(_directory, "evil_name.txt"), path);
+        Assert.Equal(content, await File.ReadAllBytesAsync(path));
+        Assert.Empty(Directory.GetFiles(_directory, "*" + TransferFiles.PartSuffix));
+    }
+
+    [Fact]
+    public async Task Incoming_WrongChecksum_IsDeleted_AndCancelled()
+    {
+        var content = RandomNumberGenerator.GetBytes(1000);
+        await OfferAsync("t2", "a.bin", content.Length);
+        Next();
+
+        await SendChunksAsync("t2", content);
+        await _files.HandleAsync(new SessionPayload { FileComplete = new FileComplete { TransferId = "t2", Sha256 = ByteString.CopyFrom(new byte[32]) } }, CancellationToken.None);
+
+        Assert.Equal("checksum", Next().FileCancel.Reason);
+        Assert.Equal(("a.bin", "checksum"), Assert.Single(_ui.Failed));
+        Assert.Empty(Directory.GetFiles(_directory));
+    }
+
+    [Fact]
+    public async Task Incoming_ChunkOutOfOrderOrTooLarge_Cancels()
+    {
+        await OfferAsync("t3", "a.bin", 10);
+        Next();
+
+        await _files.HandleAsync(new SessionPayload { FileChunk = new FileChunk { TransferId = "t3", Offset = 5, Data = ByteString.CopyFrom(new byte[5]) } }, CancellationToken.None);
+
+        Assert.Equal("invalid_chunk", Next().FileCancel.Reason);
+        Assert.Empty(Directory.GetFiles(_directory));
+
+        await OfferAsync("t4", "b.bin", 10);
+        Next();
+        await _files.HandleAsync(new SessionPayload { FileChunk = new FileChunk { TransferId = "t4", Offset = 0, Data = ByteString.CopyFrom(new byte[11]) } }, CancellationToken.None);
+        Assert.Equal("invalid_chunk", Next().FileCancel.Reason);
+    }
+
+    [Theory]
+    [InlineData("", 10L)]
+    [InlineData("id with spaces", 10L)]
+    [InlineData("ok", TransferFiles.MaxFileSize + 1)]
+    public async Task Incoming_InvalidOffer_IsDeclinedWithoutAsking(string transferId, long size)
+    {
+        await OfferAsync(transferId, "a.bin", size);
+
+        Assert.False(Next().FileDecision.Accepted);
+        Assert.Empty(_ui.Confirmed);
+    }
+
+    [Fact]
+    public async Task Incoming_Declined_WritesNothing()
+    {
+        _ui.Accept = false;
+        await OfferAsync("t5", "a.bin", 10);
+
+        Assert.False(Next().FileDecision.Accepted);
+        await _files.HandleAsync(new SessionPayload { FileChunk = new FileChunk { TransferId = "t5", Offset = 0, Data = ByteString.CopyFrom(new byte[10]) } }, CancellationToken.None);
+        Assert.False(Directory.Exists(_directory) && Directory.GetFiles(_directory).Length > 0);
+    }
+
+    [Fact]
+    public async Task Outgoing_SentOnlyAfterTheCustomerAccepted_WithChecksum()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "report.pdf");
+        var content = RandomNumberGenerator.GetBytes(TransferFiles.ChunkSize + 10);
+        await File.WriteAllBytesAsync(path, content);
+
+        var sending = _files.SendFileAsync(path, CancellationToken.None);
+        var offer = Next().FileOffer;
+        Assert.Equal("report.pdf", offer.Name);
+        Assert.Equal((ulong)content.Length, offer.Size);
+        Assert.False(sending.IsCompleted);
+
+        await _files.HandleAsync(new SessionPayload { FileDecision = new FileDecision { TransferId = offer.TransferId, Accepted = true } }, CancellationToken.None);
+        Assert.True(await sending.WaitAsync(Timeout));
+
+        var first = Next().FileChunk;
+        var second = Next().FileChunk;
+        Assert.Equal(0ul, first.Offset);
+        Assert.Equal((ulong)TransferFiles.ChunkSize, second.Offset);
+        Assert.Equal(content, first.Data.Concat(second.Data).ToArray());
+        Assert.Equal(SHA256.HashData(content), Next().FileComplete.Sha256.ToByteArray());
+    }
+
+    [Fact]
+    public async Task Outgoing_Declined_SendsNoContent()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "a.txt");
+        await File.WriteAllTextAsync(path, "secret");
+
+        var sending = _files.SendFileAsync(path, CancellationToken.None);
+        var offer = Next().FileOffer;
+        await _files.HandleAsync(new SessionPayload { FileDecision = new FileDecision { TransferId = offer.TransferId, Accepted = false } }, CancellationToken.None);
+
+        Assert.False(await sending.WaitAsync(Timeout));
+        Assert.Empty(_sent);
+    }
+
+    [Fact]
+    public async Task Incoming_CancelledByTheCustomer_ReportsTheirReason_AndDeletesThePart()
+    {
+        await OfferAsync("t6", "a.bin", 10);
+        Next();
+        await _files.HandleAsync(new SessionPayload { FileChunk = new FileChunk { TransferId = "t6", Offset = 0, Data = ByteString.CopyFrom(new byte[4]) } }, CancellationToken.None);
+
+        await _files.HandleAsync(new SessionPayload { FileCancel = new FileCancel { TransferId = "t6", Reason = "checksum" } }, CancellationToken.None);
+
+        Assert.Equal(("a.bin", "checksum"), Assert.Single(_ui.Failed));
+        Assert.Empty(Directory.GetFiles(_directory));
+    }
+
+    [Theory]
+    [InlineData("invalid_chunk", "invalid_chunk")]
+    [InlineData("", "cancelled")]
+    [InlineData("<script>", "cancelled")]
+    [InlineData("a very long reason that nobody should display here", "cancelled")]
+    public void CancelReason_OnlyPlainTokens(string reason, string expected) =>
+        Assert.Equal(expected, FileTransfers.CancelReason(reason));
+
+    [Fact]
+    public async Task Incoming_ShortChecksum_IsAChecksumFailure()
+    {
+        await OfferAsync("t7", "a.bin", 3);
+        Next();
+        await _files.HandleAsync(new SessionPayload { FileChunk = new FileChunk { TransferId = "t7", Offset = 0, Data = ByteString.CopyFrom(new byte[3]) } }, CancellationToken.None);
+
+        await _files.HandleAsync(new SessionPayload { FileComplete = new FileComplete { TransferId = "t7", Sha256 = ByteString.CopyFrom(new byte[5]) } }, CancellationToken.None);
+
+        Assert.Equal("checksum", Next().FileCancel.Reason);
+    }
+
+    private async Task OfferAsync(string transferId, string name, long size)
+    {
+        await _files.HandleAsync(new SessionPayload { FileOffer = new FileOffer { TransferId = transferId, Name = name, Size = (ulong)size } }, CancellationToken.None);
+    }
+
+    private async Task SendChunksAsync(string transferId, byte[] content)
+    {
+        for (var offset = 0; offset < content.Length; offset += TransferFiles.ChunkSize)
+        {
+            var length = Math.Min(TransferFiles.ChunkSize, content.Length - offset);
+            await _files.HandleAsync(new SessionPayload
+            {
+                FileChunk = new FileChunk { TransferId = transferId, Offset = (ulong)offset, Data = ByteString.CopyFrom(content, offset, length) },
+            }, CancellationToken.None);
+        }
+    }
+
+    /// <summary>The next payload the transfers sent (decisions come from a background task).</summary>
+    private SessionPayload Next()
+    {
+        Assert.True(_sent.TryTake(out var payload, Timeout), "nothing was sent");
+        return payload;
+    }
+
+    private sealed class FakeUi(string directory) : IFileTransferUi
+    {
+        public bool Accept { get; set; } = true;
+
+        public ConcurrentQueue<string> Confirmed { get; } = new();
+
+        public ConcurrentQueue<string> Received { get; } = new();
+
+        public ConcurrentQueue<(string Name, string Reason)> Failed { get; } = new();
+
+        public string DownloadDirectory => directory;
+
+        public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken)
+        {
+            Confirmed.Enqueue(fileName);
+            return Task.FromResult(Accept);
+        }
+
+        public void OnProgress(string fileName, long done, long total)
+        {
+        }
+
+        public void OnFileReceived(string path) => Received.Enqueue(path);
+
+        public void OnTransferFailed(string fileName, string reason) => Failed.Enqueue((fileName, reason));
+    }
+}

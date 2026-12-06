@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+using System.Text;
+
+namespace MKITS.SupportSuite.Common.Files;
+
+/// <summary>
+/// Rules for files received over the file channel (docs/protocol.md §5, threat T14), shared by the agents and the
+/// native viewer: the peer's name is sanitized, transfer ids are opaque tokens, and nothing is ever overwritten.
+/// </summary>
+public static class TransferFiles
+{
+    /// <summary>Largest chunk on the wire.</summary>
+    public const int ChunkSize = 64 * 1024;
+
+    /// <summary>Largest file accepted or offered.</summary>
+    public const long MaxFileSize = 4L * 1024 * 1024 * 1024;
+
+    /// <summary>Suffix of files that are still being received (renamed after the checksum matched).</summary>
+    public const string PartSuffix = ".mkits-part";
+
+    private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
+    /// <summary>
+    /// Makes a received name safe: no directories, no characters invalid on Windows or Linux, no reserved device
+    /// names, no trailing dots/spaces, at most 200 characters. Never returns an empty name.
+    /// </summary>
+    public static string SanitizeFileName(string? name)
+    {
+        var candidate = (name ?? string.Empty).Replace('\\', '/');
+        candidate = candidate[(candidate.LastIndexOf('/') + 1)..];
+
+        var builder = new StringBuilder(candidate.Length);
+        foreach (var c in candidate)
+        {
+            builder.Append(char.IsControl(c) || c is '<' or '>' or ':' or '"' or '|' or '?' or '*' ? '_' : c);
+        }
+
+        var result = builder.ToString().Trim().TrimEnd('.', ' ');
+        if (result.Length > 200)
+        {
+            var extension = Path.GetExtension(result);
+            result = extension.Length is > 0 and <= 20 ? result[..(200 - extension.Length)] + extension : result[..200];
+        }
+
+        if (result.Length == 0 || result.All(c => c == '.'))
+        {
+            return "file";
+        }
+
+        var stem = result.Split('.')[0];
+        return ReservedNames.Contains(stem) ? "_" + result : result;
+    }
+
+    /// <summary>Transfer ids are opaque tokens: 1–64 letters, digits, '-' or '_'.</summary>
+    public static bool IsValidTransferId(string? transferId) =>
+        !string.IsNullOrEmpty(transferId) && transferId.Length <= 64 && transferId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
+    /// <summary><c>name.ext</c>, then <c>name (1).ext</c>, <c>name (2).ext</c>, … – never overwrites.</summary>
+    public static string UniquePath(string directory, string fileName)
+    {
+        var path = Path.Combine(directory, fileName);
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        var extension = Path.GetExtension(fileName);
+        for (var i = 1; File.Exists(path) && i < 10_000; i++)
+        {
+            path = Path.Combine(directory, $"{stem} ({i}){extension}");
+        }
+
+        return path;
+    }
+}

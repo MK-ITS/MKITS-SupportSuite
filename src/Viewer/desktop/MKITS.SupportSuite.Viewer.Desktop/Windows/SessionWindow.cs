@@ -12,11 +12,13 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Common.Transport;
 using MKITS.SupportSuite.Common.Viewer;
 using MKITS.SupportSuite.Viewer.Core.Display;
+using MKITS.SupportSuite.Viewer.Core.Files;
 using MKITS.SupportSuite.Viewer.Core.Input;
 using MKITS.SupportSuite.Viewer.Core.Sessions;
 using RemoteMonitor = MKITS.SupportSuite.Common.Protocol.V0.Monitor;
@@ -24,13 +26,15 @@ using RemoteMonitor = MKITS.SupportSuite.Common.Protocol.V0.Monitor;
 namespace MKITS.SupportSuite.Viewer.Desktop.Windows;
 
 /// <summary>
-/// One remote session: toolbar (status, security code, monitor, quality, special keys, end), the remote screen with
-/// mouse and keyboard, and the chat. The session runs in <see cref="ViewerSession"/>; its events arrive on the receive
-/// loop and are posted to the UI thread. Closing the window leaves the session (it keeps running for others).
+/// One remote session: toolbar (status, security code, monitor, quality, special keys, clipboard, files, end), the
+/// remote screen with mouse and keyboard, and the chat. The session runs in <see cref="ViewerSession"/>; its events
+/// arrive on the receive loop and are posted to the UI thread. Closing the window leaves the session (it keeps running
+/// for others).
 /// </summary>
-internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
+internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransferUi, IDisposable
 {
     private const int MaxChatLines = 500;
+    private const int MaxClipboardLength = 1024 * 1024; // as the agent
     private static readonly TimeSpan MoveInterval = TimeSpan.FromMilliseconds(16); // at most ~60 moves per second
 
     private readonly ViewerLaunchLink _link;
@@ -40,6 +44,9 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
     private readonly Channel<SessionPayload> _outgoing = System.Threading.Channels.Channel.CreateUnbounded<SessionPayload>(
         new UnboundedChannelOptions { SingleReader = true });
 
+    // File payloads are handled in order on their own loop: writing to disk never holds up the screen.
+    private readonly Channel<SessionPayload> _filePayloads = System.Threading.Channels.Channel.CreateUnbounded<SessionPayload>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly FileTransfers _files;
     private readonly CancellationTokenSource _closing = new();
     private readonly TextBlock _status = new() { FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _securityCode = new() { VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
@@ -50,6 +57,10 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
     private readonly ObservableCollection<string> _chatLines = [];
     private readonly TextBox _chatInput = new() { MaxLength = 4000, Watermark = Ui.Get("Viewer_Chat") };
     private readonly Button _end = new() { Content = Ui.Get("Viewer_End"), Background = Brushes.Firebrick, Foreground = Brushes.White };
+    private readonly Button _clipboardSend = new() { Content = Ui.Get("Viewer_ClipboardSend") };
+    private readonly Button _clipboardCopy = new() { Content = Ui.Get("Viewer_ClipboardCopy"), IsVisible = false };
+    private readonly Button _fileSend = new() { Content = Ui.Get("Viewer_FileSend") };
+    private readonly TextBlock _fileProgress = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly List<uint> _monitorIds = [];
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private Bitmap? _frame;
@@ -60,11 +71,13 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
     private bool _moveScheduled;
     private TimeSpan _lastMove;
     private int _disposed;
+    private string? _remoteClipboard;
 
     public SessionWindow(ViewerLaunchLink link)
     {
         _link = link;
         _session = new ViewerSession(link, new ClientWebSocketConnector(), this, OperatingSystem.IsWindows() ? "windows" : "linux");
+        _files = new FileTransfers(_session.SendAsync, this);
 
         Title = Ui.Format("Viewer_Title", link.ServerDisplayName);
         Width = 1280;
@@ -89,6 +102,9 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
         toolbar.Children.Add(SpecialKeyButton(Ui.Get("Viewer_Key_Win"), SpecialKeyKind.Win));
         toolbar.Children.Add(SpecialKeyButton(Ui.Get("Viewer_Key_AltTab"), SpecialKeyKind.AltTab));
         toolbar.Children.Add(SpecialKeyButton(Ui.Get("Viewer_Key_PrintScreen"), SpecialKeyKind.PrintScreen));
+        toolbar.Children.Add(_clipboardSend);
+        toolbar.Children.Add(_clipboardCopy);
+        toolbar.Children.Add(_fileSend);
         toolbar.Children.Add(_end);
 
         var send = new Button { Content = Ui.Get("Viewer_ChatSend"), IsDefault = false };
@@ -101,8 +117,10 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
         var chatTitle = new TextBlock { Text = Ui.Get("Viewer_Chat"), FontWeight = FontWeight.Bold, Margin = new Thickness(0, 0, 0, 4) };
         DockPanel.SetDock(chatTitle, Dock.Top);
         DockPanel.SetDock(chatInputRow, Dock.Bottom);
+        DockPanel.SetDock(_fileProgress, Dock.Bottom);
         chat.Children.Add(chatTitle);
         chat.Children.Add(chatInputRow);
+        chat.Children.Add(_fileProgress);
         chat.Children.Add(chatLog);
 
         var layout = new DockPanel { LastChildFill = true };
@@ -117,6 +135,9 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
         _quality.SelectionChanged += (_, _) => SendQuality();
         _end.Click += async (_, _) => await _session.EndAsync(_closing.Token);
         send.Click += (_, _) => SendChat();
+        _clipboardSend.Click += async (_, _) => await SendClipboardAsync();
+        _clipboardCopy.Click += async (_, _) => await CopyRemoteClipboardAsync();
+        _fileSend.Click += async (_, _) => await SendFileAsync();
         _chatInput.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
@@ -188,8 +209,20 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
                 var message = payload.ChatMessage;
                 Dispatcher.UIThread.Post(() => AddChatLine(Truncate(message.Author, 100), Truncate(message.Text, 4000)));
                 break;
+            case SessionPayload.BodyOneofCase.ClipboardText:
+                var text = payload.ClipboardText.Text;
+                if (text.Length <= MaxClipboardLength)
+                {
+                    Dispatcher.UIThread.Post(() => OnRemoteClipboard(text));
+                }
+
+                break;
+            case SessionPayload.BodyOneofCase.FileOffer or SessionPayload.BodyOneofCase.FileDecision or SessionPayload.BodyOneofCase.FileChunk
+                or SessionPayload.BodyOneofCase.FileComplete or SessionPayload.BodyOneofCase.FileCancel:
+                _filePayloads.Writer.TryWrite(payload);
+                break;
             default:
-                break; // clipboard and files follow in the next step; shells stay in the browser viewer
+                break; // shells stay in the browser viewer (ADR-0032)
         }
     }
 
@@ -200,9 +233,13 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
     private async Task RunAsync()
     {
         var sender = SendLoopAsync();
+        var files = FileLoopAsync();
         var result = await _session.RunAsync(_closing.Token);
         _outgoing.Writer.TryComplete();
+        _filePayloads.Writer.TryComplete();
         await sender;
+        await files;
+        _files.Dispose(); // the session is over: partly received files are deleted
 
         if (_closing.IsCancellationRequested)
         {
@@ -215,6 +252,8 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
             : Ui.Format("Viewer_StatusEnded", Ui.ForEndReason(result.EndReason ?? "ended"));
         _securityCode.IsVisible = false;
         _end.IsEnabled = false;
+        _fileSend.IsEnabled = false;
+        _clipboardSend.IsEnabled = false;
     }
 
     /// <summary>
@@ -230,6 +269,8 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
 
         _closing.Cancel();
         _outgoing.Writer.TryComplete();
+        _filePayloads.Writer.TryComplete();
+        _files.Dispose();
         _screen.Source = null;
         _frame?.Dispose();
         _frame = null;
@@ -259,6 +300,25 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
         catch (ObjectDisposedException)
         {
             // session disposed while sending
+        }
+    }
+
+    private async Task FileLoopAsync()
+    {
+        try
+        {
+            await foreach (var payload in _filePayloads.Reader.ReadAllAsync(_closing.Token))
+            {
+                await _files.HandleAsync(payload, _closing.Token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // window closed
+        }
+        catch (ObjectDisposedException)
+        {
+            // session disposed while answering
         }
     }
 
@@ -467,6 +527,118 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IDisposable
             _chatLines.RemoveAt(0);
         }
     }
+
+    // ------------------------------------------------------------------ clipboard (manual, as in the browser viewer)
+
+    private async Task SendClipboardAsync()
+    {
+        if (Clipboard is not { } clipboard || !_session.IsReady)
+        {
+            return;
+        }
+
+        var text = await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard);
+        if (!string.IsNullOrEmpty(text) && text.Length <= MaxClipboardLength)
+        {
+            Send(new SessionPayload { ClipboardText = new ClipboardText { Text = text } });
+        }
+    }
+
+    private void OnRemoteClipboard(string text)
+    {
+        _remoteClipboard = text;
+        if (!_clipboardCopy.IsVisible)
+        {
+            _clipboardCopy.IsVisible = true;
+            AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_ClipboardReceived"));
+        }
+    }
+
+    private async Task CopyRemoteClipboardAsync()
+    {
+        if (Clipboard is { } clipboard && _remoteClipboard is { } text)
+        {
+            await clipboard.SetTextAsync(text);
+        }
+    }
+
+    // ------------------------------------------------------------------ files
+
+    public string DownloadDirectory
+    {
+        get
+        {
+            var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            return Directory.Exists(downloads) ? downloads : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        }
+    }
+
+    public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken) =>
+        Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var dialog = new MessageWindow(
+                Ui.Get("Viewer_FileConfirm_Title"), Ui.Format("Viewer_FileConfirm_Text", fileName, FormatSize(size), DownloadDirectory),
+                Ui.Get("Viewer_FileAccept"), Ui.Get("Viewer_FileDecline"), answered: yes => answer.TrySetResult(yes));
+            await using var registration = cancellationToken.Register(() => Dispatcher.UIThread.Post(dialog.Close));
+            await dialog.ShowDialog(this);
+            return await answer.Task;
+        });
+
+    public void OnProgress(string fileName, long done, long total) => Dispatcher.UIThread.Post(() =>
+    {
+        _fileProgress.Text = Ui.Format("Viewer_FileProgress", fileName, total == 0 ? 100 : done * 100 / total);
+        _fileProgress.IsVisible = done < total;
+    });
+
+    public void OnFileReceived(string path) => Dispatcher.UIThread.Post(() =>
+    {
+        _fileProgress.IsVisible = false;
+        AddChatLine(Ui.Get("App_Title"), Ui.Format("Viewer_FileReceived", path));
+    });
+
+    public void OnTransferFailed(string fileName, string reason) => Dispatcher.UIThread.Post(() =>
+    {
+        _fileProgress.IsVisible = false;
+        AddChatLine(Ui.Get("App_Title"), Ui.Format("Viewer_FileFailed", fileName, reason));
+    });
+
+    private async Task SendFileAsync()
+    {
+        if (!_session.IsReady)
+        {
+            return;
+        }
+
+        var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false });
+        if (picked.Count == 0 || picked[0].TryGetLocalPath() is not { } path)
+        {
+            return;
+        }
+
+        var name = Path.GetFileName(path);
+        AddChatLine(Ui.Get("Viewer_ChatYou"), Ui.Format("Viewer_FileOffering", name));
+        bool sent;
+        try
+        {
+            sent = await _files.SendFileAsync(path, _closing.Token);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException or ObjectDisposedException)
+        {
+            sent = false;
+        }
+
+        if (Volatile.Read(ref _disposed) == 0)
+        {
+            AddChatLine(Ui.Get("App_Title"), Ui.Format(sent ? "Viewer_FileSent" : "Viewer_FileNotSent", name));
+        }
+    }
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        < 1024 * 1024 => string.Format(CultureInfo.CurrentCulture, "{0:0.#} KB", bytes / 1024d),
+        _ => string.Format(CultureInfo.CurrentCulture, "{0:0.#} MB", bytes / 1024d / 1024d),
+    };
 
     // ------------------------------------------------------------------ helpers
 
