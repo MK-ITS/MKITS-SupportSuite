@@ -59,4 +59,20 @@ tasks.test {
     useTestNG()
     // The shared end-to-end test vector (also checked by C# and TypeScript).
     systemProperty("mkits.testVectors", rootProject.file("../proto/testvectors").absolutePath)
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+
+    // Print the totals and fail if no test ran at all (a misconfigured test framework would otherwise pass silently).
+    afterSuite(
+        KotlinClosure2<TestDescriptor, TestResult, Unit>({ suite, result ->
+            if (suite.parent == null) {
+                println("Tests: ${result.testCount} run, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped")
+                if (result.testCount == 0L) {
+                    throw GradleException("No tests ran.")
+                }
+            }
+        }),
+    )
 }
