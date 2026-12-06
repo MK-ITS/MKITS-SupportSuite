@@ -416,6 +416,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Gradle 8.14 runs on JDK 17–24; the runner's default JDK can be newer. Use the image's JDK 21 (or 17).
+      - name: Select JDK
+        run: |
+          jdk="${JAVA_HOME_21_X64:-${JAVA_HOME_17_X64:-}}"
+          [ -n "$jdk" ] || { echo "::error::no JDK 21 or 17 on the runner"; exit 1; }
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          "$jdk/bin/java" -version
+
       - name: Test, lint and build
         working-directory: android
         run: ./gradlew --no-daemon --stacktrace :core:test :app:lintDebug :app:assembleDebug
