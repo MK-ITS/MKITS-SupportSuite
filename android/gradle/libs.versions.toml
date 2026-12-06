@@ -9,8 +9,8 @@ agp = "8.13.0"
 kotlin = "2.2.20"
 coroutines = "1.10.2"
 okhttp = "4.12.0"
-protobuf = "4.31.1"
-protobufPlugin = "0.9.5"
+protobuf = "4.36.2"
+protobufPlugin = "0.10.1"
 testng = "7.11.0"
 
 [libraries]
