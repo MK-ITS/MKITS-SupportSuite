@@ -360,7 +360,7 @@ class AgentSession(
             val scheme = when (server.scheme?.lowercase()) {
                 "https" -> "wss"
                 "http" -> "ws"
-                else -> throw IllegalArgumentException("The server address must start with https://")
+                else -> throw IllegalArgumentException("The server address must start with https:// (http:// only for development servers).")
             }
 
             val host = server.host ?: throw IllegalArgumentException("The server address has no host.")

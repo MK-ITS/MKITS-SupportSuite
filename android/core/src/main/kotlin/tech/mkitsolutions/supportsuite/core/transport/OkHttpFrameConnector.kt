@@ -65,7 +65,8 @@ class OkHttpFrameConnector(
 }
 
 private class OkHttpFrameConnection : FrameConnection {
-    private val incoming = Channel<Frame>(Channel.UNLIMITED)
+    // Bounded: a peer that floods frames faster than the session handles them is disconnected instead of filling memory.
+    private val incoming = Channel<Frame>(MAX_QUEUED_FRAMES)
 
     @Volatile
     private var socket: WebSocket? = null
@@ -79,10 +80,14 @@ private class OkHttpFrameConnection : FrameConnection {
             return
         }
 
-        try {
-            incoming.trySend(Frame.parseFrom(bytes.toByteArray()))
+        val frame = try {
+            Frame.parseFrom(bytes.toByteArray())
         } catch (e: InvalidProtocolBufferException) {
-            // malformed message from the network: ignored (forward compatibility, hostile input)
+            return // malformed message from the network: ignored (forward compatibility, hostile input)
+        }
+
+        if (incoming.trySend(frame).isFailure && !incoming.isClosedForSend) {
+            close() // the queue is full: drop the connection rather than buffer without limit
         }
     }
 
@@ -102,5 +107,9 @@ private class OkHttpFrameConnection : FrameConnection {
     override fun close() {
         socket?.close(1000, null)
         incoming.close()
+    }
+
+    private companion object {
+        const val MAX_QUEUED_FRAMES = 256
     }
 }

@@ -78,8 +78,8 @@ class MainActivity : Activity() {
         val serverText = server.text.toString().trim()
         val codeText = code.text.toString().filterNot { it.isWhitespace() }
         val uri = runCatching { URI(serverText) }.getOrNull()
-        val scheme = uri?.scheme?.lowercase()
-        if (uri == null || uri.host.isNullOrEmpty() || (scheme != "https" && scheme != "http")) {
+        // https only: Android blocks unencrypted connections for apps anyway (no cleartext traffic allowed).
+        if (uri == null || uri.host.isNullOrEmpty() || uri.scheme?.lowercase() != "https") {
             server.error = getString(R.string.invalid_server)
             return
         }

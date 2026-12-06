@@ -172,8 +172,9 @@ internal object Hkdf {
  */
 class SessionCipher internal constructor(sessionId: String, sendKey: ByteArray, receiveKey: ByteArray) : Closeable {
     private val sessionIdBytes = sessionId.toByteArray(Charsets.UTF_8)
-    private val sendKey = sendKey.copyOf()
-    private val receiveKey = receiveKey.copyOf()
+    // Own copies; the caller's arrays are wiped below (distinct names avoid any doubt which array is meant).
+    private val sendKeyBytes = sendKey.copyOf()
+    private val receiveKeyBytes = receiveKey.copyOf()
     private val lastSent = HashMap<Int, Long>()
     private val lastReceived = HashMap<Int, Long>()
     private var closed = false
@@ -198,7 +199,7 @@ class SessionCipher internal constructor(sessionId: String, sendKey: ByteArray, 
         val sequence = last + 1
         lastSent[channel] = sequence
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(sendKey, "AES"), GCMParameterSpec(SessionCrypto.TAG_BITS, nonce(channel, sequence)))
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(sendKeyBytes, "AES"), GCMParameterSpec(SessionCrypto.TAG_BITS, nonce(channel, sequence)))
         cipher.updateAAD(associatedData(channel, sequence))
         return sequence to cipher.doFinal(plaintext)
     }
@@ -220,7 +221,7 @@ class SessionCipher internal constructor(sessionId: String, sendKey: ByteArray, 
 
         val plaintext = try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(receiveKey, "AES"), GCMParameterSpec(SessionCrypto.TAG_BITS, nonce(channel, sequence)))
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(receiveKeyBytes, "AES"), GCMParameterSpec(SessionCrypto.TAG_BITS, nonce(channel, sequence)))
             cipher.updateAAD(associatedData(channel, sequence))
             cipher.doFinal(ciphertext)
         } catch (e: AEADBadTagException) {
@@ -234,8 +235,8 @@ class SessionCipher internal constructor(sessionId: String, sendKey: ByteArray, 
     @Synchronized
     override fun close() {
         closed = true
-        sendKey.fill(0)
-        receiveKey.fill(0)
+        sendKeyBytes.fill(0)
+        receiveKeyBytes.fill(0)
     }
 
     private fun nonce(channel: Int, sequence: Long): ByteArray =
