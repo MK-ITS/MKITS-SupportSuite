@@ -5,7 +5,7 @@
 # Licenses: THIRD-PARTY-NOTICES.md.
 
 [versions]
-agp = "8.13.0"
+agp = "9.5.3"
 kotlin = "2.2.20"
 coroutines = "1.10.2"
 okhttp = "4.12.0"
