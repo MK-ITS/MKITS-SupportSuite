@@ -62,6 +62,14 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
     /// <summary>The session is recorded by its agent (ADR-0031); fixed when the session goes live.</summary>
     public bool Recording { get; set; }
 
+    private int _recordingRejectionLogged;
+
+    /// <summary>
+    /// <c>true</c> the first time only: the first rejected recording chunk is logged as a warning, later ones at debug
+    /// level. Thread-safe without <c>Gate</c> – the agent's and the viewers' frames are handled concurrently.
+    /// </summary>
+    public bool FirstRecordingRejection() => Interlocked.Exchange(ref _recordingRejectionLogged, 1) == 0;
+
     public Guid OwnerUserId { get; } = ownerUserId;
 
     public SemaphoreSlim Gate { get; } = new(1, 1);

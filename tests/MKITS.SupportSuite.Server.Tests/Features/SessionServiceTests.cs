@@ -277,6 +277,23 @@ public sealed class SessionServiceTests : IDisposable
     }
 
     [Fact]
+    public void ViewerTickets_PerUserLimit_DropsTheOldest_AndLeavesOthersAlone()
+    {
+        var sessionId = Guid.NewGuid();
+        var others = _tickets.Issue(sessionId, _otherSupporter, TimeSpan.FromMinutes(1));
+        var issued = new List<string>();
+        for (var i = 0; i < ViewerTicketStore.MaxTicketsPerUser + 5; i++)
+        {
+            issued.Add(_tickets.Issue(sessionId, _supporter, TimeSpan.FromMinutes(1)));
+            _time.Advance(TimeSpan.FromMilliseconds(10)); // keeps the issue order visible in the expiry
+        }
+
+        Assert.All(issued.Take(5), t => Assert.Null(_tickets.Redeem(t)));
+        Assert.All(issued.Skip(5), t => Assert.NotNull(_tickets.Redeem(t)));
+        Assert.NotNull(_tickets.Redeem(others));
+    }
+
+    [Fact]
     public async Task ViewerTicket_Expires()
     {
         var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;

@@ -844,7 +844,15 @@ public sealed partial class SessionHub : IDisposable
         if (!live.Recording || !ReferenceEquals(live.Agent, from) || data.SessionId != live.WireId
             || await _recordings.AppendAsync(live.Id, data, cancellationToken).ConfigureAwait(false) == RecordingAppendResult.Rejected)
         {
-            LogRecordingChunkRejected(_logger, live.WireId);
+            // Once per session as a warning: a misbehaving agent must not flood the log (security review F7).
+            if (live.FirstRecordingRejection())
+            {
+                LogRecordingChunkRejected(_logger, live.WireId);
+            }
+            else
+            {
+                LogRecordingChunkRejectedAgain(_logger, live.WireId);
+            }
         }
     }
 
@@ -852,7 +860,7 @@ public sealed partial class SessionHub : IDisposable
     {
         try
         {
-            await _recordings.CompleteAsync(live.Id).ConfigureAwait(false);
+            await _recordings.EndSessionAsync(live.Id).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or Microsoft.EntityFrameworkCore.DbUpdateException or InvalidOperationException)
         {
@@ -1024,6 +1032,9 @@ public sealed partial class SessionHub : IDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Recording chunk of session {SessionId} rejected (not recorded, wrong session or out of order)")]
     private static partial void LogRecordingChunkRejected(ILogger logger, string sessionId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Another recording chunk of session {SessionId} rejected")]
+    private static partial void LogRecordingChunkRejectedAgain(ILogger logger, string sessionId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Ignored {Frame} frame from {Role}")]
     private static partial void LogIgnoredFrame(ILogger logger, Frame.BodyOneofCase frame, PeerRole role);

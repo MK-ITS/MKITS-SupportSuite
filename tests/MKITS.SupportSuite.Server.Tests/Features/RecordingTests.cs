@@ -143,6 +143,46 @@ public sealed class RecordingTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Store_RestartingAgent_CannotGetAroundTheLimits()
+    {
+        var store = _factory.Services.GetRequiredService<RecordingStore>();
+        var key = _factory.Services.GetRequiredService<RecordingKeyStore>().Current();
+        var sessionId = Guid.NewGuid();
+
+        // The size limit (2 MiB here) counts every recording of the session: a restart starts no new budget.
+        using (var first = RecordingCrypto.Seal(sessionId.ToString(), key))
+        {
+            Assert.Equal(RecordingAppendResult.Stored, await store.AppendAsync(sessionId, Chunk(first, sessionId, 700_000, header: true), CancellationToken.None));
+            Assert.Equal(RecordingAppendResult.Stored, await store.AppendAsync(sessionId, Chunk(first, sessionId, 700_000, header: false), CancellationToken.None));
+        }
+
+        using (var restarted = RecordingCrypto.Seal(sessionId.ToString(), key))
+        {
+            Assert.Equal(RecordingAppendResult.Stored, await store.AppendAsync(sessionId, Chunk(restarted, sessionId, 500_000, header: true), CancellationToken.None));
+            Assert.Equal(RecordingAppendResult.Truncated, await store.AppendAsync(sessionId, Chunk(restarted, sessionId, 500_000, header: false), CancellationToken.None));
+        }
+
+        // At most MaxRecordingsPerSession recordings per session.
+        var other = Guid.NewGuid();
+        var results = new List<RecordingAppendResult>();
+        for (var i = 0; i <= RecordingStore.MaxRecordingsPerSession; i++)
+        {
+            using var sealer = RecordingCrypto.Seal(other.ToString(), key);
+            results.Add(await store.AppendAsync(other, Chunk(sealer, other, 100, header: true), CancellationToken.None));
+        }
+
+        Assert.All(results.Take(RecordingStore.MaxRecordingsPerSession), r => Assert.Equal(RecordingAppendResult.Stored, r));
+        Assert.Equal(RecordingAppendResult.Rejected, results[^1]);
+
+        // A new session of the same agent starts fresh once the old one is over.
+        await store.EndSessionAsync(other);
+        using var fresh = RecordingCrypto.Seal(other.ToString(), key);
+        Assert.Equal(RecordingAppendResult.Stored, await store.AppendAsync(other, Chunk(fresh, other, 100, header: true), CancellationToken.None));
+        await store.EndSessionAsync(other);
+        await store.EndSessionAsync(sessionId);
+    }
+
+    [Fact]
     public async Task Retention_DeletesExpiredRecordings_WithTheirFiles()
     {
         var store = _factory.Services.GetRequiredService<RecordingStore>();
