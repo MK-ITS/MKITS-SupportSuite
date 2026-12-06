@@ -845,14 +845,13 @@ public sealed partial class SessionHub : IDisposable
             || await _recordings.AppendAsync(live.Id, data, cancellationToken).ConfigureAwait(false) == RecordingAppendResult.Rejected)
         {
             // Once per session as a warning: a misbehaving agent must not flood the log (security review F7).
-            if (live.RecordingRejectionLogged)
+            if (live.FirstRecordingRejection())
             {
-                LogRecordingChunkRejectedAgain(_logger, live.WireId);
+                LogRecordingChunkRejected(_logger, live.WireId);
             }
             else
             {
-                live.RecordingRejectionLogged = true;
-                LogRecordingChunkRejected(_logger, live.WireId);
+                LogRecordingChunkRejectedAgain(_logger, live.WireId);
             }
         }
     }
