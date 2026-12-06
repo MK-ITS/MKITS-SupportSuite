@@ -86,7 +86,8 @@ private class OkHttpFrameConnection : FrameConnection {
             return // malformed message from the network: ignored (forward compatibility, hostile input)
         }
 
-        if (incoming.trySend(frame).isFailure && !incoming.isClosedForSend) {
+        val result = incoming.trySend(frame)
+        if (result.isFailure && !result.isClosed) {
             close() // the queue is full: drop the connection rather than buffer without limit
         }
     }
