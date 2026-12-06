@@ -14,10 +14,13 @@ from the browser with a one-time `mkits-viewer://` link (ADR-0032) – no login 
 Running from source: `dotnet run --project src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop` registers the handler
 (pointing at the build output) and shows how sessions are opened; then use *Desktop viewer* in the web UI.
 
-Packaging: a self-contained single-file `mkits-viewer.exe` (Windows x64) and AppImages (`APP=viewer
-deploy/linux/build-appimage.sh`, x86_64 and arm64) are built in CI and in the server image (`/app/agents/<platform>/MKITS-Viewer.*`,
-overridable in `/data/agents`), offered to supporters at `/downloads/viewer/{windows-x64|linux-x64|linux-arm64}` and
-attached to releases.
+Packaging: a self-contained single-file `mkits-viewer.exe` (Windows x64) and AppImages for x86_64 and arm64 are built in
+CI and in the server image (`/app/agents/<platform>/MKITS-Viewer.*`, overridable in `/data/agents`), offered to supporters
+at `/downloads/viewer/{windows-x64|linux-x64|linux-arm64}` and attached to releases. AppImage build:
+
+```bash
+APP=viewer deploy/linux/build-appimage.sh artifacts/linux            # TARGET_ARCH=arm64 for 64-bit ARM
+```
 
 Shared with the rest of the suite (Common): `Viewer/ViewerLaunchLink` (the link the server builds and the app parses),
 `Transport/FrameSocket`, `Crypto/SessionCrypto` and `Crypto/DeviceSignatures`.
