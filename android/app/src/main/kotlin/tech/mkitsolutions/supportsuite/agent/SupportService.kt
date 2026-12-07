@@ -9,15 +9,19 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.OpenableColumns
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,6 +29,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import tech.mkitsolutions.supportsuite.core.clipboard.ClipboardHandler
+import tech.mkitsolutions.supportsuite.core.files.FileTransferHandler
+import tech.mkitsolutions.supportsuite.core.files.OutgoingFile
 import tech.mkitsolutions.supportsuite.core.input.TouchInputHandler
 import tech.mkitsolutions.supportsuite.core.screen.ScreenStreamer
 import tech.mkitsolutions.supportsuite.core.session.AgentSession
@@ -32,6 +40,7 @@ import tech.mkitsolutions.supportsuite.core.session.AgentSessionOptions
 import tech.mkitsolutions.supportsuite.core.session.ChatHandler
 import tech.mkitsolutions.supportsuite.core.transport.OkHttpFrameConnector
 import tech.mkitsolutions.supportsuite.protocol.v0.MachineInfo
+import java.io.IOException
 import java.net.URI
 
 /**
@@ -58,6 +67,7 @@ class SupportService : Service() {
             ACTION_START -> start(intent)
             ACTION_END -> scope.launch { session?.end() }
             ACTION_CAPTURE -> startCapture(intent)
+            ACTION_SEND_FILE -> intent.data?.let { sendFile(it) }
         }
 
         if (sessionJob?.isActive != true && intent?.action != ACTION_START) {
@@ -72,6 +82,7 @@ class SupportService : Service() {
         streamer?.close()
         scope.cancel()
         SessionController.answerConsent(false)
+        SessionController.answerFile(false)
         SessionController.stopped()
         super.onDestroy()
     }
@@ -91,9 +102,16 @@ class SupportService : Service() {
         val screenStreamer = ScreenStreamer(screen, scope)
         streamer = screenStreamer
         val injector = SessionInjector(this)
+        val files = FileTransferHandler(DownloadsFileUi(this), scope)
+        fileHandler = files
+        val clipboard = ClipboardHandler { text ->
+            // Writing the clipboard is allowed in the background (reading is not); Android shows its own notice.
+            mainHandler.post { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("MKITS Support", text)) }
+        }
+        clipboardHandler = clipboard
         val agent = AgentSession(
             AgentSessionOptions(server, code, machineInfo(), BuildConfig.VERSION_NAME),
-            OkHttpFrameConnector(), SessionController, listOf(chat, screenStreamer, TouchInputHandler(injector)),
+            OkHttpFrameConnector(), SessionController, listOf(chat, screenStreamer, TouchInputHandler(injector), files, clipboard),
         )
         session = agent
         sessionJob = scope.launch {
@@ -102,6 +120,8 @@ class SupportService : Service() {
             } finally {
                 injector.active = false // no input after the session, whatever is still queued
                 chatHandler = null
+                fileHandler = null
+                clipboardHandler = null
                 stopCapture()
                 screenStreamer.close()
                 SessionController.stopped()
@@ -118,10 +138,11 @@ class SupportService : Service() {
                 if (state.running && allowed) {
                     val text = when {
                         state.pendingConsent != null -> getString(R.string.notification_consent)
+                        state.pendingFile != null -> getString(R.string.notification_file)
                         state.screenShared -> getString(R.string.notification_screen_shared, StatusTexts.of(this@SupportService, state))
                         else -> StatusTexts.of(this@SupportService, state)
                     }
-                    notificationManager().notify(NOTIFICATION_ID, notification(text, consent = state.pendingConsent != null))
+                    notificationManager().notify(NOTIFICATION_ID, notification(text, consent = state.pendingConsent != null || state.pendingFile != null))
                 }
             }
         }
@@ -178,6 +199,31 @@ class SupportService : Service() {
         }
     }
 
+    /** Sends a file the customer picked to every supporter allowed to receive files (each one decides). */
+    private fun sendFile(uri: Uri) {
+        val files = fileHandler ?: return
+        scope.launch {
+            val (name, size) = withContext(Dispatchers.IO) { describe(uri) } ?: return@launch
+            val sent = try {
+                withContext(Dispatchers.IO) {
+                    files.sendFile(OutgoingFile(name, size) { contentResolver.openInputStream(uri) ?: throw IOException("The file cannot be read.") })
+                }
+            } catch (e: IOException) {
+                false
+            } catch (e: SecurityException) {
+                false // access to the picked file is gone
+            }
+
+            SessionController.addNotice(getString(if (sent) R.string.file_sent else R.string.file_not_sent, name))
+        }
+    }
+
+    /** Name and size of a picked document; `null` if the provider does not tell. */
+    private fun describe(uri: Uri): Pair<String, Long>? =
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (!cursor.moveToFirst() || cursor.isNull(1)) null else (cursor.getString(0) ?: "file") to cursor.getLong(1)
+        }
+
     private fun stopCapture() {
         val running = capture ?: return
         capture = null
@@ -218,6 +264,7 @@ class SupportService : Service() {
         private const val ACTION_START = "tech.mkitsolutions.supportsuite.agent.START"
         private const val ACTION_END = "tech.mkitsolutions.supportsuite.agent.END"
         private const val ACTION_CAPTURE = "tech.mkitsolutions.supportsuite.agent.CAPTURE"
+        private const val ACTION_SEND_FILE = "tech.mkitsolutions.supportsuite.agent.SEND_FILE"
         private const val EXTRA_RESULT_CODE = "resultCode"
         private const val EXTRA_GRANT = "grant"
         private const val EXTRA_SERVER = "server"
@@ -229,6 +276,19 @@ class SupportService : Service() {
         @Volatile
         var chatHandler: ChatHandler? = null
             private set
+
+        /** The clipboard of the running session (to send the customer's clipboard on request). */
+        @Volatile
+        var clipboardHandler: ClipboardHandler? = null
+            private set
+
+        @Volatile
+        private var fileHandler: FileTransferHandler? = null
+
+        /** Sends a document the customer picked (ACTION_OPEN_DOCUMENT) in the running session. */
+        fun sendFile(context: Context, uri: Uri) {
+            context.startService(Intent(context, SupportService::class.java).setAction(ACTION_SEND_FILE).setData(uri))
+        }
 
         fun start(context: Context, server: String, code: String) {
             context.startForegroundService(

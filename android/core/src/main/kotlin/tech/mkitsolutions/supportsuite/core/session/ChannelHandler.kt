@@ -9,6 +9,9 @@ import tech.mkitsolutions.supportsuite.protocol.v0.SessionPayload
 interface SessionContext {
     /** Encrypts and sends a payload to one viewer, or to every ready viewer allowed to receive it when [viewerId] is `null`. */
     suspend fun send(viewerId: String?, payload: SessionPayload)
+
+    /** The ready viewers that may receive [payload] (keys exchanged, permission for its channel). */
+    fun recipientsOf(payload: SessionPayload): List<String> = emptyList()
 }
 
 /** A feature (chat, later screen, input, files): gets the decrypted payloads of its channels. */

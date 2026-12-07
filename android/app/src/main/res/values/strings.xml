@@ -57,4 +57,18 @@
     <string name="control_on">Remote control is on: a supporter with control rights can tap and type.</string>
     <string name="control_off">Remote control is off: supporters can only watch. To allow it, tap “Enable remote control” and switch on “MKITS Support remote control”. If Android says the setting is restricted: App info → ⋮ → Allow restricted settings, then try again.</string>
     <string name="enable_control">Enable remote control</string>
+    <string name="file_title">Receive a file?</string>
+    <string name="file_text">The supporter wants to send you “%1$s” (%2$s). It will be saved in Downloads/MKITS Support. Only open files you expect.</string>
+    <string name="file_accept">Accept</string>
+    <string name="file_decline">Decline</string>
+    <string name="file_received">File saved: %1$s</string>
+    <string name="file_failed">The file “%1$s” could not be received.</string>
+    <string name="file_cancelled">The file “%1$s” was cancelled.</string>
+    <string name="file_sent">File “%1$s” sent.</string>
+    <string name="file_not_sent">The file “%1$s” was not sent (declined, or no supporter may receive files).</string>
+    <string name="send_file">Send file</string>
+    <string name="send_clipboard">Send clipboard</string>
+    <string name="clipboard_sent">Clipboard sent to the supporter.</string>
+    <string name="clipboard_not_sent">Clipboard not sent (empty, too long, or no supporter may use the clipboard).</string>
+    <string name="notification_file">A supporter wants to send you a file – open the app to answer.</string>
 </resources>

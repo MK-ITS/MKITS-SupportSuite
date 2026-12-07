@@ -12,8 +12,11 @@ import tech.mkitsolutions.supportsuite.core.session.AgentStatus
 import tech.mkitsolutions.supportsuite.core.session.AgentUserInterface
 import tech.mkitsolutions.supportsuite.core.session.ConsentPrompt
 
-/** One line in the chat view. */
+/** One line in the chat view; [author] is empty for notices of the app (e.g. a received file). */
 data class ChatLine(val author: String, val text: String, val fromCustomer: Boolean)
+
+/** A supporter wants to send a file; the customer decides. */
+class FilePrompt(val fileName: String, val size: Long)
 
 /** Everything the screen shows about the session. */
 data class SessionUiState(
@@ -24,6 +27,7 @@ data class SessionUiState(
     val securityCodes: Map<String, String> = emptyMap(),
     val chat: List<ChatLine> = emptyList(),
     val pendingConsent: ConsentPrompt? = null,
+    val pendingFile: FilePrompt? = null,
     /** The customer allowed screen capture and it is running (Android asks separately, after the consent). */
     val screenShared: Boolean = false,
     /** The customer enabled the accessibility service: supporters with *control* can tap and type. */
@@ -43,14 +47,19 @@ object SessionController : AgentUserInterface {
     @Volatile
     private var consentAnswer: CompletableDeferred<Boolean>? = null
 
+    @Volatile
+    private var fileAnswer: CompletableDeferred<Boolean>? = null
+
     /** A new session starts: forget the previous one. */
     fun reset() {
         consentAnswer?.complete(false)
         consentAnswer = null
+        fileAnswer?.complete(false)
+        fileAnswer = null
         mutableState.value = SessionUiState(running = true, controlAvailable = ControlService.instance != null)
     }
 
-    fun stopped() = mutableState.update { it.copy(running = false, pendingConsent = null, supporters = emptyList(), screenShared = false) }
+    fun stopped() = mutableState.update { it.copy(running = false, pendingConsent = null, pendingFile = null, supporters = emptyList(), screenShared = false) }
 
     fun screenShared(shared: Boolean) = mutableState.update { it.copy(screenShared = shared) }
 
@@ -62,6 +71,31 @@ object SessionController : AgentUserInterface {
     }
 
     fun addChat(line: ChatLine) = mutableState.update { it.copy(chat = (it.chat + line).takeLast(MAX_CHAT_LINES)) }
+
+    /** A short notice of the app in the chat view (file received, clipboard sent …). */
+    fun addNotice(text: String) = addChat(ChatLine("", text, fromCustomer = false))
+
+    /** The customer's answer to the open file question; anything but an explicit "accept" declines. */
+    fun answerFile(accepted: Boolean) {
+        fileAnswer?.complete(accepted)
+    }
+
+    /** Asks whether to accept an incoming file; one question at a time (an older one counts as declined). */
+    suspend fun requestFile(prompt: FilePrompt): Boolean {
+        val answer = CompletableDeferred<Boolean>()
+        fileAnswer?.complete(false)
+        fileAnswer = answer
+        mutableState.update { it.copy(pendingFile = prompt) }
+        try {
+            return answer.await()
+        } finally {
+            if (fileAnswer === answer) {
+                fileAnswer = null
+            }
+
+            mutableState.update { if (it.pendingFile === prompt) it.copy(pendingFile = null) else it }
+        }
+    }
 
     override fun onStatusChanged(status: AgentStatus, detail: String?) =
         mutableState.update { it.copy(status = status, detail = detail) }

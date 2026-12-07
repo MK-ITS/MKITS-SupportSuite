@@ -151,6 +151,11 @@ class AgentSession(
         }
     }
 
+    override fun recipientsOf(payload: SessionPayload): List<String> {
+        val required = ViewerPermission.requiredFor(PayloadChannels.channelOf(payload).number)
+        return viewers.values.filter { it.cipher != null && it.permissions.containsAll(required) }.map { it.id }
+    }
+
     override suspend fun send(viewerId: String?, payload: SessionPayload) {
         val socket = connection ?: return
         val id = sessionId ?: return
