@@ -6,23 +6,9 @@ How a release is made: [docs/releasing.md](docs/releasing.md).
 
 ## [Unreleased]
 
-### Added
-
-- Desktop viewer **MKITS Viewer** for Windows and Linux (x86_64, arm64), started from the web UI with a one-time
-  `mkits-viewer://` link (no separate login), trust prompt per server; screen, input, monitors, quality, special keys,
-  chat, files and clipboard. Downloads on the *Sessions* page and as release assets (ADR-0032).
-- Session recording: per device group (*Off*, *Optional*, *Required*) and for ad-hoc sessions, encrypted to the
-  server's recording key, player for Admins, retention (ADR-0031).
-
-### Security
-
-- Follow-up security review (`docs/security-review.md`, F5–F7): a session's recording size limit now covers agent
-  restarts (at most 8 recordings per session), at most 20 outstanding viewer tickets per user, rejected recording
-  chunks are logged as a warning only once per session.
-
 ## [0.1.0] - unreleased
 
-First release: self-hosted server with browser viewer, Windows and Linux clients.
+First release: self-hosted server with browser and desktop viewer, Windows and Linux clients.
 
 ### Server
 
@@ -37,6 +23,11 @@ First release: self-hosted server with browser viewer, Windows and Linux clients
 - Relay with end-to-end encryption (ECDH P-256, HKDF, AES-256-GCM), security code for comparison, per-channel
   permission checks.
 - Tamper-evident audit log with CSV export, health endpoints, Prometheus metrics (`/metrics`).
+- Session recording: per device group (*Off*, *Optional*, *Required*) and for ad-hoc sessions, recorded by the agent
+  and encrypted to the server's recording key, player for Admins, retention (ADR-0031).
+- Code-level security review against OWASP ASVS, plus a follow-up review of the later features
+  (`docs/security-review.md`): GitHub Actions pinned to commit SHAs, recording size limits that survive agent
+  restarts, at most 20 outstanding viewer tickets per user.
 - Web UI and all texts in English and German.
 
 ### Browser viewer
@@ -44,6 +35,12 @@ First release: self-hosted server with browser viewer, Windows and Linux clients
 - Screen with H.264 (WebCodecs) or JPEG, monitor selection, picture quality, 1:1 view, mouse and keyboard, special
   keys.
 - Chat, file transfer both ways, clipboard, terminals (user and admin).
+
+### Desktop viewer
+
+- **MKITS Viewer** for Windows and Linux (x86_64, arm64), started from the web UI with a one-time `mkits-viewer://`
+  link (no separate login), trust prompt per server; screen, input, monitors, quality, special keys, chat, files and
+  clipboard. Downloads on the *Sessions* page and as release assets (ADR-0032).
 
 ### Windows client and agent
 
@@ -60,7 +57,7 @@ First release: self-hosted server with browser viewer, Windows and Linux clients
 
 ### Known limitations
 
-- No Android agent, native viewer or session recording yet.
+- No Android agent yet: it is in development (`android/`) and not part of this release.
 - The Windows EXE is not Authenticode-signed unless the operator signs it (SmartScreen warns, ADR-0009).
 - No external penetration test yet ([security review](https://github.com/MK-ITS/MKITS-SupportSuite/blob/main/docs/security-review.md)).
 
