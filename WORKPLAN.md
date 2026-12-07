@@ -342,4 +342,4 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 | 2026-12-05 | PR #104 merged. Phase 13.1 step 4 (PR #105): desktop viewer packaging – EXE and AppImages in the server image and releases, `/downloads/viewer/{platform}` for supporters, CI smoke tests, supporter guide; 13.1 done. |
 | 2026-12-06 | PR #105 merged. Phase 13.3 (PR #106): follow-up security review of the features since PR #62 – recordings limited over agent restarts, viewer tickets per user, rejected recording chunks no longer flood the log. |
 | 2026-12-06 | PR #106 merged. Phase 12.1 step 1 (PR #107): Android agent – ADR-0033, Gradle project with JVM-tested `core` (protocol from `/proto`, E2E crypto against the shared vector, `AgentSession`), app with code entry, consent, chat and foreground service, CI job. |
-| 2026-12-07 | PR #107 merged. Phase 12.1 step 2 (PR #108): Android agent reconnects with the resume token after a lost connection; 12.1 done. |
+| 2026-12-07 | PR #107 merged. Phase 12.1 step 2 (PR #114): Android agent reconnects with the resume token after a lost connection; 12.1 done. |
