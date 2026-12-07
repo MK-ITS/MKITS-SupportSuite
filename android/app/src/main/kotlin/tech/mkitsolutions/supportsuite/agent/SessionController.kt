@@ -26,6 +26,8 @@ data class SessionUiState(
     val pendingConsent: ConsentPrompt? = null,
     /** The customer allowed screen capture and it is running (Android asks separately, after the consent). */
     val screenShared: Boolean = false,
+    /** The customer enabled the accessibility service: supporters with *control* can tap and type. */
+    val controlAvailable: Boolean = false,
 )
 
 /**
@@ -45,12 +47,14 @@ object SessionController : AgentUserInterface {
     fun reset() {
         consentAnswer?.complete(false)
         consentAnswer = null
-        mutableState.value = SessionUiState(running = true)
+        mutableState.value = SessionUiState(running = true, controlAvailable = ControlService.instance != null)
     }
 
     fun stopped() = mutableState.update { it.copy(running = false, pendingConsent = null, supporters = emptyList(), screenShared = false) }
 
     fun screenShared(shared: Boolean) = mutableState.update { it.copy(screenShared = shared) }
+
+    fun controlAvailable(available: Boolean) = mutableState.update { it.copy(controlAvailable = available) }
 
     /** The customer's answer to the open question; anything but an explicit "allow" denies. */
     fun answerConsent(granted: Boolean) {

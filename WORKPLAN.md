@@ -226,7 +226,7 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 ### Phase 12 – Android agent (Kotlin, 10+)
 - [x] 12.1 App skeleton, foreground service, server connection, shared protocol – ADR-0033; step 1: Gradle project `android/` (`core` on the JVM: generated protocol, E2E crypto checked against the shared test vector, OkHttp transport, `AgentSession` with consent, keys per supporter, chat; `app`: code entry, consent dialog, foreground service, EN/DE), CI job *Android agent*; step 2: reconnect with the one-time resume token (55 s window, backoff), customer can end while reconnecting
 - [x] 12.2 MediaProjection + MediaCodec H.264 – step 1: screen sharing after the consent and Android's capture dialog (whole screen), MediaProjection → `ImageReader` → JPEG, `ScreenStreamer` in `core` with flow control, rotation, re-share after a stop; step 2: H.264 via MediaCodec (codec negotiation per ADR-0027 in `core`, one encoder per supporter fed through its input surface, ≤ 2 streams, JPEG otherwise)
-- [ ] 12.3 Input via AccessibilityService
+- [x] 12.3 Input via AccessibilityService – `TouchInputHandler` in `core` (left button = finger: one stroke per press with its real timing, injected on release; right/back = Back, middle = Home, wheel = swipe, typed characters and Ctrl+A/C/X/V into the focused text field, Win/Alt+Tab/PrintScreen = Home/Recents/screenshot); `ControlService` (accessibility service the customer enables in Android's settings, gestures + text actions only, inactive outside a session)
 - [ ] 12.4 Consent UI, permission onboarding, chat/file/clipboard
 - [ ] 12.5 Signed APK, download from own server
 
@@ -345,3 +345,4 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 | 2026-12-07 | PR #107 merged. Phase 12.1 step 2 (PR #114): Android agent reconnects with the resume token after a lost connection; 12.1 done. |
 | 2026-12-07 | PR #114 merged. Phase 12.2 step 1 (PR #116): Android agent shares the screen – MediaProjection after the consent and Android's capture dialog, JPEG stream with flow control (`ScreenStreamer`). |
 | 2026-12-07 | PR #116 merged. Phase 12.2 step 2 (PR #117): Android agent streams H.264 (MediaCodec per supporter, keyframe by a new encoder, JPEG when no encoder is free); 12.2 done. |
+| 2026-12-07 | PR #117 merged. Phase 12.3 (PR #118): Android agent takes input – mouse and keyboard become gestures, Back/Home/Recents and text edits through an accessibility service the customer enables. |

@@ -25,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import tech.mkitsolutions.supportsuite.core.input.TouchInputHandler
 import tech.mkitsolutions.supportsuite.core.screen.ScreenStreamer
 import tech.mkitsolutions.supportsuite.core.session.AgentSession
 import tech.mkitsolutions.supportsuite.core.session.AgentSessionOptions
@@ -89,15 +90,17 @@ class SupportService : Service() {
         chatHandler = chat
         val screenStreamer = ScreenStreamer(screen, scope)
         streamer = screenStreamer
+        val injector = SessionInjector(this)
         val agent = AgentSession(
             AgentSessionOptions(server, code, machineInfo(), BuildConfig.VERSION_NAME),
-            OkHttpFrameConnector(), SessionController, listOf(chat, screenStreamer),
+            OkHttpFrameConnector(), SessionController, listOf(chat, screenStreamer, TouchInputHandler(injector)),
         )
         session = agent
         sessionJob = scope.launch {
             try {
                 agent.run()
             } finally {
+                injector.active = false // no input after the session, whatever is still queued
                 chatHandler = null
                 stopCapture()
                 screenStreamer.close()

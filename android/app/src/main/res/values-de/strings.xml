@@ -52,4 +52,9 @@
     <string name="screen_shared">Ihr Bildschirm wird für den Supporter freigegeben.</string>
     <string name="screen_not_shared">Ihr Bildschirm ist nicht freigegeben. Der Supporter sieht ihn erst, wenn Sie auf „Bildschirm freigeben“ tippen und zustimmen.</string>
     <string name="notification_screen_shared">%1$s – Bildschirm freigegeben</string>
+    <string name="control_service_label">MKITS-Support-Fernsteuerung</string>
+    <string name="control_service_description">Lässt einen Supporter, den Sie in einer laufenden MKITS-Support-Sitzung zugelassen haben, auf diesem Telefon tippen, wischen und schreiben. Außerhalb einer Sitzung tut sie nichts und liest nur das Textfeld, in das sie schreibt.</string>
+    <string name="control_on">Fernsteuerung ist an: Ein Supporter mit Steuerungsrecht kann tippen und schreiben.</string>
+    <string name="control_off">Fernsteuerung ist aus: Supporter können nur zusehen. Zum Erlauben auf „Fernsteuerung aktivieren“ tippen und „MKITS-Support-Fernsteuerung“ einschalten. Meldet Android eine eingeschränkte Einstellung: App-Info → ⋮ → Eingeschränkte Einstellungen zulassen, dann erneut versuchen.</string>
+    <string name="enable_control">Fernsteuerung aktivieren</string>
 </resources>

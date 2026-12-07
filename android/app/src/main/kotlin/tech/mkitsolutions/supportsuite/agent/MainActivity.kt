@@ -14,6 +14,7 @@ import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -54,6 +55,8 @@ class MainActivity : Activity() {
     private lateinit var sessionPanel: LinearLayout
     private lateinit var screenState: TextView
     private lateinit var shareScreen: Button
+    private lateinit var controlState: TextView
+    private lateinit var enableControl: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -136,6 +139,9 @@ class MainActivity : Activity() {
         screenState.visibility = if (connected) View.VISIBLE else View.GONE
         screenState.setText(if (state.screenShared) R.string.screen_shared else R.string.screen_not_shared)
         shareScreen.visibility = if (connected && !state.screenShared) View.VISIBLE else View.GONE
+        controlState.visibility = if (state.running) View.VISIBLE else View.GONE
+        controlState.setText(if (state.controlAvailable) R.string.control_on else R.string.control_off)
+        enableControl.visibility = if (state.running && !state.controlAvailable) View.VISIBLE else View.GONE
         chatLog.text = state.chat.joinToString("\n") { "${it.author}: ${it.text}" }
         showConsent(state.pendingConsent)
     }
@@ -224,8 +230,16 @@ class MainActivity : Activity() {
         }
         sessionPanel.addView(status)
         sessionPanel.addView(supporters)
+        controlState = TextView(this)
+        enableControl = Button(this).apply {
+            setText(R.string.enable_control)
+            // Android lets only the customer switch on an accessibility service, in its settings.
+            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        }
         sessionPanel.addView(screenState)
         sessionPanel.addView(shareScreen)
+        sessionPanel.addView(controlState)
+        sessionPanel.addView(enableControl)
         sessionPanel.addView(Button(this).apply {
             setText(R.string.end_session)
             setOnClickListener { SupportService.end(this@MainActivity) }

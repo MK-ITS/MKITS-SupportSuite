@@ -24,8 +24,13 @@ frames with flow control (≤ 3 unacknowledged frames, unchanged images skipped)
 the app and the notification and can stop it in Android's status bar; "Share screen" starts it again. 12.2 step 2: H.264
 (ADR-0027) – viewers that decode it get their own `H264Encoder` (MediaCodec, fed through its input surface, SPS/PPS
 with every keyframe, a new encoder for a keyframe); at most two streams, further supporters and devices without an
-encoder get JPEG. Next: input (AccessibilityService, 12.3), files and clipboard (12.4), signed APK and download from
-the server (12.5).
+encoder get JPEG. 12.3: input – `core/input/TouchInputHandler` turns mouse and keyboard into touch input (the left
+button is a finger: one stroke from press to release, handed over on release with its real timing, so taps, long
+presses and swipes work and nothing stays pressed when a supporter leaves; right/back button = Back, middle = Home,
+wheel = swipe, characters and Ctrl+A/C/X/V go into the focused text field). The app's `ControlService` is an
+accessibility service the customer switches on in Android's settings (the app shows whether it is on and links
+there); it performs gestures and text actions only for a running session and reads no screen content except the
+focused text field. Next: files and clipboard (12.4), signed APK and download from the server (12.5).
 
 Known OS limitations (consent per session, the Accessibility Service must be enabled once): ADR-0012.
 
