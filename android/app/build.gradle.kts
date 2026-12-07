@@ -4,13 +4,13 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
+    // Kotlin is built into AGP 9 (no separate Kotlin Android plugin).
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
 }
 
 android {
     namespace = "tech.mkitsolutions.supportsuite.agent"
-    compileSdk = 36
+    compileSdk = 37 // OkHttp 5 requires it; targetSdk (runtime behaviour) stays 36
 
     defaultConfig {
         applicationId = "tech.mkitsolutions.supportsuite.agent"

@@ -20,8 +20,9 @@ byte-compatible with C# and the browser (shared test vector), testable in CI wit
 - **Protocol:** generated from `/proto` by the protobuf Gradle plugin (Java *lite* runtime, made for Android); the
   `.proto` files get `java_package` / `java_multiple_files` options (no effect on C# or TypeScript).
 - **Crypto:** the platform's JCA (ECDH P-256, HKDF-SHA256 on `HmacSHA256`, AES-256-GCM) – no extra crypto library.
-- **Libraries:** OkHttp (WebSocket), kotlinx.coroutines, protobuf-javalite – all Apache-2.0/BSD. No AndroidX for now;
-  the UI is built in code on the platform widgets.
+- **Libraries:** OkHttp (WebSocket), kotlinx.coroutines, protobuf-javalite – all Apache-2.0/BSD. The app uses no
+  AndroidX libraries itself; the UI is built in code on the platform widgets. (Since OkHttp 5, its Android variant
+  brings three small AndroidX libraries – annotation, startup, tracing, Apache-2.0 – so `android.useAndroidX` is on.)
 - **Identity:** application id and package `tech.mkitsolutions.supportsuite.agent` (fixed once APKs are published).
 - **First scope (12.1):** ad-hoc sessions entered by hand (server and code), consent dialog, end-to-end keys per
   supporter, chat, "End session" always available, a foreground service with a permanent notification. Screen
