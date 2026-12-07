@@ -416,7 +416,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Gradle 8.14 runs on JDK 17–24; the runner's default JDK can be newer. Use the image's JDK 21 (or 17).
+      # Pin the Gradle JVM to the image's JDK 21 (or 17): the runner's default JDK can be newer than Gradle supports.
       - name: Select JDK
         run: |
           jdk="${JAVA_HOME_21_X64:-${JAVA_HOME_17_X64:-}}"

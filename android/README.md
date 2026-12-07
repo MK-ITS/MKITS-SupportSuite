@@ -8,7 +8,8 @@ Windows and Linux clients. Distributed as an APK from the MKITS server (signed A
 | `core` | plain Kotlin/JVM, tested without a device: the wire protocol generated from `/proto` (Java lite), `crypto/SessionCrypto` (ECDH P-256, HKDF-SHA256, AES-256-GCM, security code – byte-compatible with C# and the browser, checked against `proto/testvectors/e2e-v0.json`), `transport` (OkHttp WebSocket, one frame per message), `session/AgentSession` (handshake, session code, consent per supporter, key exchange per supporter, payloads checked against channel and permissions), feature handlers (`ChatHandler`) |
 | `app` | the Android app: code entry, consent dialog, status, supporters with security codes, chat, *End session*; `SupportService` runs the session as a foreground service with a permanent notification. Texts in `res/values` (EN) and `res/values-de` (DE) |
 
-Build and test (JDK 17, Android SDK; CI job *Android agent*):
+Build and test (JDK 17 or newer, Android SDK; Gradle 9.6, Android Gradle plugin 9.5 with its built-in Kotlin support, all
+versions in `gradle/libs.versions.toml`; CI job *Android agent*):
 
 ```bash
 cd android

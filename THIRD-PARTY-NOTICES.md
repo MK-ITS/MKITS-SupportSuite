@@ -25,6 +25,7 @@ Every dependency must be listed here with its license. Only AGPL-compatible lice
 | Kotlin standard library | Android agent | Apache-2.0 | https://github.com/JetBrains/kotlin |
 | kotlinx.coroutines | Android agent | Apache-2.0 | https://github.com/Kotlin/kotlinx.coroutines |
 | OkHttp, Okio | Android agent (WebSocket) | Apache-2.0 | https://github.com/square/okhttp, https://github.com/square/okio |
+| AndroidX Annotation, Startup, Tracing (transitive via OkHttp) | Android agent | Apache-2.0 | https://developer.android.com/jetpack/androidx |
 | protobuf-javalite | Android agent (wire protocol) | BSD-3-Clause | https://github.com/protocolbuffers/protobuf |
 
 ## Development and test dependencies (not distributed)
