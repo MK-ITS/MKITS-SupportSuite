@@ -61,16 +61,32 @@ class H264Encoder private constructor(
         val deadline = now + WAIT_NANOS
         while (System.nanoTime() < deadline) {
             val index = codec.dequeueOutputBuffer(info, DEQUEUE_MICROS)
+            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                // Many encoders announce SPS/PPS here (csd-0/csd-1) instead of in a codec-config buffer.
+                parameterSetsOf(codec.outputFormat)?.let { config = it }
+                continue
+            }
+
             if (index < 0) {
-                continue // try again later, format or buffers changed
+                continue // try again later
             }
 
             val buffer = codec.getOutputBuffer(index)
-            val data = ByteArray(info.size)
-            buffer?.position(info.offset)
-            buffer?.get(data)
             val flags = info.flags
+            val data = if (buffer == null || info.size <= 0) {
+                null
+            } else {
+                ByteArray(info.size).also {
+                    buffer.position(info.offset)
+                    buffer.get(it)
+                }
+            }
+
             codec.releaseOutputBuffer(index, false)
+            if (data == null) {
+                continue // nothing usable in this buffer
+            }
+
             if (flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
                 config = data
                 continue
@@ -147,6 +163,18 @@ class H264Encoder private constructor(
                 codec.release()
                 null // e.g. too many encoder instances, size not supported
             }
+        }
+
+        /** SPS and PPS (Annex B) from an output format, if the encoder put them there. */
+        private fun parameterSetsOf(format: MediaFormat): ByteArray? {
+            val parts = listOf("csd-0", "csd-1").mapNotNull { key ->
+                format.getByteBuffer(key)?.let { buffer ->
+                    val copy = buffer.duplicate()
+                    ByteArray(copy.remaining()).also { copy.get(it) }
+                }
+            }
+
+            return if (parts.isEmpty()) null else parts.reduce { all, part -> all + part }
         }
 
         /** Whether an Annex B access unit contains a sequence parameter set (NAL type 7). */
