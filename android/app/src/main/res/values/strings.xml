@@ -48,4 +48,8 @@
     <string name="reason_consent_timeout">the request was not answered in time</string>
     <string name="reason_code_expired">the code expired</string>
     <string name="reason_connection_lost">the connection was lost</string>
+    <string name="share_screen">Share screen</string>
+    <string name="screen_shared">Your screen is shared with the supporter.</string>
+    <string name="screen_not_shared">Your screen is not shared. The supporter only sees it after you tap “Share screen” and allow it.</string>
+    <string name="notification_screen_shared">%1$s – screen shared</string>
 </resources>

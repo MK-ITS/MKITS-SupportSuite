@@ -225,7 +225,7 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 
 ### Phase 12 – Android agent (Kotlin, 10+)
 - [x] 12.1 App skeleton, foreground service, server connection, shared protocol – ADR-0033; step 1: Gradle project `android/` (`core` on the JVM: generated protocol, E2E crypto checked against the shared test vector, OkHttp transport, `AgentSession` with consent, keys per supporter, chat; `app`: code entry, consent dialog, foreground service, EN/DE), CI job *Android agent*; step 2: reconnect with the one-time resume token (55 s window, backoff), customer can end while reconnecting
-- [ ] 12.2 MediaProjection + MediaCodec H.264
+- [ ] 12.2 MediaProjection + MediaCodec H.264 – step 1: screen sharing after the consent and Android's capture dialog (whole screen), MediaProjection → `ImageReader` → JPEG, `ScreenStreamer` in `core` with flow control, rotation, re-share after a stop; step 2: H.264 via MediaCodec
 - [ ] 12.3 Input via AccessibilityService
 - [ ] 12.4 Consent UI, permission onboarding, chat/file/clipboard
 - [ ] 12.5 Signed APK, download from own server
@@ -343,3 +343,4 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 | 2026-12-06 | PR #105 merged. Phase 13.3 (PR #106): follow-up security review of the features since PR #62 – recordings limited over agent restarts, viewer tickets per user, rejected recording chunks no longer flood the log. |
 | 2026-12-06 | PR #106 merged. Phase 12.1 step 1 (PR #107): Android agent – ADR-0033, Gradle project with JVM-tested `core` (protocol from `/proto`, E2E crypto against the shared vector, `AgentSession`), app with code entry, consent, chat and foreground service, CI job. |
 | 2026-12-07 | PR #107 merged. Phase 12.1 step 2 (PR #114): Android agent reconnects with the resume token after a lost connection; 12.1 done. |
+| 2026-12-07 | PR #114 merged. Phase 12.2 step 1 (PR #116): Android agent shares the screen – MediaProjection after the consent and Android's capture dialog, JPEG stream with flow control (`ScreenStreamer`). |

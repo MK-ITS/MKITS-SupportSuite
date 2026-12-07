@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+package tech.mkitsolutions.supportsuite.core.screen
+
+import com.google.protobuf.ByteString
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import tech.mkitsolutions.supportsuite.core.session.ChannelHandler
+import tech.mkitsolutions.supportsuite.core.session.SessionContext
+import tech.mkitsolutions.supportsuite.protocol.v0.Monitor
+import tech.mkitsolutions.supportsuite.protocol.v0.MonitorList
+import tech.mkitsolutions.supportsuite.protocol.v0.SessionPayload
+import tech.mkitsolutions.supportsuite.protocol.v0.VideoFrame
+import java.io.Closeable
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Streams the screen to every ready supporter with flow control (docs/protocol.md §5), like `ScreenStreamer` in the C#
+ * agent core: at most [MAX_FRAMES_IN_FLIGHT] unacknowledged frames per supporter, unchanged images are not sent again
+ * (but refreshed every few seconds), frame rate and quality per supporter via `QualitySettings`, screen via
+ * `SelectMonitor`. JPEG for now (ADR-0027's fallback, which every viewer decodes); one capture per tick is shared by
+ * all supporters with the same screen and quality.
+ *
+ * Capturing may only start after the customer allowed it (Android asks separately); until then the source reports no
+ * screens. Call [sourceChanged] when that changes (capture started or stopped, screen rotated), so every supporter gets
+ * the new screen list.
+ */
+class ScreenStreamer(
+    private val source: ScreenSource,
+    private val scope: CoroutineScope,
+    private val clock: () -> Long = System::currentTimeMillis,
+) : ChannelHandler, Closeable {
+    private val viewers = ConcurrentHashMap<String, ViewerStream>()
+
+    @Volatile
+    private var context: SessionContext? = null
+    private var loop: Job? = null
+
+    override suspend fun onViewerReady(context: SessionContext, viewerId: String) {
+        val monitors = source.monitors()
+        viewers[viewerId] = ViewerStream(primaryOf(monitors))
+        context.send(viewerId, monitorList(monitors))
+        this.context = context
+        synchronized(this) {
+            if (loop == null) {
+                loop = scope.launch { run() }
+            }
+        }
+    }
+
+    override fun onViewerGone(viewerId: String) {
+        viewers.remove(viewerId)
+    }
+
+    override suspend fun handle(context: SessionContext, viewerId: String, payload: SessionPayload) {
+        val viewer = viewers[viewerId] ?: return
+        when (payload.bodyCase) {
+            SessionPayload.BodyCase.FRAME_ACK -> viewer.acknowledge(payload.frameAck.frameSequence)
+            SessionPayload.BodyCase.SELECT_MONITOR ->
+                if (source.monitors().any { it.id == payload.selectMonitor.monitorId }) {
+                    viewer.monitorId = payload.selectMonitor.monitorId
+                    viewer.forceNextFrame()
+                }
+            SessionPayload.BodyCase.QUALITY_SETTINGS -> {
+                val settings = payload.qualitySettings
+                viewer.fps = (if (settings.maxFps == 0) DEFAULT_FPS else settings.maxFps).coerceIn(1, MAX_FPS)
+                viewer.quality = if (settings.preferQuality) QUALITY_HIGH else QUALITY_NORMAL
+                viewer.forceNextFrame() // a new QualitySettings also asks for a fresh image
+            }
+            else -> Unit
+        }
+    }
+
+    /**
+     * The screens changed (capture allowed or stopped, rotation): every supporter gets the new list and a fresh image;
+     * a supporter whose screen is gone falls back to the primary one.
+     */
+    suspend fun sourceChanged() {
+        val target = context ?: return
+        val monitors = source.monitors()
+        val list = monitorList(monitors)
+        for ((viewerId, viewer) in viewers) {
+            if (monitors.none { it.id == viewer.monitorId }) {
+                viewer.monitorId = primaryOf(monitors)
+            }
+
+            viewer.forceNextFrame()
+            target.send(viewerId, list)
+        }
+    }
+
+    /** One streaming step for all supporters (the loop calls it on every tick; internal for tests). */
+    internal suspend fun tick(context: SessionContext) {
+        val now = clock()
+        val captured = HashMap<Pair<Int, Int>, EncodedFrame?>()
+        for ((viewerId, viewer) in viewers) {
+            if (!viewer.isDue(now) || viewer.inFlight >= MAX_FRAMES_IN_FLIGHT) {
+                continue
+            }
+
+            viewer.markAttempt(now)
+            val key = viewer.monitorId to viewer.quality
+            val frame = captured.getOrPut(key) { source.capture(key.first, key.second) }
+            if (frame == null || frame.data.size > MAX_IMAGE_BYTES || !viewer.shouldSend(sha256(frame.data), now)) {
+                continue
+            }
+
+            val video = VideoFrame.newBuilder()
+                .setMonitorId(key.first)
+                .setCodec(frame.codec)
+                .setKeyframe(frame.keyframe)
+                .setTimestampUs(now * 1000)
+                .setWidth(frame.width)
+                .setHeight(frame.height)
+                .setData(ByteString.copyFrom(frame.data))
+                .setFrameSequence(viewer.nextSequence())
+            context.send(viewerId, SessionPayload.newBuilder().setVideoFrame(video).build())
+        }
+    }
+
+    override fun close() {
+        synchronized(this) {
+            loop?.cancel()
+            loop = null
+        }
+        viewers.clear()
+    }
+
+    private suspend fun run() {
+        while (currentCoroutineContext().isActive) {
+            delay(1000L / MAX_FPS)
+            val target = context ?: continue
+            if (viewers.isEmpty()) {
+                continue
+            }
+
+            try {
+                tick(target)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A failing capture or send (rotation, connection just lost) must not stop the stream; next tick.
+            }
+        }
+    }
+
+    private class ViewerStream(initialMonitor: Int) {
+        @Volatile
+        var monitorId = initialMonitor
+
+        @Volatile
+        var fps = DEFAULT_FPS
+
+        @Volatile
+        var quality = QUALITY_NORMAL
+
+        private var sequence = 0L
+        private var acknowledged = 0L
+        private var lastHash: ByteArray? = null
+        private var lastSent = 0L
+        private var lastAttempt = Long.MIN_VALUE / 2
+        private var force = true
+
+        val inFlight: Long
+            @Synchronized get() = sequence - acknowledged
+
+        @Synchronized
+        fun isDue(now: Long) = now - lastAttempt >= 1000L / fps
+
+        @Synchronized
+        fun markAttempt(now: Long) {
+            lastAttempt = now
+        }
+
+        /** Unchanged images are skipped, but re-sent every few seconds (late joiners, lost frames). */
+        @Synchronized
+        fun shouldSend(hash: ByteArray, now: Long): Boolean {
+            val previous = lastHash
+            if (!force && previous != null && hash.contentEquals(previous) && now - lastSent < REFRESH_INTERVAL_MILLIS) {
+                return false
+            }
+
+            force = false
+            lastHash = hash
+            lastSent = now
+            return true
+        }
+
+        @Synchronized
+        fun nextSequence(): Long = ++sequence
+
+        /** Only acknowledgements of frames really sent count (a viewer cannot open the window by itself). */
+        @Synchronized
+        fun acknowledge(frameSequence: Long) {
+            if (frameSequence in (acknowledged + 1)..sequence) {
+                acknowledged = frameSequence
+            }
+        }
+
+        @Synchronized
+        fun forceNextFrame() {
+            force = true
+        }
+    }
+
+    companion object {
+        const val MAX_FRAMES_IN_FLIGHT = 3
+        const val DEFAULT_FPS = 10
+        const val MAX_FPS = 30
+        const val QUALITY_NORMAL = 60
+        const val QUALITY_HIGH = 85
+
+        /** Largest image sent: the frame (with encryption and envelope) must stay below the 1 MiB message limit. */
+        const val MAX_IMAGE_BYTES = 900 * 1024
+
+        private const val REFRESH_INTERVAL_MILLIS = 2_000L
+
+        private fun primaryOf(monitors: List<MonitorDescriptor>): Int =
+            (monitors.firstOrNull { it.primary } ?: monitors.firstOrNull())?.id ?: 0
+
+        private fun monitorList(monitors: List<MonitorDescriptor>): SessionPayload {
+            val list = MonitorList.newBuilder()
+            for (m in monitors) {
+                list.addMonitors(Monitor.newBuilder().setId(m.id).setName(m.name).setWidth(m.width).setHeight(m.height).setPrimary(m.primary))
+            }
+
+            return SessionPayload.newBuilder().setMonitorList(list).build()
+        }
+
+        private fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(data)
+    }
+}

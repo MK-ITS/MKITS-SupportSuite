@@ -17,8 +17,13 @@ cd android
 ```
 
 Status of Phase 12: 12.1 done – ad-hoc session with consent, keys per supporter, chat, and reconnect with the one-time
-resume token after a lost connection (mobile networks). Next: screen capture (MediaProjection + MediaCodec H.264, 12.2), input (AccessibilityService, 12.3), files and
-clipboard (12.4), signed APK and download from the server (12.5).
+resume token after a lost connection (mobile networks). 12.2 step 1: screen sharing – after the customer's consent,
+Android's own capture dialog follows (whole screen only); the app mirrors the screen with MediaProjection into an
+`ImageReader` (`ScreenCapture`, long side ≤ 1600 px, follows rotation) and `core/screen/ScreenStreamer` sends JPEG
+frames with flow control (≤ 3 unacknowledged frames, unchanged images skipped). The customer sees "screen shared" in
+the app and the notification and can stop it in Android's status bar; "Share screen" starts it again. Next: H.264 via
+MediaCodec (12.2 step 2), input (AccessibilityService, 12.3), files and clipboard (12.4), signed APK and download from
+the server (12.5).
 
 Known OS limitations (consent per session, the Accessibility Service must be enabled once): ADR-0012.
 

@@ -13,8 +13,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import tech.mkitsolutions.supportsuite.core.screen.ScreenStreamer
 import tech.mkitsolutions.supportsuite.core.session.AgentSession
 import tech.mkitsolutions.supportsuite.core.session.AgentSessionOptions
 import tech.mkitsolutions.supportsuite.core.session.ChatHandler
@@ -31,12 +35,20 @@ import java.net.URI
 
 /**
  * Runs one support session as a foreground service, so it keeps going while the customer uses other apps. The
- * notification is always visible while a session runs (the customer always sees that someone may connect).
+ * notification is always visible while a session runs (the customer always sees that someone may connect). Once the
+ * customer allowed screen capture in the system dialog, the service also holds the MediaProjection (foreground type
+ * mediaProjection) until the session ends or the projection is stopped.
  */
 class SupportService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var session: AgentSession? = null
     private var sessionJob: Job? = null
+    private val screen = SwitchableScreenSource()
+    private var streamer: ScreenStreamer? = null
+
+    @Volatile
+    private var capture: ScreenCapture? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,12 +56,19 @@ class SupportService : Service() {
         when (intent?.action) {
             ACTION_START -> start(intent)
             ACTION_END -> scope.launch { session?.end() }
+            ACTION_CAPTURE -> startCapture(intent)
+        }
+
+        if (sessionJob?.isActive != true && intent?.action != ACTION_START) {
+            stopSelf(startId) // nothing to end or share without a session
         }
 
         return START_NOT_STICKY // a session never restarts by itself
     }
 
     override fun onDestroy() {
+        stopCapture()
+        streamer?.close()
         scope.cancel()
         SessionController.answerConsent(false)
         SessionController.stopped()
@@ -68,9 +87,11 @@ class SupportService : Service() {
         SessionController.reset()
         val chat = ChatHandler { author, text -> SessionController.addChat(ChatLine(author, text, fromCustomer = false)) }
         chatHandler = chat
+        val screenStreamer = ScreenStreamer(screen, scope)
+        streamer = screenStreamer
         val agent = AgentSession(
             AgentSessionOptions(server, code, machineInfo(), BuildConfig.VERSION_NAME),
-            OkHttpFrameConnector(), SessionController, listOf(chat),
+            OkHttpFrameConnector(), SessionController, listOf(chat, screenStreamer),
         )
         session = agent
         sessionJob = scope.launch {
@@ -78,6 +99,8 @@ class SupportService : Service() {
                 agent.run()
             } finally {
                 chatHandler = null
+                stopCapture()
+                screenStreamer.close()
                 SessionController.stopped()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -90,15 +113,73 @@ class SupportService : Service() {
                 val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                     checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
                 if (state.running && allowed) {
-                    val text = if (state.pendingConsent != null) getString(R.string.notification_consent) else StatusTexts.of(this@SupportService, state)
+                    val text = when {
+                        state.pendingConsent != null -> getString(R.string.notification_consent)
+                        state.screenShared -> getString(R.string.notification_screen_shared, StatusTexts.of(this@SupportService, state))
+                        else -> StatusTexts.of(this@SupportService, state)
+                    }
                     notificationManager().notify(NOTIFICATION_ID, notification(text, consent = state.pendingConsent != null))
                 }
             }
         }
     }
 
-    private fun startInForeground(text: String, consent: Boolean) {
-        startForeground(NOTIFICATION_ID, notification(text, consent), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    private fun startInForeground(text: String, consent: Boolean, projection: Boolean = false) {
+        val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or (if (projection) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
+        startForeground(NOTIFICATION_ID, notification(text, consent), type)
+    }
+
+    /** The customer allowed screen capture in the system dialog: start the projection for the running session. */
+    private fun startCapture(intent: Intent) {
+        val screenStreamer = streamer
+        val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+        val grant = grantOf(intent)
+        if (sessionJob?.isActive != true || screenStreamer == null || capture != null || grant == null) {
+            return
+        }
+
+        // Android 14+: the service must run as a mediaProjection foreground service before it takes the projection.
+        startInForeground(getString(R.string.notification_screen_shared, StatusTexts.of(this, SessionController.state.value)), consent = false, projection = true)
+        val projection = try {
+            getSystemService(MediaProjectionManager::class.java).getMediaProjection(resultCode, grant)
+        } catch (e: SecurityException) {
+            null // the grant was already used or is not valid (any more)
+        }
+
+        if (projection == null) {
+            startInForeground(StatusTexts.of(this, SessionController.state.value), consent = false)
+            return
+        }
+
+        capture = ScreenCapture(
+            this, projection,
+            onResized = { scope.launch { screenStreamer.sourceChanged() } },
+            onStopped = { mainHandler.post { captureEnded() } },
+        ).also { screen.current = it }
+        SessionController.screenShared(true)
+        scope.launch { screenStreamer.sourceChanged() }
+    }
+
+    /** The projection stopped (customer, system, screen lock): the supporters see that no screen is shared. */
+    private fun captureEnded() {
+        if (capture == null) {
+            return
+        }
+
+        capture = null
+        screen.current = null
+        SessionController.screenShared(false)
+        streamer?.let { scope.launch { it.sourceChanged() } }
+        if (sessionJob?.isActive == true) {
+            startInForeground(StatusTexts.of(this, SessionController.state.value), consent = false)
+        }
+    }
+
+    private fun stopCapture() {
+        val running = capture ?: return
+        capture = null
+        screen.current = null
+        running.close()
     }
 
     private fun notification(text: String, consent: Boolean): Notification {
@@ -133,6 +214,9 @@ class SupportService : Service() {
     companion object {
         private const val ACTION_START = "tech.mkitsolutions.supportsuite.agent.START"
         private const val ACTION_END = "tech.mkitsolutions.supportsuite.agent.END"
+        private const val ACTION_CAPTURE = "tech.mkitsolutions.supportsuite.agent.CAPTURE"
+        private const val EXTRA_RESULT_CODE = "resultCode"
+        private const val EXTRA_GRANT = "grant"
         private const val EXTRA_SERVER = "server"
         private const val EXTRA_CODE = "code"
         private const val CHANNEL_ID = "session"
@@ -152,5 +236,20 @@ class SupportService : Service() {
         fun end(context: Context) {
             context.startService(Intent(context, SupportService::class.java).setAction(ACTION_END))
         }
+
+        /** Hands the result of the system's screen-capture dialog to the running session. */
+        fun startCapture(context: Context, resultCode: Int, grant: Intent) {
+            context.startService(
+                Intent(context, SupportService::class.java).setAction(ACTION_CAPTURE).putExtra(EXTRA_RESULT_CODE, resultCode).putExtra(EXTRA_GRANT, grant),
+            )
+        }
+
+        private fun grantOf(intent: Intent): Intent? =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(EXTRA_GRANT, Intent::class.java)
+            } else {
+                @Suppress("DEPRECATION") // the typed variant exists from Android 13 on; minSdk is 29 (Android 10)
+                intent.getParcelableExtra(EXTRA_GRANT)
+            }
     }
 }
