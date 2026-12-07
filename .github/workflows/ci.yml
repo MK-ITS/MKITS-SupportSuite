@@ -424,9 +424,6 @@ jobs:
           echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
           "$jdk/bin/java" -version
 
-      - name: Official Gradle checksum (temporary)
-        run: curl -fsSL https://services.gradle.org/distributions/gradle-9.6.0-bin.zip.sha256; echo
-
       - name: Test, lint and build
         working-directory: android
         run: ./gradlew --no-daemon --stacktrace :core:test :app:lintDebug :app:assembleDebug
