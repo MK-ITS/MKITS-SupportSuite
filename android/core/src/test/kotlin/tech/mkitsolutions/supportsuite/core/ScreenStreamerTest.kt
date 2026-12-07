@@ -116,7 +116,7 @@ class ScreenStreamerTest {
         now += 400
         streamer.tick(context)
         assertEquals(2, frames().size) // unchanged, but asked for
-        assertEquals(VideoCodec.VIDEO_CODEC_JPEG, frames().last().codec) // H.264 is not streamed yet
+        assertEquals(VideoCodec.VIDEO_CODEC_JPEG, frames().last().codec) // this source offers no stream codec
         assertEquals(ScreenStreamer.QUALITY_HIGH, source.qualities.last())
     }
 
@@ -172,6 +172,77 @@ class ScreenStreamerTest {
         assertEquals(0, frames().size)
     }
 
+    @Test
+    fun h264_whenViewerAndSourceSupportIt_usesOwnStreamStartingWithAKeyframe() = runBlocking {
+        source.streamCodecs = setOf(VideoCodec.VIDEO_CODEC_H264)
+        streamer.onViewerReady(context, viewer)
+        streamer.handle(context, viewer, quality(VideoCodec.VIDEO_CODEC_H264, VideoCodec.VIDEO_CODEC_JPEG))
+        source.changing = false // streams are not deduplicated: every due tick encodes a frame
+        repeat(3) { step() }
+
+        assertEquals(listOf(VideoCodec.VIDEO_CODEC_H264, VideoCodec.VIDEO_CODEC_H264, VideoCodec.VIDEO_CODEC_H264), frames().map { it.codec })
+        assertEquals(listOf(viewer to true, viewer to false, viewer to false), source.streamRequests)
+        assertEquals(listOf(1L, 2L, 3L), frames().map { it.frameSequence })
+    }
+
+    @Test
+    fun h264_notOfferedBySource_fallsBackToJpeg() = runBlocking {
+        streamer.onViewerReady(context, viewer)
+        streamer.handle(context, viewer, quality(VideoCodec.VIDEO_CODEC_H264))
+        step()
+
+        assertEquals(VideoCodec.VIDEO_CODEC_JPEG, frames().single().codec)
+        assertTrue(source.streamRequests.isEmpty())
+    }
+
+    @Test
+    fun jpegListedFirst_winsOverH264() = runBlocking {
+        source.streamCodecs = setOf(VideoCodec.VIDEO_CODEC_H264)
+        streamer.onViewerReady(context, viewer)
+        streamer.handle(context, viewer, quality(VideoCodec.VIDEO_CODEC_JPEG, VideoCodec.VIDEO_CODEC_H264))
+        step()
+
+        assertEquals(VideoCodec.VIDEO_CODEC_JPEG, frames().single().codec)
+    }
+
+    @Test
+    fun failedKeyframe_isStillOwed_andAnOversizedFrameForcesTheNextKeyframe() = runBlocking {
+        source.streamCodecs = setOf(VideoCodec.VIDEO_CODEC_H264)
+        streamer.onViewerReady(context, viewer)
+        streamer.handle(context, viewer, quality(VideoCodec.VIDEO_CODEC_H264))
+        source.streamFails = true
+        step()
+        source.streamFails = false
+        step()
+        source.size = ScreenStreamer.MAX_IMAGE_BYTES + 1
+        step()
+        source.size = 16
+        step()
+
+        assertEquals(listOf(true, true, false, true), source.streamRequests.map { it.second })
+        assertEquals(listOf(true, true), frames().map { it.keyframe }) // steps 2 and 4; step 3 was too large
+    }
+
+    @Test
+    fun streams_areReleased_whenTheCodecChanges_theViewerLeaves_orTheStreamerCloses() = runBlocking {
+        source.streamCodecs = setOf(VideoCodec.VIDEO_CODEC_H264)
+        streamer.onViewerReady(context, viewer)
+        streamer.onViewerReady(context, "viewer-2")
+        streamer.onViewerReady(context, "viewer-3")
+        for (id in listOf(viewer, "viewer-2", "viewer-3")) {
+            streamer.handle(context, id, quality(VideoCodec.VIDEO_CODEC_H264))
+        }
+
+        streamer.handle(context, viewer, quality(VideoCodec.VIDEO_CODEC_JPEG))
+        streamer.onViewerGone("viewer-2")
+        streamer.close()
+
+        assertEquals(listOf(viewer, "viewer-2", "viewer-3"), source.released)
+    }
+
+    private fun quality(vararg codecs: VideoCodec) =
+        SessionPayload.newBuilder().setQualitySettings(QualitySettings.newBuilder().addAllCodecs(codecs.toList())).build()
+
     private suspend fun step() {
         now += 1_000
         streamer.tick(context)
@@ -191,8 +262,32 @@ class ScreenStreamerTest {
         @Volatile
         var size = 16
 
+        @Volatile
+        var streamCodecs: Set<VideoCodec> = emptySet()
+
+        @Volatile
+        var streamFails = false
+
         val qualities = CopyOnWriteArrayList<Int>()
+        val streamRequests = CopyOnWriteArrayList<Pair<String, Boolean>>()
+        val released = CopyOnWriteArrayList<String>()
         private var counter = 0
+
+        override fun streamCodecs(): Set<VideoCodec> = streamCodecs
+
+        override fun captureStream(monitorId: Int, streamKey: String, codec: VideoCodec, quality: Int, keyframe: Boolean): EncodedFrame? {
+            streamRequests.add(streamKey to keyframe)
+            val monitor = monitors.firstOrNull { it.id == monitorId }
+            if (streamFails || monitor == null) {
+                return null
+            }
+
+            return EncodedFrame(codec, monitor.width, monitor.height, ByteArray(size), keyframe)
+        }
+
+        override fun releaseStream(streamKey: String) {
+            released.add(streamKey)
+        }
 
         override fun monitors(): List<MonitorDescriptor> = monitors
 

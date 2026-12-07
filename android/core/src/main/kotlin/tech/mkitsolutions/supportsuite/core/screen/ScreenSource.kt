@@ -24,4 +24,17 @@ interface ScreenSource {
      * `null` if nothing can be captured right now.
      */
     fun capture(monitorId: Int, quality: Int): EncodedFrame?
+
+    /** Codecs this source can encode as a continuous stream (besides JPEG, which every source supports). */
+    fun streamCodecs(): Set<VideoCodec> = emptySet()
+
+    /**
+     * The next frame of a continuous stream (H.264): one encoder per [streamKey] (the supporter), frames depend on the
+     * previous ones, [keyframe] forces a self-contained frame. `null` if nothing could be captured. A source may answer
+     * with a JPEG frame when it cannot encode the stream (every viewer decodes JPEG frames in between).
+     */
+    fun captureStream(monitorId: Int, streamKey: String, codec: VideoCodec, quality: Int, keyframe: Boolean): EncodedFrame? = null
+
+    /** The stream ended (supporter gone, codec changed, session over): its encoder can be released. */
+    fun releaseStream(streamKey: String) {}
 }

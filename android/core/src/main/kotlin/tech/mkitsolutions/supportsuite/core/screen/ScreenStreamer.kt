@@ -16,6 +16,7 @@ import tech.mkitsolutions.supportsuite.core.session.SessionContext
 import tech.mkitsolutions.supportsuite.protocol.v0.Monitor
 import tech.mkitsolutions.supportsuite.protocol.v0.MonitorList
 import tech.mkitsolutions.supportsuite.protocol.v0.SessionPayload
+import tech.mkitsolutions.supportsuite.protocol.v0.VideoCodec
 import tech.mkitsolutions.supportsuite.protocol.v0.VideoFrame
 import java.io.Closeable
 import java.security.MessageDigest
@@ -25,8 +26,9 @@ import java.util.concurrent.ConcurrentHashMap
  * Streams the screen to every ready supporter with flow control (docs/protocol.md §5), like `ScreenStreamer` in the C#
  * agent core: at most [MAX_FRAMES_IN_FLIGHT] unacknowledged frames per supporter, unchanged images are not sent again
  * (but refreshed every few seconds), frame rate and quality per supporter via `QualitySettings`, screen via
- * `SelectMonitor`. JPEG for now (ADR-0027's fallback, which every viewer decodes); one capture per tick is shared by
- * all supporters with the same screen and quality.
+ * `SelectMonitor`. Codec (ADR-0027): JPEG by default, captured once per tick and shared by all supporters with the
+ * same screen and quality; a stream codec such as H.264 when the supporter's viewer accepts it and the source can
+ * encode it – then every supporter has its own encoder, starting with a keyframe and again after a change.
  *
  * Capturing may only start after the customer allowed it (Android asks separately); until then the source reports no
  * screens. Call [sourceChanged] when that changes (capture started or stopped, screen rotated), so every supporter gets
@@ -56,7 +58,26 @@ class ScreenStreamer(
     }
 
     override fun onViewerGone(viewerId: String) {
-        viewers.remove(viewerId)
+        val viewer = viewers.remove(viewerId)
+        if (viewer != null && viewer.codec != VideoCodec.VIDEO_CODEC_JPEG) {
+            source.releaseStream(viewerId)
+        }
+    }
+
+    /** The first codec the viewer accepts that the source can stream; JPEG otherwise (internal for tests). */
+    internal fun chooseCodec(accepted: List<VideoCodec>): VideoCodec {
+        val available = source.streamCodecs()
+        for (codec in accepted) {
+            if (codec == VideoCodec.VIDEO_CODEC_JPEG) {
+                return codec
+            }
+
+            if (codec != VideoCodec.VIDEO_CODEC_UNSPECIFIED && codec in available) {
+                return codec
+            }
+        }
+
+        return VideoCodec.VIDEO_CODEC_JPEG
     }
 
     override suspend fun handle(context: SessionContext, viewerId: String, payload: SessionPayload) {
@@ -72,7 +93,13 @@ class ScreenStreamer(
                 val settings = payload.qualitySettings
                 viewer.fps = (if (settings.maxFps == 0) DEFAULT_FPS else settings.maxFps).coerceIn(1, MAX_FPS)
                 viewer.quality = if (settings.preferQuality) QUALITY_HIGH else QUALITY_NORMAL
-                viewer.forceNextFrame() // a new QualitySettings also asks for a fresh image
+                val codec = chooseCodec(settings.codecsList)
+                if (codec != viewer.codec && viewer.codec != VideoCodec.VIDEO_CODEC_JPEG) {
+                    source.releaseStream(viewerId)
+                }
+
+                viewer.codec = codec
+                viewer.forceNextFrame() // a new QualitySettings also asks for a fresh image (a keyframe)
             }
             else -> Unit
         }
@@ -106,14 +133,32 @@ class ScreenStreamer(
             }
 
             viewer.markAttempt(now)
-            val key = viewer.monitorId to viewer.quality
-            val frame = captured.getOrPut(key) { source.capture(key.first, key.second) }
-            if (frame == null || frame.data.size > MAX_IMAGE_BYTES || !viewer.shouldSend(sha256(frame.data), now)) {
-                continue
+            val monitorId = viewer.monitorId
+            val frame = if (viewer.codec != VideoCodec.VIDEO_CODEC_JPEG) {
+                // Own encoder per supporter: every encoded frame must reach this supporter's decoder.
+                val keyframe = viewer.takeForce()
+                val encoded = source.captureStream(monitorId, viewerId, viewer.codec, viewer.quality, keyframe)
+                if (encoded == null || encoded.data.size > MAX_IMAGE_BYTES) {
+                    if (keyframe || encoded != null) {
+                        viewer.forceNextFrame() // still owed, or the stream has a gap now
+                    }
+
+                    continue
+                }
+
+                encoded
+            } else {
+                val key = monitorId to viewer.quality
+                val encoded = captured.getOrPut(key) { source.capture(key.first, key.second) }
+                if (encoded == null || encoded.data.size > MAX_IMAGE_BYTES || !viewer.shouldSend(sha256(encoded.data), now)) {
+                    continue
+                }
+
+                encoded
             }
 
             val video = VideoFrame.newBuilder()
-                .setMonitorId(key.first)
+                .setMonitorId(monitorId)
                 .setCodec(frame.codec)
                 .setKeyframe(frame.keyframe)
                 .setTimestampUs(now * 1000)
@@ -130,6 +175,13 @@ class ScreenStreamer(
             loop?.cancel()
             loop = null
         }
+
+        for ((viewerId, viewer) in viewers) {
+            if (viewer.codec != VideoCodec.VIDEO_CODEC_JPEG) {
+                source.releaseStream(viewerId)
+            }
+        }
+
         viewers.clear()
     }
 
@@ -160,6 +212,9 @@ class ScreenStreamer(
 
         @Volatile
         var quality = QUALITY_NORMAL
+
+        @Volatile
+        var codec: VideoCodec = VideoCodec.VIDEO_CODEC_JPEG
 
         private var sequence = 0L
         private var acknowledged = 0L
@@ -207,6 +262,14 @@ class ScreenStreamer(
         @Synchronized
         fun forceNextFrame() {
             force = true
+        }
+
+        /** Whether a fresh (key)frame is owed; clears the flag. */
+        @Synchronized
+        fun takeForce(): Boolean {
+            val owed = force
+            force = false
+            return owed
         }
     }
 
