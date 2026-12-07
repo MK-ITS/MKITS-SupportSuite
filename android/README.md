@@ -15,8 +15,8 @@ cd android
 ./gradlew :core:test :app:lintDebug :app:assembleDebug   # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Status of Phase 12: 12.1 step 1 (ad-hoc session with consent, keys and chat). Next: reconnect with the resume token,
-then screen capture (MediaProjection + MediaCodec H.264, 12.2), input (AccessibilityService, 12.3), files and
+Status of Phase 12: 12.1 done – ad-hoc session with consent, keys per supporter, chat, and reconnect with the one-time
+resume token after a lost connection (mobile networks). Next: screen capture (MediaProjection + MediaCodec H.264, 12.2), input (AccessibilityService, 12.3), files and
 clipboard (12.4), signed APK and download from the server (12.5).
 
 Known OS limitations (consent per session, the Accessibility Service must be enabled once): ADR-0012.
