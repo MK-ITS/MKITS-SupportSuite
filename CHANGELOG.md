@@ -25,9 +25,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - Tamper-evident audit log with CSV export, health endpoints, Prometheus metrics (`/metrics`).
 - Session recording: per device group (*Off*, *Optional*, *Required*) and for ad-hoc sessions, recorded by the agent
   and encrypted to the server's recording key, player for Admins, retention (ADR-0031).
-- Security review along OWASP ASVS with a follow-up review of the later features (`docs/security-review.md`): Actions
-  pinned to commit SHAs, recording size limits that survive agent restarts, at most 20 outstanding viewer tickets per
-  user.
+- Code-level security review against OWASP ASVS, plus a follow-up review of the later features
+  (`docs/security-review.md`): GitHub Actions pinned to commit SHAs, recording size limits that survive agent
+  restarts, at most 20 outstanding viewer tickets per user.
 - Web UI and all texts in English and German.
 
 ### Browser viewer
