@@ -207,7 +207,10 @@ class AgentSession(
         return null
     }
 
-    /** Retries with the resume token until it works, the session is gone or the window is over. */
+    /**
+     * Retries with the resume token until it works, the session is gone or the window is over. Waits before every
+     * attempt (also the first), so a flapping network is not hammered.
+     */
     private suspend fun reconnect(): String? {
         if (sessionId == null || resumeToken == null) {
             return ERROR_CONNECTION_LOST // lost before the session was assigned: a resume can never work
@@ -217,14 +220,18 @@ class AgentSession(
         var wait = options.reconnectInitialDelayMillis
         var lastError = ERROR_CONNECTION_LOST
         while (System.nanoTime() < deadline && !endedBySelf) {
+            delay(wait)
+            wait = minOf(wait * 2, MAX_RECONNECT_DELAY_MILLIS)
+            if (endedBySelf) {
+                break
+            }
+
             val error = connectAndAuthenticate(resume = true) ?: return null
             if (error == ERROR_AUTH_FAILED || error == ERROR_SESSION_ENDED) {
                 return error // the session is gone – retrying cannot help
             }
 
             lastError = if (error == ERROR_CONNECTION_FAILED) ERROR_CONNECTION_LOST else error
-            delay(wait)
-            wait = minOf(wait * 2, MAX_RECONNECT_DELAY_MILLIS)
         }
 
         return lastError
