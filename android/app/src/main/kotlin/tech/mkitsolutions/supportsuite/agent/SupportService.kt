@@ -248,7 +248,7 @@ class SupportService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 intent.getParcelableExtra(EXTRA_GRANT, Intent::class.java)
             } else {
-                @Suppress("DEPRECATION") // the typed variant exists from Android 13 on; minSdk is 10
+                @Suppress("DEPRECATION") // the typed variant exists from Android 13 on; minSdk is 29 (Android 10)
                 intent.getParcelableExtra(EXTRA_GRANT)
             }
     }
