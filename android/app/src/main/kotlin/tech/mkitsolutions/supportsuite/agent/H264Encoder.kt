@@ -87,7 +87,12 @@ class H264Encoder private constructor(
     }
 
     override fun close() {
-        runCatching { codec.stop() }
+        try {
+            codec.stop()
+        } catch (e: IllegalStateException) {
+            // already stopped or in an error state: releasing is all that is left
+        }
+
         codec.release()
         surface.release()
     }
