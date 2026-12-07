@@ -10,7 +10,7 @@ plugins {
 
 android {
     namespace = "tech.mkitsolutions.supportsuite.agent"
-    compileSdk = 36
+    compileSdk = 37 // OkHttp 5 requires it; targetSdk (runtime behaviour) stays 36
 
     defaultConfig {
         applicationId = "tech.mkitsolutions.supportsuite.agent"

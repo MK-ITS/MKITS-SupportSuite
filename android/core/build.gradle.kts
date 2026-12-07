@@ -65,14 +65,22 @@ tasks.test {
     }
 
     // Print the totals and fail if no test ran at all (a misconfigured test framework would otherwise pass silently).
-    afterSuite(
-        KotlinClosure2<TestDescriptor, TestResult, Unit>({ suite, result ->
-            if (suite.parent == null) {
-                println("Tests: ${result.testCount} run, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped")
-                if (result.testCount == 0L) {
-                    throw GradleException("No tests ran.")
+    addTestListener(
+        object : TestListener {
+            override fun beforeSuite(suite: TestDescriptor) {}
+
+            override fun afterSuite(suite: TestDescriptor, result: TestResult) {
+                if (suite.parent == null) {
+                    println("Tests: ${result.testCount} run, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped")
+                    if (result.testCount == 0L) {
+                        throw GradleException("No tests ran.")
+                    }
                 }
             }
-        }),
+
+            override fun beforeTest(testDescriptor: TestDescriptor) {}
+
+            override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) {}
+        },
     )
 }
