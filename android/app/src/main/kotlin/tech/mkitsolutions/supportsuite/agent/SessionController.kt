@@ -24,6 +24,8 @@ data class SessionUiState(
     val securityCodes: Map<String, String> = emptyMap(),
     val chat: List<ChatLine> = emptyList(),
     val pendingConsent: ConsentPrompt? = null,
+    /** The customer allowed screen capture and it is running (Android asks separately, after the consent). */
+    val screenShared: Boolean = false,
 )
 
 /**
@@ -46,7 +48,9 @@ object SessionController : AgentUserInterface {
         mutableState.value = SessionUiState(running = true)
     }
 
-    fun stopped() = mutableState.update { it.copy(running = false, pendingConsent = null, supporters = emptyList()) }
+    fun stopped() = mutableState.update { it.copy(running = false, pendingConsent = null, supporters = emptyList(), screenShared = false) }
+
+    fun screenShared(shared: Boolean) = mutableState.update { it.copy(screenShared = shared) }
 
     /** The customer's answer to the open question; anything but an explicit "allow" denies. */
     fun answerConsent(granted: Boolean) {

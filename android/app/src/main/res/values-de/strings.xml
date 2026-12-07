@@ -48,4 +48,8 @@
     <string name="reason_consent_timeout">die Anfrage wurde nicht rechtzeitig beantwortet</string>
     <string name="reason_code_expired">der Code ist abgelaufen</string>
     <string name="reason_connection_lost">die Verbindung wurde unterbrochen</string>
+    <string name="share_screen">Bildschirm freigeben</string>
+    <string name="screen_shared">Ihr Bildschirm wird für den Supporter freigegeben.</string>
+    <string name="screen_not_shared">Ihr Bildschirm ist nicht freigegeben. Der Supporter sieht ihn erst, wenn Sie auf „Bildschirm freigeben“ tippen und zustimmen.</string>
+    <string name="notification_screen_shared">%1$s – Bildschirm freigegeben</string>
 </resources>

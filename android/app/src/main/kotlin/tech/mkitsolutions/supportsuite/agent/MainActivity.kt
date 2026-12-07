@@ -7,8 +7,11 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
@@ -32,7 +35,8 @@ import java.net.URI
 
 /**
  * The only screen: server and code to start a session; while it runs, its status, the connected supporters with the
- * security codes, the chat and "End session" (always available). The consent question is shown here as a dialog.
+ * security codes, the chat and "End session" (always available). The consent question is shown here as a dialog; after
+ * "Allow" Android's own screen-capture dialog follows (the customer can also share the screen later, or again).
  */
 class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -48,6 +52,8 @@ class MainActivity : Activity() {
     private lateinit var chatLog: TextView
     private lateinit var chatInput: EditText
     private lateinit var sessionPanel: LinearLayout
+    private lateinit var screenState: TextView
+    private lateinit var shareScreen: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,6 +72,13 @@ class MainActivity : Activity() {
     override fun onStop() {
         observer?.cancel()
         super.onStop()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_SCREEN && resultCode == RESULT_OK && data != null) {
+            SupportService.startCapture(this, resultCode, data)
+        }
     }
 
     override fun onDestroy() {
@@ -119,6 +132,10 @@ class MainActivity : Activity() {
 
         state.securityCodes.forEach { (name, securityCode) -> lines += getString(R.string.security_code, name, securityCode) }
         supporters.text = lines.joinToString("\n")
+        val connected = state.running && state.supporters.isNotEmpty()
+        screenState.visibility = if (connected) View.VISIBLE else View.GONE
+        screenState.setText(if (state.screenShared) R.string.screen_shared else R.string.screen_not_shared)
+        shareScreen.visibility = if (connected && !state.screenShared) View.VISIBLE else View.GONE
         chatLog.text = state.chat.joinToString("\n") { "${it.author}: ${it.text}" }
         showConsent(state.pendingConsent)
     }
@@ -140,9 +157,26 @@ class MainActivity : Activity() {
             .setTitle(R.string.consent_title)
             .setMessage(getString(R.string.consent_text, prompt.supporterName, prompt.serverHost, StatusTexts.permissions(this, prompt.permissions)))
             .setCancelable(false)
-            .setPositiveButton(R.string.consent_allow) { _, _ -> SessionController.answerConsent(true) }
+            .setPositiveButton(R.string.consent_allow) { _, _ ->
+                SessionController.answerConsent(true)
+                if ("view" in prompt.permissions && !SessionController.state.value.screenShared) {
+                    requestScreen() // Android asks itself whether the screen may be captured
+                }
+            }
             .setNegativeButton(R.string.consent_deny) { _, _ -> SessionController.answerConsent(false) }
             .show()
+    }
+
+    /** Android's dialog for screen capture; the whole screen only (Android 14+ would also offer a single app). */
+    private fun requestScreen() {
+        val manager = getSystemService(MediaProjectionManager::class.java)
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            manager.createScreenCaptureIntent()
+        }
+
+        startActivityForResult(intent, REQUEST_SCREEN)
     }
 
     private fun buildLayout(): View {
@@ -183,8 +217,15 @@ class MainActivity : Activity() {
             setHint(R.string.chat_hint)
             isSingleLine = true
         }
+        screenState = TextView(this)
+        shareScreen = Button(this).apply {
+            setText(R.string.share_screen)
+            setOnClickListener { requestScreen() }
+        }
         sessionPanel.addView(status)
         sessionPanel.addView(supporters)
+        sessionPanel.addView(screenState)
+        sessionPanel.addView(shareScreen)
         sessionPanel.addView(Button(this).apply {
             setText(R.string.end_session)
             setOnClickListener { SupportService.end(this@MainActivity) }
@@ -204,5 +245,6 @@ class MainActivity : Activity() {
     private companion object {
         const val PREFERENCES = "agent"
         const val PREF_SERVER = "server"
+        const val REQUEST_SCREEN = 2
     }
 }
