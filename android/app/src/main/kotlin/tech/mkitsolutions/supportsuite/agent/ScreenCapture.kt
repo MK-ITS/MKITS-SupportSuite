@@ -24,8 +24,9 @@ import java.io.Closeable
 
 /**
  * The screen as the supporter sees it: a MediaProjection (which the customer allowed in the system dialog) mirrored
- * into an [ImageReader], encoded as JPEG on demand. The image is scaled down to at most [MAX_EDGE] pixels on the long
- * side; a rotation resizes the capture. Stops for good when the projection stops (customer or system), see [onStopped].
+ * into an [ImageReader], encoded on demand as JPEG (shared) or H.264 (one [H264Encoder] per supporter, ADR-0027). The
+ * image is scaled down to at most [MAX_EDGE] pixels on the long side; a rotation resizes the capture. Stops for good
+ * when the projection stops (customer or system), see [onStopped].
  */
 class ScreenCapture(
     context: Context,
@@ -42,6 +43,7 @@ class ScreenCapture(
     private var virtualDisplay: VirtualDisplay? = null
     private var lastImage: Bitmap? = null
     private val encoded = HashMap<Int, EncodedFrame>()
+    private val streams = HashMap<String, H264Encoder>()
     private var closed = false
 
     init {
@@ -86,6 +88,45 @@ class ScreenCapture(
         return frame
     }
 
+    override fun streamCodecs(): Set<VideoCodec> = if (H264Encoder.available) setOf(VideoCodec.VIDEO_CODEC_H264) else emptySet()
+
+    override fun captureStream(monitorId: Int, streamKey: String, codec: VideoCodec, quality: Int, keyframe: Boolean): EncodedFrame? {
+        var resized = false
+        val frame = synchronized(lock) {
+            if (closed || monitorId != MONITOR_ID || codec != VideoCodec.VIDEO_CODEC_H264) {
+                return null
+            }
+
+            resized = followRotation()
+            takeImage()
+            val image = lastImage ?: return null
+            var encoder = streams[streamKey]
+            if (encoder != null && (keyframe || encoder.sourceWidth != image.width || encoder.sourceHeight != image.height)) {
+                streams.remove(streamKey)?.close() // a new encoder starts with a keyframe
+                encoder = null
+            }
+
+            if (encoder == null && streams.size < MAX_STREAMS) {
+                encoder = H264Encoder.create(image.width, image.height, quality)?.also { streams[streamKey] = it }
+            }
+
+            // No encoder (none free on this device): JPEG frames in between, which every viewer decodes.
+            if (encoder != null) encoder.encode(image) else encoded.getOrPut(quality) { encode(image, quality) }
+        }
+
+        if (resized) {
+            onResized()
+        }
+
+        return frame
+    }
+
+    override fun releaseStream(streamKey: String) {
+        synchronized(lock) {
+            streams.remove(streamKey)?.close()
+        }
+    }
+
     override fun close() {
         synchronized(lock) {
             if (closed) {
@@ -93,6 +134,8 @@ class ScreenCapture(
             }
 
             closed = true
+            streams.values.forEach { it.close() }
+            streams.clear()
             virtualDisplay?.release()
             virtualDisplay = null
             reader.close()
@@ -175,10 +218,16 @@ class ScreenCapture(
         const val MONITOR_ID = 1
         private const val MAX_EDGE = 1600
         private const val MIN_QUALITY = 20
+
+        /** Hardware encoders are few; more supporters than this get JPEG. */
+        private const val MAX_STREAMS = 2
     }
 }
 
-/** The capture if the customer allowed it, otherwise nothing: what [ScreenStreamer] sees. */
+/**
+ * The capture if the customer allowed it, otherwise nothing: what [ScreenStreamer] sees. The stream codecs are what the
+ * device can encode, also before the capture starts – the viewer negotiates its codec right when it connects.
+ */
 class SwitchableScreenSource : ScreenSource {
     @Volatile
     var current: ScreenSource? = null
@@ -186,4 +235,13 @@ class SwitchableScreenSource : ScreenSource {
     override fun monitors(): List<MonitorDescriptor> = current?.monitors() ?: emptyList()
 
     override fun capture(monitorId: Int, quality: Int): EncodedFrame? = current?.capture(monitorId, quality)
+
+    override fun streamCodecs(): Set<VideoCodec> = if (H264Encoder.available) setOf(VideoCodec.VIDEO_CODEC_H264) else emptySet()
+
+    override fun captureStream(monitorId: Int, streamKey: String, codec: VideoCodec, quality: Int, keyframe: Boolean): EncodedFrame? =
+        current?.captureStream(monitorId, streamKey, codec, quality, keyframe)
+
+    override fun releaseStream(streamKey: String) {
+        current?.releaseStream(streamKey)
+    }
 }

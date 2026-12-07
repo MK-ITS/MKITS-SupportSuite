@@ -29,7 +29,9 @@ and encoding run in a helper process (ADR-0021/0022) – raw frames must not cro
   baseline, low-latency mode, BGRX converted to NV12 on the CPU; a keyframe is forced by starting a new encoder. A
   hardware encoder and GPU colour conversion can follow. The SYSTEM helper encodes in its own process and sends the
   access units over its pipe (8.2c); switching between own capture and helper releases the old side's encoder and
-  starts the new side with a keyframe. Linux uses the system's GStreamer (ADR-0030); Android follows separately (JPEG until then).
+  starts the new side with a keyframe. Linux uses the system's GStreamer (ADR-0030). Android uses MediaCodec (the
+  device's encoder, usually hardware) fed through its input surface, baseline profile, a keyframe forced by a new
+  encoder as on Windows; at most two streams per device (hardware encoders are few), further supporters get JPEG.
 
 ## Consequences
 
