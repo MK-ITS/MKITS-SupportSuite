@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+package tech.mkitsolutions.supportsuite.core
+
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import tech.mkitsolutions.supportsuite.core.session.AgentSession
+import tech.mkitsolutions.supportsuite.core.session.AgentSessionOptions
+import tech.mkitsolutions.supportsuite.core.session.AgentStatus
+import tech.mkitsolutions.supportsuite.protocol.v0.AuthResult
+import tech.mkitsolutions.supportsuite.protocol.v0.Error
+import tech.mkitsolutions.supportsuite.protocol.v0.Frame
+import tech.mkitsolutions.supportsuite.protocol.v0.HelloAck
+import tech.mkitsolutions.supportsuite.protocol.v0.MachineInfo
+import tech.mkitsolutions.supportsuite.protocol.v0.SessionAssigned
+import tech.mkitsolutions.supportsuite.protocol.v0.SessionState
+import tech.mkitsolutions.supportsuite.protocol.v0.SessionStatus
+import java.io.IOException
+import java.net.URI
+import java.util.concurrent.LinkedBlockingQueue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Reconnecting with the one-time resume token after a lost connection. */
+class AgentSessionReconnectTest {
+    private val sessionId = "0192f0c4-1c2d-7a3b-8000-0000000000b2"
+    private val options = AgentSessionOptions(
+        URI("https://support.example.com"), "123456", MachineInfo.getDefaultInstance(), "0.1.0-test",
+        reconnectWindowMillis = 2_000, reconnectInitialDelayMillis = 10,
+    )
+
+    /** Connections handed out in order; when none is queued, connecting fails (server unreachable). */
+    private val connections = LinkedBlockingQueue<FakeConnection>()
+    private val connector = connector { connections.poll() ?: throw IOException("unreachable") }
+
+    @Test
+    fun lostConnection_isResumedWithTheToken_andTheSessionGoesOn() = runBlocking {
+        withTimeout(10_000) {
+            val first = FakeConnection().also { connections.add(it) }
+            val ui = RecordingUi(grant = true)
+            val run = async { AgentSession(options, connector, ui, emptyList()).run() }
+            authenticate(first, token = "token-1")
+            first.push(Frame.newBuilder().setSessionAssigned(SessionAssigned.newBuilder().setSessionId(sessionId)).build())
+
+            val second = FakeConnection().also { connections.add(it) }
+            first.disconnect()
+
+            second.next() // hello
+            second.push(Frame.newBuilder().setHelloAck(HelloAck.getDefaultInstance()).build())
+            val resume = second.next().authenticate.resume
+            assertEquals(sessionId, resume.sessionId)
+            assertEquals("token-1", resume.token)
+            second.push(Frame.newBuilder().setAuthResult(AuthResult.newBuilder().setOk(true).setResumeToken("token-2")).build())
+
+            // A second loss uses the new token.
+            val third = FakeConnection().also { connections.add(it) }
+            second.disconnect()
+            third.next()
+            third.push(Frame.newBuilder().setHelloAck(HelloAck.getDefaultInstance()).build())
+            assertEquals("token-2", third.next().authenticate.resume.token)
+            third.push(Frame.newBuilder().setAuthResult(AuthResult.newBuilder().setOk(true).setResumeToken("token-3")).build())
+            third.push(Frame.newBuilder().setSessionState(SessionState.newBuilder().setStatus(SessionStatus.SESSION_STATUS_ENDED).setEndReason("ended_by_supporter")).build())
+
+            val result = run.await()
+            assertEquals("ended_by_supporter", result.endReason)
+            assertTrue(AgentStatus.RECONNECTING in ui.statuses)
+            assertTrue(first.closed && second.closed && third.closed)
+        }
+    }
+
+    @Test
+    fun resumeRefused_endsWithTheServersError() = runBlocking {
+        withTimeout(10_000) {
+            val first = FakeConnection().also { connections.add(it) }
+            val run = async { AgentSession(options, connector, RecordingUi(grant = true), emptyList()).run() }
+            authenticate(first, token = "token-1")
+            first.push(Frame.newBuilder().setSessionAssigned(SessionAssigned.newBuilder().setSessionId(sessionId)).build())
+
+            val second = FakeConnection().also { connections.add(it) }
+            first.disconnect()
+            second.next()
+            second.push(Frame.newBuilder().setHelloAck(HelloAck.getDefaultInstance()).build())
+            second.next()
+            second.push(Frame.newBuilder().setError(Error.newBuilder().setCode(AgentSession.ERROR_SESSION_ENDED)).build())
+
+            assertEquals(AgentSession.ERROR_SESSION_ENDED, run.await().errorCode)
+        }
+    }
+
+    @Test
+    fun serverUnreachableForTheWholeWindow_isConnectionLost() = runBlocking {
+        withTimeout(10_000) {
+            val first = FakeConnection().also { connections.add(it) }
+            val run = async { AgentSession(options, connector, RecordingUi(grant = true), emptyList()).run() }
+            authenticate(first, token = "token-1")
+            first.push(Frame.newBuilder().setSessionAssigned(SessionAssigned.newBuilder().setSessionId(sessionId)).build())
+            first.disconnect() // and nothing else to connect to
+
+            assertEquals(AgentSession.ERROR_CONNECTION_LOST, run.await().errorCode)
+        }
+    }
+
+    @Test
+    fun endedWhileReconnecting_isEndedByTheCustomer() = runBlocking {
+        withTimeout(10_000) {
+            val first = FakeConnection().also { connections.add(it) }
+            val session = AgentSession(options, connector, RecordingUi(grant = true), emptyList())
+            val run = async { session.run() }
+            authenticate(first, token = "token-1")
+            first.push(Frame.newBuilder().setSessionAssigned(SessionAssigned.newBuilder().setSessionId(sessionId)).build())
+            first.disconnect()
+            session.end() // the customer gives up while the app reconnects
+
+            val result = run.await()
+            assertEquals(AgentSession.REASON_ENDED_BY_CUSTOMER, result.endReason)
+            assertTrue(result.succeeded)
+        }
+    }
+
+    private suspend fun authenticate(server: FakeConnection, token: String) {
+        server.next() // hello
+        server.push(Frame.newBuilder().setHelloAck(HelloAck.getDefaultInstance()).build())
+        server.next() // authenticate with the code
+        server.push(Frame.newBuilder().setAuthResult(AuthResult.newBuilder().setOk(true).setResumeToken(token)).build())
+    }
+}

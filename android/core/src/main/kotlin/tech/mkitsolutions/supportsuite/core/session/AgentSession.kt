@@ -8,6 +8,7 @@ import com.google.protobuf.InvalidProtocolBufferException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -32,6 +33,7 @@ import tech.mkitsolutions.supportsuite.protocol.v0.KeyExchange
 import tech.mkitsolutions.supportsuite.protocol.v0.MachineInfo
 import tech.mkitsolutions.supportsuite.protocol.v0.PeerRole
 import tech.mkitsolutions.supportsuite.protocol.v0.Pong
+import tech.mkitsolutions.supportsuite.protocol.v0.Resume
 import tech.mkitsolutions.supportsuite.protocol.v0.SessionData
 import tech.mkitsolutions.supportsuite.protocol.v0.SessionPayload
 import tech.mkitsolutions.supportsuite.protocol.v0.SessionStatus
@@ -48,6 +50,10 @@ data class AgentSessionOptions(
     val code: String,
     val machine: MachineInfo,
     val productVersion: String,
+    /** How long a lost connection is retried with the resume token (the server keeps the session about a minute). */
+    val reconnectWindowMillis: Long = 55_000,
+    /** First wait between reconnect attempts; doubled up to [MAX_RECONNECT_DELAY_MILLIS]. */
+    val reconnectInitialDelayMillis: Long = 1_000,
 )
 
 /** Why [AgentSession.run] returned: the server's end reason, or an error code (`ErrorCodes` of the server). */
@@ -61,8 +67,11 @@ data class AgentSessionResult(val endReason: String?, val errorCode: String?) {
  * end-to-end key exchange per supporter, decrypted payloads for the feature handlers, every payload checked against
  * its channel and the supporter's permissions. The server never sees payloads in plaintext.
  *
- * Not yet: reconnect with the resume token (12.1 follow-up), recording (sessions that must be recorded are refused by
- * the server because this agent does not announce `recording.v0`).
+ * A lost connection is restored with the one-time resume token within [AgentSessionOptions.reconnectWindowMillis]
+ * (keys are bound to a connection: supporters run a new key exchange afterwards).
+ *
+ * Not yet: recording (sessions that must be recorded are refused by the server because this agent does not announce
+ * `recording.v0`).
  */
 class AgentSession(
     private val options: AgentSessionOptions,
@@ -81,26 +90,52 @@ class AgentSession(
     @Volatile
     private var endedBySelf = false
 
-    /** Connects, authenticates and runs until the session ends or the connection is lost. */
+    @Volatile
+    private var resumeToken: String? = null
+
+    /**
+     * Connects, authenticates and runs until the session ends, the customer ends it or a lost connection cannot be
+     * restored in time.
+     */
     suspend fun run(): AgentSessionResult = coroutineScope {
         ui.onStatusChanged(AgentStatus.CONNECTING, options.server.host)
-        val socket = try {
-            connector.connect(agentEndpoint(options.server))
-        } catch (e: IOException) {
-            return@coroutineScope fail(ERROR_CONNECTION_FAILED)
-        }
+        val error = connectAndAuthenticate(resume = false)
+        if (error != null) fail(error) else runConnected(this)
+    }
 
-        connection = socket
-        try {
-            handshake(socket)?.let { return@coroutineScope fail(it) }
-            receiveLoop(this, socket)
-        } catch (e: IOException) {
-            closedResult() // sending failed: the connection is gone
-        } finally {
-            coroutineContext.cancelChildren() // e.g. an open consent question
-            socket.close()
-            resetViewers()
-            connection = null
+    private suspend fun runConnected(scope: CoroutineScope): AgentSessionResult {
+        while (true) {
+            val socket = connection ?: return fail(ERROR_CONNECTION_LOST)
+            val ended = try {
+                receiveLoop(scope, socket)
+            } catch (e: IOException) {
+                null // sending failed: the connection is gone
+            } finally {
+                scope.coroutineContext.cancelChildren() // e.g. an open consent question; it is asked again after a resume
+                socket.close()
+                resetViewers() // keys belong to the connection; the server re-announces the supporters
+                connection = null
+            }
+
+            if (ended != null) {
+                return ended
+            }
+
+            if (endedBySelf) {
+                return endedByCustomer()
+            }
+
+            ui.onStatusChanged(AgentStatus.RECONNECTING, null)
+            val error = reconnect()
+            if (endedBySelf) {
+                if (error != null) {
+                    return endedByCustomer()
+                }
+
+                end() // ended while reconnecting: tell the server now, then wait for its confirmation
+            } else if (error != null) {
+                return fail(error)
+            }
         }
     }
 
@@ -147,10 +182,56 @@ class AgentSession(
         }
     }
 
-    // ------------------------------------------------------------------ handshake
+    // ------------------------------------------------------------------ connection
+
+    /** Connects and authenticates (with the code, or with the resume token); `null` on success, else the error code. */
+    private suspend fun connectAndAuthenticate(resume: Boolean): String? {
+        val socket = try {
+            connector.connect(agentEndpoint(options.server))
+        } catch (e: IOException) {
+            return ERROR_CONNECTION_FAILED
+        }
+
+        val error = try {
+            handshake(socket, resume)
+        } catch (e: IOException) {
+            ERROR_CONNECTION_FAILED
+        }
+
+        if (error != null) {
+            socket.close()
+            return error
+        }
+
+        connection = socket
+        return null
+    }
+
+    /** Retries with the resume token until it works, the session is gone or the window is over. */
+    private suspend fun reconnect(): String? {
+        if (sessionId == null || resumeToken == null) {
+            return ERROR_CONNECTION_LOST // lost before the session was assigned: a resume can never work
+        }
+
+        val deadline = System.nanoTime() + options.reconnectWindowMillis * 1_000_000
+        var wait = options.reconnectInitialDelayMillis
+        var lastError = ERROR_CONNECTION_LOST
+        while (System.nanoTime() < deadline && !endedBySelf) {
+            val error = connectAndAuthenticate(resume = true) ?: return null
+            if (error == ERROR_AUTH_FAILED || error == ERROR_SESSION_ENDED) {
+                return error // the session is gone – retrying cannot help
+            }
+
+            lastError = if (error == ERROR_CONNECTION_FAILED) ERROR_CONNECTION_LOST else error
+            delay(wait)
+            wait = minOf(wait * 2, MAX_RECONNECT_DELAY_MILLIS)
+        }
+
+        return lastError
+    }
 
     /** Returns `null` on success, otherwise the error code. */
-    private suspend fun handshake(socket: FrameConnection): String? {
+    private suspend fun handshake(socket: FrameConnection, resume: Boolean): String? {
         socket.send(
             Frame.newBuilder().setHello(
                 Hello.newBuilder()
@@ -167,25 +248,30 @@ class AgentSession(
             return errorOf(ack) ?: ERROR_PROTOCOL_MISMATCH
         }
 
-        socket.send(
-            Frame.newBuilder().setAuthenticate(
-                Authenticate.newBuilder().setAdHocCode(AdHocCode.newBuilder().setCode(options.code).setMachine(options.machine)),
-            ).build(),
-        )
+        val authenticate = Authenticate.newBuilder()
+        if (resume) {
+            authenticate.setResume(Resume.newBuilder().setSessionId(sessionId.orEmpty()).setToken(resumeToken.orEmpty()))
+        } else {
+            authenticate.setAdHocCode(AdHocCode.newBuilder().setCode(options.code).setMachine(options.machine))
+        }
+
+        socket.send(Frame.newBuilder().setAuthenticate(authenticate).build())
 
         val result = socket.receive()
         if (result?.bodyCase != Frame.BodyCase.AUTH_RESULT || !result.authResult.ok) {
             return errorOf(result) ?: ERROR_AUTH_FAILED
         }
 
+        resumeToken = result.authResult.resumeToken.ifEmpty { null } // one-time: replaced on every (re)connect
         return null
     }
 
     // ------------------------------------------------------------------ receive
 
-    private suspend fun receiveLoop(scope: CoroutineScope, socket: FrameConnection): AgentSessionResult {
+    /** The session's result when it ended, `null` when the connection was lost. */
+    private suspend fun receiveLoop(scope: CoroutineScope, socket: FrameConnection): AgentSessionResult? {
         while (true) {
-            val frame = socket.receive() ?: return closedResult()
+            val frame = socket.receive() ?: return null
             when (frame.bodyCase) {
                 Frame.BodyCase.SESSION_ASSIGNED -> {
                     if (sessionId != frame.sessionAssigned.sessionId) {
@@ -296,13 +382,10 @@ class AgentSession(
 
     // ------------------------------------------------------------------ helpers
 
-    private fun closedResult(): AgentSessionResult =
-        if (endedBySelf) {
-            ui.onStatusChanged(AgentStatus.ENDED, REASON_ENDED_BY_CUSTOMER)
-            AgentSessionResult(REASON_ENDED_BY_CUSTOMER, null)
-        } else {
-            fail(ERROR_CONNECTION_LOST)
-        }
+    private fun endedByCustomer(): AgentSessionResult {
+        ui.onStatusChanged(AgentStatus.ENDED, REASON_ENDED_BY_CUSTOMER)
+        return AgentSessionResult(REASON_ENDED_BY_CUSTOMER, null)
+    }
 
     private fun fail(code: String): AgentSessionResult {
         ui.onStatusChanged(AgentStatus.ENDED, code)
@@ -348,9 +431,13 @@ class AgentSession(
 
         /** Error codes of the server (`ErrorCodes.cs`) and of this agent. */
         const val ERROR_AUTH_FAILED = "AUTH_FAILED"
+        const val ERROR_SESSION_ENDED = "SESSION_ENDED"
         const val ERROR_PROTOCOL_MISMATCH = "PROTOCOL_MISMATCH"
         const val ERROR_CONNECTION_FAILED = "CONNECTION_FAILED"
         const val ERROR_CONNECTION_LOST = "CONNECTION_LOST"
+
+        /** Longest wait between reconnect attempts. */
+        const val MAX_RECONNECT_DELAY_MILLIS = 10_000L
 
         /**
          * `wss://host[:port]/ws/agent` for the server the customer entered (`ws://` only for `http://` development
