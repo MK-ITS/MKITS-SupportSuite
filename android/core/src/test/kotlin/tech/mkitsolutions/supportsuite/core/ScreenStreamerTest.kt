@@ -17,18 +17,27 @@ import tech.mkitsolutions.supportsuite.protocol.v0.SelectMonitor
 import tech.mkitsolutions.supportsuite.protocol.v0.SessionPayload
 import tech.mkitsolutions.supportsuite.protocol.v0.VideoCodec
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class ScreenStreamerTest {
     private val viewer = "viewer-1"
-    private var now = 1_000_000L
-    private val source = FakeSource()
-    private val context = RecordingContext()
+    private var now = 0L
+    private lateinit var source: FakeSource
+    private lateinit var context: RecordingContext
+    private lateinit var streamer: ScreenStreamer
 
-    // A cancelled scope: the background loop never runs, the tests drive tick() themselves.
-    private val streamer = ScreenStreamer(source, CoroutineScope(Job().apply { cancel() })) { now }
+    // TestNG shares one instance between the tests: fresh state for each.
+    @BeforeTest
+    fun setUp() {
+        now = 1_000_000L
+        source = FakeSource()
+        context = RecordingContext()
+        // A cancelled scope: the background loop never runs, the tests drive tick() themselves.
+        streamer = ScreenStreamer(source, CoroutineScope(Job().apply { cancel() })) { now }
+    }
 
     @Test
     fun viewerReady_sendsTheMonitorList() = runBlocking {
