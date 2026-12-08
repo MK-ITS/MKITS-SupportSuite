@@ -184,15 +184,13 @@ class SessionInjector(context: Context) : InputInjector {
 
 /** Typing into the focused text field through accessibility actions (there is no key injection for other apps). */
 private object TextEditing {
-    fun insert(service: AccessibilityService, text: String) {
-        val node = focused(service) ?: return
+    fun insert(service: AccessibilityService, text: String) = withFocused(service) { node ->
         val current = node.text?.toString().orEmpty()
         val (start, end) = selection(node, current)
         setText(node, current.substring(0, start) + text + current.substring(end), start + text.length)
     }
 
-    fun edit(service: AccessibilityService, key: EditKey) {
-        val node = focused(service) ?: return
+    fun edit(service: AccessibilityService, key: EditKey) = withFocused(service) { node ->
         val current = node.text?.toString().orEmpty()
         val (start, end) = selection(node, current)
         when (key) {
@@ -219,8 +217,20 @@ private object TextEditing {
         }
     }
 
-    private fun focused(service: AccessibilityService): AccessibilityNodeInfo? =
-        service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+    /** Runs [action] on the focused editable field, if there is one, and returns the node afterwards. */
+    private fun withFocused(service: AccessibilityService, action: (AccessibilityNodeInfo) -> Unit) {
+        val node = service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return
+        try {
+            if (node.isEditable) {
+                action(node)
+            }
+        } finally {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                @Suppress("DEPRECATION") // needed up to Android 12 (node pool); a deprecated no-op from Android 13 on
+                node.recycle()
+            }
+        }
+    }
 
     /** Cursor/selection, clamped to the text; without one, the end of the text (hint texts count as empty). */
     private fun selection(node: AccessibilityNodeInfo, text: String): Pair<Int, Int> {
