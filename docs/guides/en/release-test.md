@@ -1,0 +1,97 @@
+# Release candidate test
+
+Checklist for trying out a release candidate (`vX.Y.Z-rc.N`) on real computers before it becomes a release
+(WORKPLAN 15.4). CI already tests the code end to end, but on Linux runners with virtual displays; this list covers
+what only real machines show: drivers, UAC and login screens, real Wayland desktops, real networks.
+
+Note each result in the matrix at the end. A failed item becomes a GitHub issue with the steps, the version and the
+log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-SupportSuite\agent\agent.log`, Linux:
+`journalctl -u mkits-agent`) – never with session codes or passwords.
+
+## 0. Preparation
+
+- A test server set up with the [installation guide](installation.md), with the release candidate's image tag
+  (`X.Y.Z-rc.N`), a real domain and a TLS certificate. Check the downloaded release files against `SHA256SUMS`
+  ([releasing.md](../../releasing.md)).
+- Two accounts: an Admin and a User who acts as supporter.
+- Test computers from the matrix below. A second network for the customer side (e.g. a phone hotspot) shows problems
+  with real routers and proxies.
+
+## 1. Server and web UI
+
+- [ ] First-run setup with the setup token from the container log; the Admin has to set up two-factor authentication.
+- [ ] Five wrong passwords from one address → the address is banned (*IP bans*); the e-mail arrives if SMTP is set up;
+  lifting the ban works.
+- [ ] Switching the language (German/English) under *My account*.
+- [ ] *Audit log*: *Verify integrity* reports no problem; *Export CSV* opens in a spreadsheet.
+
+## 2. Ad-hoc session – Windows 10/11
+
+- [ ] The supporter creates a session; on the Windows computer the portal accepts the code and downloads
+  `MKITS-Support_….exe`. SmartScreen warns, because the client is not signed yet (*More info → Run anyway*).
+- [ ] The consent dialog names the supporter and the permissions; *Deny* stops the connection, *Allow* connects.
+- [ ] The security code is the same in the viewer and in the client window.
+- [ ] Screen: a picture within a few seconds, smooth movement, *Best quality* is sharp; switching monitors; *1:1*.
+- [ ] Mouse, wheel and keyboard, including umlauts and AltGr characters on a German layout; *Win*, *Alt+Tab*.
+- [ ] Chat both ways; a file in both directions (the other side has to accept); clipboard both ways.
+- [ ] *Terminal* (PowerShell) with the rights of the logged-on user.
+- [ ] *Restart with administrator rights*: Windows asks (UAC); afterwards UAC prompts and Ctrl+Alt+Del can be seen and
+  used, the lock screen (Win+L) can be seen and unlocked, and the *Admin terminal* runs as SYSTEM (`whoami`).
+- [ ] Turn off the customer's network for about 20 seconds: the session continues without asking again.
+- [ ] Ending works from both sides; the session list shows the session as ended.
+- [ ] Desktop viewer: download it on *Sessions*, start it once, then *Desktop viewer* opens the session; the first time
+  it asks whether to trust the server.
+
+## 3. Ad-hoc session – Linux
+
+For each Linux desktop in the matrix (GNOME on Wayland and on X11, KDE, arm64 if available):
+
+- [ ] The AppImage from the portal starts after it was made executable (see the [customer guide](customer.md)).
+- [ ] Wayland: the desktop asks which screen to share and whether to allow remote control; then picture and input
+  work. X11: picture and input work without a question.
+- [ ] With the GStreamer H.264 plug-ins installed the picture is smooth video; without them it still works (single
+  images).
+- [ ] Chat, files, clipboard and terminal as in section 2.
+
+## 4. Installed agent – Windows (incl. Windows Server)
+
+- [ ] The Admin creates a device group and an enrollment token; the install command on the device (as administrator)
+  enrolls it; with *New devices need approval* it waits until approved.
+- [ ] The consent policies *Ask every time*, *Notify only* and *Silent* behave as described in the
+  [administration guide](administration.md).
+- [ ] After a restart the device is online again without anyone logging on; the logon screen can be seen and used, and
+  logging on remotely works.
+- [ ] While a user is logged on, the session window offers chat, files, clipboard and a shell with that user's rights.
+- [ ] The *Admin terminal* only works with the *Admin shell* permission.
+- [ ] Uninstalling removes the service.
+- [ ] Once the release key is set up: the agent updates itself to a newer build.
+
+## 5. Installed agent – Linux
+
+- [ ] Installing the `.deb` and enrolling it as described in the administration guide; the service runs.
+- [ ] Logged-on X11 and Wayland desktops: picture and input (on Wayland the desktop asks the first time).
+- [ ] Nobody logged on: an X11 login screen (LightDM, SDDM, GDM without Wayland) can be seen and used. GDM's Wayland
+  login screen cannot be reached – that is known and documented.
+- [ ] Root terminal with the *Admin shell* permission.
+- [ ] Removing the package removes the service.
+
+## 6. Session recording
+
+- [ ] A device group with recording *Always*: the device shows that the session is recorded; *Admin → Recordings*
+  plays it back; opening and deleting it appear in the audit log.
+- [ ] Recording *Optional*: the supporter can choose *Connect and record*; ad-hoc sessions offer the checkbox.
+
+## 7. Result matrix
+
+| Platform | Ad-hoc | Installed agent | Notes |
+|---|---|---|---|
+| Windows 10 22H2 | | | |
+| Windows 11 (current version) | | | |
+| Windows Server 2016 / 2019 / 2022 / 2025 | | | |
+| Debian 12 / 13 (GNOME, KDE) | | | |
+| Ubuntu LTS (GNOME on Wayland and on X11) | | | |
+| Linux arm64 (e.g. Raspberry Pi OS 64-bit) | | | |
+| Viewer in Chrome/Edge, Firefox, Safari | | – | |
+| Desktop viewer on Windows / Linux | | – | |
+
+Android is not part of the first release; it gets its own checklist with its download (WORKPLAN 12.5).

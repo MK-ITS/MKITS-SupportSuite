@@ -8,6 +8,7 @@
 | [guides/en/administration.md](guides/en/administration.md) · [DE](guides/de/administration.md) | Administering users, devices, security, settings reference |
 | [guides/en/supporter.md](guides/en/supporter.md) · [DE](guides/de/supporter.md) | For supporters: sessions, the viewer and its tools, installed devices |
 | [guides/en/customer.md](guides/en/customer.md) · [DE](guides/de/customer.md) | For customers: joining a session, consent, ending it (to hand out) |
+| [guides/en/release-test.md](guides/en/release-test.md) · [DE](guides/de/release-test.md) | Checklist for testing a release candidate on real computers (15.4) |
 | [architecture.md](architecture.md) | Components, server/agent internals, main flows |
 | [protocol.md](protocol.md) | Wire protocol, channels, end-to-end encryption |
 | [session-lifecycle.md](session-lifecycle.md) | Session codes, states, consent, ending sessions |

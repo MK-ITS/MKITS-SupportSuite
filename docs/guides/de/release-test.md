@@ -1,0 +1,105 @@
+# Test eines Release-Kandidaten
+
+Checkliste, um einen Release-Kandidaten (`vX.Y.Z-rc.N`) auf echten Computern auszuprobieren, bevor er zum Release wird
+(WORKPLAN 15.4). Die CI testet den Code bereits durchgängig, aber auf Linux-Runnern mit virtuellen Bildschirmen; diese
+Liste deckt ab, was nur echte Rechner zeigen: Treiber, UAC- und Anmeldebildschirme, echte Wayland-Desktops, echte
+Netzwerke.
+
+Tragen Sie jedes Ergebnis in die Matrix am Ende ein. Ein fehlgeschlagener Punkt wird ein GitHub-Issue mit den
+Schritten, der Version und – falls ein installierter Agent beteiligt war – dessen Protokoll (Windows:
+`%ProgramData%\MKITS-SupportSuite\agent\agent.log`, Linux: `journalctl -u mkits-agent`), niemals mit Sitzungscodes oder
+Passwörtern.
+
+## 0. Vorbereitung
+
+- Ein Testserver nach der [Installationsanleitung](installation.md), mit dem Image-Tag des Release-Kandidaten
+  (`X.Y.Z-rc.N`), einer echten Domain und einem TLS-Zertifikat. Die heruntergeladenen Release-Dateien gegen
+  `SHA256SUMS` prüfen ([releasing.md](../../releasing.md)).
+- Zwei Konten: ein Admin und ein User, der als Supporter arbeitet.
+- Testrechner aus der Matrix unten. Ein zweites Netz für die Kundenseite (z. B. ein Handy-Hotspot) zeigt Probleme mit
+  echten Routern und Proxys.
+
+## 1. Server und Weboberfläche
+
+- [ ] Ersteinrichtung mit dem Setup-Token aus dem Container-Log; der Admin muss die Zwei-Faktor-Anmeldung einrichten.
+- [ ] Fünf falsche Passwörter von einer Adresse → die Adresse wird gesperrt (*IP-Sperren*); die E-Mail kommt an, wenn
+  SMTP eingerichtet ist; Entsperren funktioniert.
+- [ ] Sprache (Deutsch/Englisch) unter *Mein Konto* umstellen.
+- [ ] *Audit-Log*: *Integrität prüfen* meldet kein Problem; *Als CSV exportieren* öffnet sich in einer Tabellenkalkulation.
+
+## 2. Adhoc-Sitzung – Windows 10/11
+
+- [ ] Der Supporter legt eine Sitzung an; auf dem Windows-Rechner nimmt das Portal den Code an und lädt
+  `MKITS-Support_….exe` herunter. SmartScreen warnt, weil der Client noch nicht signiert ist
+  (*Weitere Informationen → Trotzdem ausführen*).
+- [ ] Der Zustimmungsdialog nennt den Supporter und die Berechtigungen; *Ablehnen* verhindert die Verbindung,
+  *Erlauben* verbindet.
+- [ ] Der Sicherheitscode ist im Viewer und im Client-Fenster gleich.
+- [ ] Bildschirm: Bild nach wenigen Sekunden, flüssige Bewegung, *Beste Qualität* ist scharf; Monitore wechseln; *1:1*.
+- [ ] Maus, Mausrad und Tastatur, auch Umlaute und AltGr-Zeichen bei deutscher Tastatur; *Win*, *Alt+Tab*.
+- [ ] Chat in beide Richtungen; je eine Datei in beide Richtungen (die Gegenseite muss annehmen); Zwischenablage in
+  beide Richtungen.
+- [ ] *Terminal* (PowerShell) mit den Rechten des angemeldeten Benutzers.
+- [ ] *Mit Administratorrechten neu starten*: Windows fragt (UAC); danach sind UAC-Abfragen und Strg+Alt+Entf sichtbar
+  und bedienbar, der Sperrbildschirm (Win+L) ist sichtbar und lässt sich entsperren, und das *Admin-Terminal* läuft als
+  SYSTEM (`whoami`).
+- [ ] Das Netz des Kunden für etwa 20 Sekunden abschalten: Die Sitzung läuft ohne erneute Zustimmung weiter.
+- [ ] Beenden funktioniert von beiden Seiten; die Sitzungsliste zeigt die Sitzung als beendet.
+- [ ] Desktop-Viewer: auf *Sitzungen* herunterladen, einmal starten, danach öffnet *Desktop-Viewer* die Sitzung; beim
+  ersten Mal fragt er, ob er dem Server vertrauen soll.
+
+## 3. Adhoc-Sitzung – Linux
+
+Für jeden Linux-Desktop der Matrix (GNOME unter Wayland und unter X11, KDE, arm64 falls vorhanden):
+
+- [ ] Das AppImage aus dem Portal startet, nachdem es ausführbar gemacht wurde (siehe [Kundenanleitung](customer.md)).
+- [ ] Wayland: Der Desktop fragt, welcher Bildschirm freigegeben und ob Fernsteuerung erlaubt wird; danach
+  funktionieren Bild und Eingabe. X11: Bild und Eingabe funktionieren ohne Nachfrage.
+- [ ] Mit installierten GStreamer-H.264-Plugins ist das Bild flüssiges Video; ohne sie funktioniert es trotzdem
+  (Einzelbilder).
+- [ ] Chat, Dateien, Zwischenablage und Terminal wie in Abschnitt 2.
+
+## 4. Installierter Agent – Windows (auch Windows Server)
+
+- [ ] Der Admin legt eine Gerätegruppe und ein Registrierungstoken an; der Installationsbefehl auf dem Gerät (als
+  Administrator) registriert es; mit *Neue Geräte benötigen Freigabe* wartet es, bis es freigegeben ist.
+- [ ] Die Zustimmungsrichtlinien *Jedes Mal fragen*, *Nur benachrichtigen* und *Still* verhalten sich wie in der
+  [Administrationsanleitung](administration.md) beschrieben.
+- [ ] Nach einem Neustart ist das Gerät ohne Anmeldung wieder online; der Anmeldebildschirm ist sichtbar und bedienbar,
+  die Anmeldung aus der Ferne funktioniert.
+- [ ] Ist ein Benutzer angemeldet, bietet das Sitzungsfenster Chat, Dateien, Zwischenablage und eine Shell mit dessen
+  Rechten.
+- [ ] Das *Admin-Terminal* funktioniert nur mit der Berechtigung *Admin-Shell*.
+- [ ] Die Deinstallation entfernt den Dienst.
+- [ ] Sobald der Release-Schlüssel eingerichtet ist: Der Agent aktualisiert sich selbst auf einen neueren Build.
+
+## 5. Installierter Agent – Linux
+
+- [ ] Das `.deb` installieren und registrieren wie in der Administrationsanleitung beschrieben; der Dienst läuft.
+- [ ] Angemeldete X11- und Wayland-Desktops: Bild und Eingabe (unter Wayland fragt der Desktop beim ersten Mal).
+- [ ] Niemand angemeldet: Ein X11-Anmeldebildschirm (LightDM, SDDM, GDM ohne Wayland) ist sichtbar und bedienbar. Der
+  Wayland-Anmeldebildschirm von GDM ist nicht erreichbar – das ist bekannt und dokumentiert.
+- [ ] Root-Terminal mit der Berechtigung *Admin-Shell*.
+- [ ] Das Entfernen des Pakets entfernt den Dienst.
+
+## 6. Sitzungsaufzeichnung
+
+- [ ] Eine Gerätegruppe mit Aufzeichnung *Immer*: Das Gerät zeigt, dass die Sitzung aufgezeichnet wird;
+  *Admin → Aufzeichnungen* spielt sie ab; Öffnen und Löschen erscheinen im Audit-Log.
+- [ ] Aufzeichnung *Optional*: Der Supporter kann *Verbinden und aufzeichnen* wählen; Adhoc-Sitzungen bieten das
+  Kontrollkästchen.
+
+## 7. Ergebnismatrix
+
+| Plattform | Adhoc | Installierter Agent | Bemerkungen |
+|---|---|---|---|
+| Windows 10 22H2 | | | |
+| Windows 11 (aktuelle Version) | | | |
+| Windows Server 2016 / 2019 / 2022 / 2025 | | | |
+| Debian 12 / 13 (GNOME, KDE) | | | |
+| Ubuntu LTS (GNOME unter Wayland und unter X11) | | | |
+| Linux arm64 (z. B. Raspberry Pi OS 64-bit) | | | |
+| Viewer in Chrome/Edge, Firefox, Safari | | – | |
+| Desktop-Viewer unter Windows / Linux | | – | |
+
+Android gehört nicht zum ersten Release; es bekommt mit seinem Download eine eigene Checkliste (WORKPLAN 12.5).
