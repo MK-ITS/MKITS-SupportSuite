@@ -30,7 +30,7 @@ Passwörtern.
 ## 2. Adhoc-Sitzung – Windows 10/11
 
 - [ ] Der Supporter legt eine Sitzung an; auf dem Windows-Rechner nimmt das Portal den Code an und lädt
-  `MKITS-Support_….exe` herunter. SmartScreen warnt, weil der Client noch nicht signiert ist
+  `MKITS-Support_*.exe` herunter. SmartScreen warnt, weil der Client noch nicht signiert ist
   (*Weitere Informationen → Trotzdem ausführen*).
 - [ ] Der Zustimmungsdialog nennt den Supporter und die Berechtigungen; *Ablehnen* verhindert die Verbindung,
   *Erlauben* verbindet.

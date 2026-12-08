@@ -28,7 +28,7 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
 ## 2. Ad-hoc session – Windows 10/11
 
 - [ ] The supporter creates a session; on the Windows computer the portal accepts the code and downloads
-  `MKITS-Support_….exe`. SmartScreen warns, because the client is not signed yet (*More info → Run anyway*).
+  `MKITS-Support_*.exe`. SmartScreen warns, because the client is not signed yet (*More info → Run anyway*).
 - [ ] The consent dialog names the supporter and the permissions; *Deny* stops the connection, *Allow* connects.
 - [ ] The security code is the same in the viewer and in the client window.
 - [ ] Screen: a picture within a few seconds, smooth movement, *Best quality* is sharp; switching monitors; *1:1*.
