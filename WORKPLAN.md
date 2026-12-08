@@ -228,7 +228,7 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 - [x] 12.2 MediaProjection + MediaCodec H.264 – step 1: screen sharing after the consent and Android's capture dialog (whole screen), MediaProjection → `ImageReader` → JPEG, `ScreenStreamer` in `core` with flow control, rotation, re-share after a stop; step 2: H.264 via MediaCodec (codec negotiation per ADR-0027 in `core`, one encoder per supporter fed through its input surface, ≤ 2 streams, JPEG otherwise)
 - [x] 12.3 Input via AccessibilityService – `TouchInputHandler` in `core` (left button = finger: one stroke per press with its real timing, injected on release; right/back = Back, middle = Home, wheel = swipe, typed characters and Ctrl+A/C/X/V into the focused text field, Win/Alt+Tab/PrintScreen = Home/Recents/screenshot); `ControlService` (accessibility service the customer enables in Android's settings, gestures + text actions only, inactive outside a session)
 - [ ] 12.4 Consent UI, permission onboarding, chat/file/clipboard
-- [ ] 12.5 Signed APK, download from own server
+- [ ] 12.5 Signed APK, download from own server – postponed by the owner (APK signing key later); until then the debug APK is a CI artifact (`MKITS-Support-android`). The server already offers `agents/android/MKITS-Support.apk` on the portal when the file is present
 
 **→ M4: Android**
 
