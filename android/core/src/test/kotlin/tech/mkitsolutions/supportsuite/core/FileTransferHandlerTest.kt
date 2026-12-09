@@ -132,6 +132,17 @@ class FileTransferHandlerTest {
     }
 
     @Test
+    fun storageError_cancelsWithReasonIo() = runBlocking {
+        offer("t1", "a.bin", 3)
+        ui.files.single().failWrites = true
+        chunk("t1", 0, byteArrayOf(1, 2, 3))
+
+        assertEquals("io", cancels().single().reason)
+        assertEquals(listOf("a.bin" to "io"), ui.failed)
+        assertTrue(ui.files.single().committed == false)
+    }
+
+    @Test
     fun wrongChecksum_cancelsAndDiscards() = runBlocking {
         offer("t1", "a.bin", 3)
         chunk("t1", 0, byteArrayOf(1, 2, 3))
@@ -226,7 +237,16 @@ class FileTransferHandlerTest {
         /** null: still being written, true: visible, false: discarded. */
         var committed: Boolean? = null
 
-        override fun write(data: ByteArray) = this.data.write(data)
+        @Volatile
+        var failWrites = false
+
+        override fun write(data: ByteArray) {
+            if (failWrites) {
+                throw java.io.IOException("disk full")
+            }
+
+            this.data.write(data)
+        }
 
         override fun commit(): String {
             committed = true

@@ -196,24 +196,25 @@ class FileTransferHandler(
     private suspend fun chunk(context: SessionContext, viewerId: String, chunk: FileChunk) {
         val transfer = incoming[key(viewerId, chunk.transferId)] ?: return
         val data = chunk.data
-        val valid = synchronized(transfer) {
+        // null: written; otherwise why the transfer fails (a protocol violation or a storage error).
+        val failure = synchronized(transfer) {
             if (chunk.offset != transfer.received || data.size() > TransferFiles.CHUNK_SIZE || transfer.received + data.size() > transfer.size) {
-                false
+                "invalid_chunk"
             } else {
                 try {
                     val bytes = data.toByteArray()
                     transfer.file.write(bytes)
                     transfer.digest.update(bytes)
                     transfer.received += bytes.size
-                    true
+                    null
                 } catch (e: IOException) {
-                    false
+                    "io"
                 }
             }
         }
 
-        if (!valid) {
-            fail(context, viewerId, chunk.transferId, transfer, "invalid_chunk")
+        if (failure != null) {
+            fail(context, viewerId, chunk.transferId, transfer, failure)
         }
     }
 
