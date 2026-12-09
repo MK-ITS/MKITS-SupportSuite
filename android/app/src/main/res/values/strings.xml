@@ -52,4 +52,9 @@
     <string name="screen_shared">Your screen is shared with the supporter.</string>
     <string name="screen_not_shared">Your screen is not shared. The supporter only sees it after you tap “Share screen” and allow it.</string>
     <string name="notification_screen_shared">%1$s – screen shared</string>
+    <string name="control_service_label">MKITS Support remote control</string>
+    <string name="control_service_description">Lets a supporter you allowed in a running MKITS Support session tap, swipe and type on this phone. It does nothing outside a session and reads only the text field it types into.</string>
+    <string name="control_on">Remote control is on: a supporter with control rights can tap and type.</string>
+    <string name="control_off">Remote control is off: supporters can only watch. To allow it, tap “Enable remote control” and switch on “MKITS Support remote control”. If Android says the setting is restricted: App info → ⋮ → Allow restricted settings, then try again.</string>
+    <string name="enable_control">Enable remote control</string>
 </resources>
