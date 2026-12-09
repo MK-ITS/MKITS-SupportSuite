@@ -24,8 +24,8 @@ Für Betreiber und Admins eines MKITS-SupportSuite-Servers. Installation: [insta
 | MSI-Paket | ✖ nicht geplant – die EXE installiert sich selbst (ADR-0024) |
 | Linux-Adhoc-Client (AppImage für x86_64 und arm64; X11- und Wayland-Desktops – unter Wayland fragt der Desktop, welche Bildschirme freigegeben werden): Bildschirm, Eingabe, Chat, Dateien, Zwischenablage, Terminal | ✅ verfügbar |
 | Dauerhafter Linux-Agent (systemd-Dienst, .deb; Bildschirm/Eingabe auf X11- und Wayland-Desktops, root-Shell mit *Admin-Shell*) | ✅ verfügbar (siehe §5.2) |
-| Android-Agent | 🔜 Phase 12 (M4) |
-| Desktop-Viewer, Sitzungsaufzeichnung | 🔜 Phase 13 (M5) |
+| Desktop-Viewer (Windows, Linux), Sitzungsaufzeichnung | ✅ verfügbar (Aufzeichnungen siehe §9) |
+| Android-Agent | 🔜 in Entwicklung, nicht Teil des ersten Releases |
 
 ## 2. Grundbegriffe
 

@@ -228,7 +228,7 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 - [x] 12.2 MediaProjection + MediaCodec H.264 – step 1: screen sharing after the consent and Android's capture dialog (whole screen), MediaProjection → `ImageReader` → JPEG, `ScreenStreamer` in `core` with flow control, rotation, re-share after a stop; step 2: H.264 via MediaCodec (codec negotiation per ADR-0027 in `core`, one encoder per supporter fed through its input surface, ≤ 2 streams, JPEG otherwise)
 - [x] 12.3 Input via AccessibilityService – `TouchInputHandler` in `core` (left button = finger: one stroke per press with its real timing, injected on release; right/back = Back, middle = Home, wheel = swipe, typed characters and Ctrl+A/C/X/V into the focused text field, Win/Alt+Tab/PrintScreen = Home/Recents/screenshot); `ControlService` (accessibility service the customer enables in Android's settings, gestures + text actions only, inactive outside a session)
 - [ ] 12.4 Consent UI, permission onboarding, chat/file/clipboard
-- [ ] 12.5 Signed APK, download from own server
+- [ ] 12.5 Signed APK, download from own server – postponed by the owner (APK signing key later); until then the debug APK is a CI artifact (`MKITS-Support-android`). The server already offers `agents/android/MKITS-Support.apk` on the portal when the file is present
 
 **→ M4: Android**
 
@@ -248,7 +248,7 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 - [x] 15.1 Unit + integration tests per module – xUnit per project (server incl. relay/agent end-to-end against the test server, agent core, Windows, Linux incl. Xvfb/PipeWire/portal), vitest for the browser viewer; run on every PR (Ubuntu, Windows, arm64)
 - [x] 15.2 End-to-end tests (Playwright for web UI, agent ↔ server) – Playwright against the published server in CI (`tests/e2e`: first-run setup, mandatory 2FA, sessions, portal code entry, viewer, admin pages, headers, language); agent ↔ server ↔ viewer end to end in `Server.Tests` (real WebSocket clients: relay, consent, E2E crypto, files, shells, devices)
 - [~] 15.3 Security review (OWASP ASVS, dependency audit, pen test portal/relay/E2E) – code-level review along ASVS done (`docs/security-review.md`: no high/critical findings; Actions pinned to SHAs, nginx connection limit for agent fleets); external penetration test open
-- [ ] 15.4 Test matrix: Windows 10/11, Server 2016–2025, Debian 12/13, Ubuntu LTS (X11 + Wayland), Android 10–16
+- [~] 15.4 Test matrix: Windows 10/11, Server 2016–2025, Debian 12/13, Ubuntu LTS (X11 + Wayland), Android 10–16 – checklist and result matrix for release candidates in `docs/guides/{en,de}/release-test.md`; the tests on real computers are the owner's
 
 ### Phase 16 – Documentation & release
 - [x] 16.1 User docs (de/en): installation and administration guides (feature status, permissions incl. *Admin shell*, settings, monitoring), supporter guide (sessions, viewer tools, devices, troubleshooting) and customer guide (`docs/guides/{en,de}/`)
@@ -346,3 +346,4 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 | 2026-12-07 | PR #114 merged. Phase 12.2 step 1 (PR #116): Android agent shares the screen – MediaProjection after the consent and Android's capture dialog, JPEG stream with flow control (`ScreenStreamer`). |
 | 2026-12-07 | PR #116 merged. Phase 12.2 step 2 (PR #117): Android agent streams H.264 (MediaCodec per supporter, keyframe by a new encoder, JPEG when no encoder is free); 12.2 done. |
 | 2026-12-07 | PR #117 merged. Phase 12.3 (PR #118): Android agent takes input – mouse and keyboard become gestures, Back/Home/Recents and text edits through an accessibility service the customer enables. |
+| 2026-12-09 | PRs #117/#118/#119 merged. Phase 15.4 (PR #121): checklist and result matrix for testing release candidates on real computers (EN/DE); feature status in the admin guide updated (desktop viewer and recording available). |

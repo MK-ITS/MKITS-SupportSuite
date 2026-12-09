@@ -24,8 +24,8 @@ For operators and Admins of an MKITS-SupportSuite server. Installation: [install
 | MSI package | ✖ not planned – the EXE installs itself (ADR-0024) |
 | Linux ad-hoc client (AppImage for x86_64 and arm64; X11 and Wayland desktops – on Wayland the desktop asks which screens to share): screen, input, chat, files, clipboard, terminal | ✅ available |
 | Permanent Linux agent (systemd service, .deb; screen/input on X11 and Wayland desktops, root shell with *Admin shell*) | ✅ available (see §5.2) |
-| Android agent | 🔜 Phase 12 (M4) |
-| Desktop viewer, session recording | 🔜 Phase 13 (M5) |
+| Desktop viewer (Windows, Linux), session recording | ✅ available (see §9 for recordings) |
+| Android agent | 🔜 in development, not part of the first release |
 
 ## 2. Concepts
 

@@ -64,7 +64,8 @@ is for checking (hashes, attestations) and for distributing clients outside the 
    `0.2.0-dev` and sort after the release.
 
 **Pre-release:** tag `vX.Y.Z-rc.N` on `main`; the changelog needs a section `## [X.Y.Z] - unreleased` (no date yet),
-which becomes the release notes; the release is marked as pre-release, and `latest` is not moved.
+which becomes the release notes; the release is marked as pre-release, and `latest` is not moved. Before the final
+release, go through the [release candidate test](guides/en/release-test.md) on real computers.
 
 **If the workflow fails**, look at the failed job (see [development.md](development.md#diagnosing-ci-failures-without-log-access)).
 A temporary problem (registry, download) is solved by re-running the failed jobs. If the code or the changelog has to
