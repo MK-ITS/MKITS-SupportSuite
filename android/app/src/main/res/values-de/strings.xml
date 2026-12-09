@@ -57,4 +57,18 @@
     <string name="control_on">Fernsteuerung ist an: Ein Supporter mit Steuerungsrecht kann tippen und schreiben.</string>
     <string name="control_off">Fernsteuerung ist aus: Supporter können nur zusehen. Zum Erlauben auf „Fernsteuerung aktivieren“ tippen und „MKITS-Support-Fernsteuerung“ einschalten. Meldet Android eine eingeschränkte Einstellung: App-Info → ⋮ → Eingeschränkte Einstellungen zulassen, dann erneut versuchen.</string>
     <string name="enable_control">Fernsteuerung aktivieren</string>
+    <string name="file_title">Datei empfangen?</string>
+    <string name="file_text">Der Supporter möchte Ihnen „%1$s“ (%2$s) senden. Sie wird unter Downloads/MKITS Support gespeichert. Öffnen Sie nur Dateien, die Sie erwarten.</string>
+    <string name="file_accept">Annehmen</string>
+    <string name="file_decline">Ablehnen</string>
+    <string name="file_received">Datei gespeichert: %1$s</string>
+    <string name="file_failed">Die Datei „%1$s“ konnte nicht empfangen werden.</string>
+    <string name="file_cancelled">Die Datei „%1$s“ wurde abgebrochen.</string>
+    <string name="file_sent">Datei „%1$s“ gesendet.</string>
+    <string name="file_not_sent">Die Datei „%1$s“ wurde nicht gesendet (abgelehnt, oder kein Supporter darf Dateien empfangen).</string>
+    <string name="send_file">Datei senden</string>
+    <string name="send_clipboard">Zwischenablage senden</string>
+    <string name="clipboard_sent">Zwischenablage an den Supporter gesendet.</string>
+    <string name="clipboard_not_sent">Zwischenablage nicht gesendet (leer, zu lang, oder kein Supporter darf die Zwischenablage nutzen).</string>
+    <string name="notification_file">Ein Supporter möchte Ihnen eine Datei senden – öffnen Sie die App, um zu antworten.</string>
 </resources>

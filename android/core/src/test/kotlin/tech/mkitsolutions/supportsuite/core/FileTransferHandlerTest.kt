@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+package tech.mkitsolutions.supportsuite.core
+
+import com.google.protobuf.ByteString
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+import tech.mkitsolutions.supportsuite.core.clipboard.ClipboardHandler
+import tech.mkitsolutions.supportsuite.core.files.FileTransferHandler
+import tech.mkitsolutions.supportsuite.core.files.FileTransferUi
+import tech.mkitsolutions.supportsuite.core.files.IncomingFile
+import tech.mkitsolutions.supportsuite.core.files.OutgoingFile
+import tech.mkitsolutions.supportsuite.core.files.TransferFiles
+import tech.mkitsolutions.supportsuite.core.session.SessionContext
+import tech.mkitsolutions.supportsuite.protocol.v0.ClipboardText
+import tech.mkitsolutions.supportsuite.protocol.v0.FileCancel
+import tech.mkitsolutions.supportsuite.protocol.v0.FileChunk
+import tech.mkitsolutions.supportsuite.protocol.v0.FileComplete
+import tech.mkitsolutions.supportsuite.protocol.v0.FileDecision
+import tech.mkitsolutions.supportsuite.protocol.v0.FileOffer
+import tech.mkitsolutions.supportsuite.protocol.v0.SessionPayload
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class FileTransferHandlerTest {
+    private val viewer = "viewer-1"
+    private lateinit var ui: FakeUi
+    private lateinit var context: FakeContext
+    private lateinit var handler: FileTransferHandler
+
+    // TestNG shares one instance between the tests: fresh state for each.
+    @BeforeTest
+    fun setUp() {
+        ui = FakeUi()
+        context = FakeContext()
+        // Unconfined: an offer is handled right away unless the question really waits.
+        handler = FileTransferHandler(ui, CoroutineScope(Dispatchers.Unconfined), decisionTimeoutMillis = 100)
+    }
+
+    @Test
+    fun sanitizeFileName_removesPathsAndDangerousCharacters() {
+        assertEquals("passwd", TransferFiles.sanitizeFileName("../../etc/passwd"))
+        assertEquals("evil.exe", TransferFiles.sanitizeFileName("C:\\Windows\\evil.exe"))
+        assertEquals("a_b_.txt", TransferFiles.sanitizeFileName("a<b>.txt"))
+        assertEquals("x_y", TransferFiles.sanitizeFileName("x\u0001y"))
+        assertEquals("_con.txt", TransferFiles.sanitizeFileName("con.txt"))
+        assertEquals("file", TransferFiles.sanitizeFileName("..."))
+        assertEquals("file", TransferFiles.sanitizeFileName(null))
+        assertEquals("name", TransferFiles.sanitizeFileName("name. . "))
+        val long = TransferFiles.sanitizeFileName("a".repeat(300) + ".pdf")
+        assertEquals(200, long.length)
+        assertTrue(long.endsWith(".pdf"))
+    }
+
+    @Test
+    fun transferIds_areOpaqueTokens() {
+        assertTrue(TransferFiles.isValidTransferId("abc-DEF_123"))
+        assertFalse(TransferFiles.isValidTransferId(""))
+        assertFalse(TransferFiles.isValidTransferId("../x"))
+        assertFalse(TransferFiles.isValidTransferId("a".repeat(65)))
+    }
+
+    @Test
+    fun acceptedFile_isStoredAndVerifiedBeforeItBecomesVisible() = runBlocking {
+        val content = ByteArray(100_000) { (it % 251).toByte() }
+        offer("t1", "report.pdf", content.size.toLong())
+        assertEquals(listOf("report.pdf" to 100_000L), ui.asked)
+        assertTrue(decision("t1"))
+
+        chunk("t1", 0, content.copyOfRange(0, 65_536))
+        chunk("t1", 65_536, content.copyOfRange(65_536, content.size))
+        assertTrue(ui.files.single().committed == null) // not visible before the checksum
+        complete("t1", sha256(content))
+
+        assertEquals(listOf("report.pdf"), ui.received)
+        assertContentEquals(content, ui.files.single().data.toByteArray())
+        assertTrue(ui.files.single().committed == true)
+    }
+
+    @Test
+    fun declinedFile_isNotStored() = runBlocking {
+        ui.answer = false
+        offer("t1", "a.txt", 3)
+
+        assertFalse(decision("t1"))
+        assertTrue(ui.files.isEmpty())
+    }
+
+    @Test
+    fun badOffers_areDeclinedWithoutAsking() = runBlocking {
+        offer("../x", "a.txt", 3)
+        offer("t2", "big.iso", TransferFiles.MAX_FILE_SIZE + 1)
+
+        assertTrue(ui.asked.isEmpty())
+        assertFalse(decision("../x"))
+        assertFalse(decision("t2"))
+    }
+
+    @Test
+    fun atMostThreeIncomingAtOnce() = runBlocking {
+        for (i in 1..4) {
+            offer("t$i", "f$i", 10)
+        }
+
+        assertEquals(listOf(true, true, true, false), (1..4).map { decision("t$it") })
+    }
+
+    @Test
+    fun chunkOutOfOrderOrBeyondTheSize_cancelsAndDiscards() = runBlocking {
+        offer("t1", "a.bin", 10)
+        chunk("t1", 5, ByteArray(5))
+        offer("t2", "b.bin", 10)
+        chunk("t2", 0, ByteArray(11))
+
+        assertEquals(listOf("invalid_chunk", "invalid_chunk"), cancels().map { it.reason })
+        assertTrue(ui.files.all { it.committed == false })
+        assertEquals(listOf("a.bin" to "invalid_chunk", "b.bin" to "invalid_chunk"), ui.failed)
+    }
+
+    @Test
+    fun storageError_cancelsWithReasonIo() = runBlocking {
+        offer("t1", "a.bin", 3)
+        ui.files.single().failWrites = true
+        chunk("t1", 0, byteArrayOf(1, 2, 3))
+
+        assertEquals("io", cancels().single().reason)
+        assertEquals(listOf("a.bin" to "io"), ui.failed)
+        assertTrue(ui.files.single().committed == false)
+    }
+
+    @Test
+    fun wrongChecksum_cancelsAndDiscards() = runBlocking {
+        offer("t1", "a.bin", 3)
+        chunk("t1", 0, byteArrayOf(1, 2, 3))
+        complete("t1", sha256(byteArrayOf(1, 2, 4)))
+
+        assertEquals("checksum", cancels().single().reason)
+        assertTrue(ui.files.single().committed == false)
+        assertTrue(ui.received.isEmpty())
+    }
+
+    @Test
+    fun supporterLeaving_discardsItsUnfinishedFiles() = runBlocking {
+        offer("t1", "a.bin", 3)
+        handler.onViewerGone(viewer)
+        chunk("t1", 0, byteArrayOf(1, 2, 3))
+
+        assertTrue(ui.files.single().committed == false)
+    }
+
+    @Test
+    fun unansweredQuestion_countsAsNo() = runBlocking {
+        ui.waitForever = true
+        offer("t1", "a.bin", 3)
+        delay(400)
+
+        assertFalse(decision("t1"))
+        assertTrue(ui.files.isEmpty())
+    }
+
+    @Test
+    fun sendFile_goesOnlyToSupportersWhoAccept() = runBlocking {
+        context.recipients = listOf("v1", "v2")
+        handler.onViewerReady(context, "v1")
+        val content = ByteArray(70_000) { it.toByte() }
+        val sending = async { handler.sendFile(OutgoingFile("../photo.jpg", content.size.toLong()) { ByteArrayInputStream(content) }) }
+        yield()
+
+        val offers = context.sent.filter { it.second.hasFileOffer() }
+        assertEquals(listOf("v1", "v2"), offers.map { it.first })
+        assertEquals("photo.jpg", offers[0].second.fileOffer.name)
+        val transferId = offers[0].second.fileOffer.transferId
+        handler.handle(context, "v2", SessionPayload.newBuilder().setFileDecision(FileDecision.newBuilder().setTransferId(transferId).setAccepted(false)).build())
+        handler.handle(context, "v1", SessionPayload.newBuilder().setFileDecision(FileDecision.newBuilder().setTransferId(transferId).setAccepted(true)).build())
+
+        assertTrue(sending.await())
+        val chunks = context.sent.filter { it.second.hasFileChunk() }
+        assertEquals(setOf("v1"), chunks.map { it.first }.toSet())
+        assertEquals(listOf(0L, 65_536L), chunks.map { it.second.fileChunk.offset })
+        assertContentEquals(sha256(content), context.sent.single { it.second.hasFileComplete() }.second.fileComplete.sha256.toByteArray())
+    }
+
+    @Test
+    fun sendFile_withoutAnySupporterAllowed_returnsFalse() = runBlocking {
+        handler.onViewerReady(context, viewer)
+        assertFalse(handler.sendFile(OutgoingFile("a.txt", 1) { ByteArrayInputStream(byteArrayOf(1)) }))
+        assertTrue(context.sent.isEmpty())
+    }
+
+    @Test
+    fun clipboard_textFromSupporterIsSet_andSentOnlyOnRequest() = runBlocking {
+        val set = mutableListOf<String>()
+        val clipboard = ClipboardHandler { set += it }
+        clipboard.handle(context, viewer, SessionPayload.newBuilder().setClipboardText(ClipboardText.newBuilder().setText("hello")).build())
+        clipboard.handle(context, viewer, SessionPayload.newBuilder().setClipboardText(ClipboardText.newBuilder().setText("x".repeat(ClipboardHandler.MAX_TEXT_LENGTH + 1))).build())
+        assertEquals(listOf("hello"), set)
+        assertTrue(context.sent.isEmpty()) // nothing goes back by itself
+
+        assertFalse(clipboard.send("mine")) // no supporter may use the clipboard
+        context.recipients = listOf(viewer)
+        assertTrue(clipboard.send("mine"))
+        assertEquals(null to "mine", context.sent.single().let { it.first to it.second.clipboardText.text })
+    }
+
+    private suspend fun offer(id: String, name: String, size: Long) =
+        handler.handle(context, viewer, SessionPayload.newBuilder().setFileOffer(FileOffer.newBuilder().setTransferId(id).setName(name).setSize(size)).build())
+
+    private suspend fun chunk(id: String, offset: Long, data: ByteArray) =
+        handler.handle(context, viewer, SessionPayload.newBuilder().setFileChunk(FileChunk.newBuilder().setTransferId(id).setOffset(offset).setData(ByteString.copyFrom(data))).build())
+
+    private suspend fun complete(id: String, sha: ByteArray) =
+        handler.handle(context, viewer, SessionPayload.newBuilder().setFileComplete(FileComplete.newBuilder().setTransferId(id).setSha256(ByteString.copyFrom(sha))).build())
+
+    private fun decision(id: String): Boolean = context.sent.single { it.second.hasFileDecision() && it.second.fileDecision.transferId == id }.second.fileDecision.accepted
+
+    private fun cancels(): List<FileCancel> = context.sent.filter { it.second.hasFileCancel() }.map { it.second.fileCancel }
+
+    private fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(data)
+
+    private class StoredFile(val name: String) : IncomingFile {
+        val data = ByteArrayOutputStream()
+
+        /** null: still being written, true: visible, false: discarded. */
+        var committed: Boolean? = null
+
+        @Volatile
+        var failWrites = false
+
+        override fun write(data: ByteArray) {
+            if (failWrites) {
+                throw java.io.IOException("disk full")
+            }
+
+            this.data.write(data)
+        }
+
+        override fun commit(): String {
+            committed = true
+            return "Downloads/$name"
+        }
+
+        override fun discard() {
+            committed = false
+        }
+    }
+
+    private class FakeUi : FileTransferUi {
+        @Volatile
+        var answer = true
+
+        @Volatile
+        var waitForever = false
+
+        val asked = CopyOnWriteArrayList<Pair<String, Long>>()
+        val files = CopyOnWriteArrayList<StoredFile>()
+        val received = CopyOnWriteArrayList<String>()
+        val failed = CopyOnWriteArrayList<Pair<String, String>>()
+
+        override suspend fun confirmIncoming(fileName: String, size: Long): Boolean {
+            asked += fileName to size
+            if (waitForever) {
+                awaitCancellation()
+            }
+
+            return answer
+        }
+
+        override fun createIncoming(fileName: String, size: Long): IncomingFile = StoredFile(fileName).also { files += it }
+
+        override fun onFileReceived(fileName: String, location: String) {
+            received += fileName
+        }
+
+        override fun onTransferFailed(fileName: String, reason: String) {
+            failed += fileName to reason
+        }
+    }
+
+    private class FakeContext : SessionContext {
+        val sent = CopyOnWriteArrayList<Pair<String?, SessionPayload>>()
+
+        @Volatile
+        var recipients: List<String> = emptyList()
+
+        override suspend fun send(viewerId: String?, payload: SessionPayload) {
+            sent += viewerId to payload
+        }
+
+        override fun recipientsOf(payload: SessionPayload): List<String> = recipients
+    }
+}

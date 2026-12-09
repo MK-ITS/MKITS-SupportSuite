@@ -30,7 +30,13 @@ presses and swipes work and nothing stays pressed when a supporter leaves; right
 wheel = swipe, characters and Ctrl+A/C/X/V go into the focused text field). The app's `ControlService` is an
 accessibility service the customer switches on in Android's settings (the app shows whether it is on and links
 there); it performs gestures and text actions only for a running session and reads no screen content except the
-focused text field. Next: files and clipboard (12.4), signed APK and download from the server (12.5).
+focused text field. 12.4: files and clipboard – `core/files/FileTransferHandler` with the same rules as the C#
+agents (sanitized names, opaque ids, chunks in order, SHA-256, at most three incoming, a question per file that
+counts as "no" after two minutes); received files are written to *Downloads/MKITS Support* through MediaStore as
+pending and published only after the checksum matched; *Send file* uses Android's document picker, and each
+supporter with the *files* permission decides. `core/clipboard/ClipboardHandler` puts a supporter's text on the
+clipboard; the phone's clipboard goes out only when the customer taps *Send clipboard* (Android lets an app read it
+only while it is in front – nothing is polled). Next: signed APK and download from the server (12.5).
 
 Known OS limitations (consent per session, the Accessibility Service must be enabled once): ADR-0012.
 

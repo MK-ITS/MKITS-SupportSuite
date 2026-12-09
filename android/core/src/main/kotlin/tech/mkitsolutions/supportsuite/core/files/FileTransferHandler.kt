@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+package tech.mkitsolutions.supportsuite.core.files
+
+import com.google.protobuf.ByteString
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import tech.mkitsolutions.supportsuite.core.session.ChannelHandler
+import tech.mkitsolutions.supportsuite.core.session.SessionContext
+import tech.mkitsolutions.supportsuite.protocol.v0.FileCancel
+import tech.mkitsolutions.supportsuite.protocol.v0.FileChunk
+import tech.mkitsolutions.supportsuite.protocol.v0.FileComplete
+import tech.mkitsolutions.supportsuite.protocol.v0.FileDecision
+import tech.mkitsolutions.supportsuite.protocol.v0.FileOffer
+import tech.mkitsolutions.supportsuite.protocol.v0.SessionPayload
+import java.io.IOException
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/** A file being received; it only becomes visible under its name after [commit]. */
+interface IncomingFile {
+    fun write(data: ByteArray)
+
+    /** Makes the complete, verified file visible; returns where it is (for the customer). */
+    fun commit(): String
+
+    /** Removes what was written so far. */
+    fun discard()
+}
+
+/** The customer's side of file transfers (on Android: a dialog and the Downloads folder). */
+interface FileTransferUi {
+    /** Asks whether to accept an incoming file; [fileName] is already sanitized. */
+    suspend fun confirmIncoming(fileName: String, size: Long): Boolean
+
+    /** Starts storing an accepted file. Throws [IOException] if it cannot be stored. */
+    fun createIncoming(fileName: String, size: Long): IncomingFile
+
+    fun onFileReceived(fileName: String, location: String)
+
+    /** A transfer failed or was cancelled (`cancelled`, `checksum`, `invalid_chunk`, `io`). */
+    fun onTransferFailed(fileName: String, reason: String)
+}
+
+/** A file the customer chose to send; [open] is called once per supporter who accepts. */
+class OutgoingFile(val name: String, val size: Long, val open: () -> InputStream)
+
+/**
+ * File transfer in both directions (docs/protocol.md §5, threat T14), like `FileTransferHandler` in the C# agent core:
+ * incoming files only after the customer agreed (unanswered within [decisionTimeoutMillis] counts as no), names
+ * sanitized, chunks in order and within the announced size, SHA-256 verified before the file becomes visible, at most
+ * [MAX_CONCURRENT_INCOMING] at a time. Files are never opened automatically.
+ */
+class FileTransferHandler(
+    private val ui: FileTransferUi,
+    private val scope: CoroutineScope,
+    private val decisionTimeoutMillis: Long = DECISION_TIMEOUT_MILLIS,
+) : ChannelHandler {
+    private val incoming = ConcurrentHashMap<String, Incoming>()
+    private val asking = ConcurrentHashMap.newKeySet<String>()
+    private val pendingDecisions = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+
+    @Volatile
+    private var context: SessionContext? = null
+
+    override suspend fun onViewerReady(context: SessionContext, viewerId: String) {
+        this.context = context
+    }
+
+    override suspend fun handle(context: SessionContext, viewerId: String, payload: SessionPayload) {
+        this.context = context
+        when (payload.bodyCase) {
+            // The question may stay open for a while: never block the receive loop with it.
+            SessionPayload.BodyCase.FILE_OFFER -> scope.launch { offer(context, viewerId, payload.fileOffer) }
+            SessionPayload.BodyCase.FILE_CHUNK -> chunk(context, viewerId, payload.fileChunk)
+            SessionPayload.BodyCase.FILE_COMPLETE -> complete(context, viewerId, payload.fileComplete)
+            SessionPayload.BodyCase.FILE_CANCEL -> {
+                val key = key(viewerId, payload.fileCancel.transferId)
+                incoming.remove(key)?.let {
+                    it.file.discard()
+                    ui.onTransferFailed(it.name, "cancelled")
+                }
+                pendingDecisions.remove(key)?.complete(false)
+            }
+            // Only the viewer that was asked can answer for itself.
+            SessionPayload.BodyCase.FILE_DECISION ->
+                pendingDecisions.remove(key(viewerId, payload.fileDecision.transferId))?.complete(payload.fileDecision.accepted)
+            else -> Unit
+        }
+    }
+
+    override fun onViewerGone(viewerId: String) {
+        val prefix = "$viewerId/"
+        for (key in incoming.keys.filter { it.startsWith(prefix) }) {
+            incoming.remove(key)?.file?.discard()
+        }
+
+        for (key in pendingDecisions.keys.filter { it.startsWith(prefix) }) {
+            pendingDecisions.remove(key)?.complete(false)
+        }
+    }
+
+    /**
+     * Offers [file] to every supporter allowed to receive files; each decides on its own and only those who accept get
+     * the content. Returns `true` if at least one supporter received it.
+     */
+    suspend fun sendFile(file: OutgoingFile): Boolean {
+        val target = context ?: return false
+        val transferId = UUID.randomUUID().toString().replace("-", "")
+        val offer = SessionPayload.newBuilder()
+            .setFileOffer(FileOffer.newBuilder().setTransferId(transferId).setName(TransferFiles.sanitizeFileName(file.name)).setSize(file.size))
+            .build()
+        val viewers = target.recipientsOf(offer)
+        if (viewers.isEmpty() || file.size < 0 || file.size > TransferFiles.MAX_FILE_SIZE) {
+            return false
+        }
+
+        val decisions = viewers.associateWith { CompletableDeferred<Boolean>().also { decision -> pendingDecisions[key(it, transferId)] = decision } }
+        try {
+            for (viewer in viewers) {
+                target.send(viewer, offer)
+            }
+
+            var sent = false
+            for ((viewer, decision) in decisions) {
+                if (withTimeoutOrNull(decisionTimeoutMillis) { decision.await() } == true) {
+                    stream(target, viewer, transferId, file)
+                    sent = true
+                }
+            }
+
+            return sent
+        } finally {
+            for (viewer in viewers) {
+                pendingDecisions.remove(key(viewer, transferId))
+            }
+        }
+    }
+
+    private suspend fun stream(context: SessionContext, viewerId: String, transferId: String, file: OutgoingFile) {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(TransferFiles.CHUNK_SIZE)
+        var offset = 0L
+        file.open().use { input ->
+            while (offset < file.size) {
+                val read = input.read(buffer, 0, minOf(buffer.size.toLong(), file.size - offset).toInt())
+                if (read < 0) {
+                    break // shorter than announced: the receiver rejects it
+                }
+
+                digest.update(buffer, 0, read)
+                val chunk = FileChunk.newBuilder().setTransferId(transferId).setOffset(offset).setData(ByteString.copyFrom(buffer, 0, read))
+                context.send(viewerId, SessionPayload.newBuilder().setFileChunk(chunk).build())
+                offset += read
+            }
+        }
+
+        val complete = FileComplete.newBuilder().setTransferId(transferId).setSha256(ByteString.copyFrom(digest.digest()))
+        context.send(viewerId, SessionPayload.newBuilder().setFileComplete(complete).build())
+    }
+
+    private suspend fun offer(context: SessionContext, viewerId: String, offer: FileOffer) {
+        val key = key(viewerId, offer.transferId)
+        val name = TransferFiles.sanitizeFileName(offer.name)
+        val size = offer.size
+        val acceptable = TransferFiles.isValidTransferId(offer.transferId) && size >= 0 && size <= TransferFiles.MAX_FILE_SIZE &&
+            !incoming.containsKey(key) && incoming.size + asking.size < MAX_CONCURRENT_INCOMING && asking.add(key)
+        if (!acceptable) {
+            decide(context, viewerId, offer.transferId, false)
+            return
+        }
+
+        try {
+            val accepted = withTimeoutOrNull(decisionTimeoutMillis) { ui.confirmIncoming(name, size) } == true
+            if (accepted) {
+                try {
+                    incoming[key] = Incoming(name, size, ui.createIncoming(name, size))
+                } catch (e: IOException) {
+                    ui.onTransferFailed(name, "io")
+                    decide(context, viewerId, offer.transferId, false)
+                    return
+                }
+            }
+
+            decide(context, viewerId, offer.transferId, accepted)
+        } finally {
+            asking.remove(key)
+        }
+    }
+
+    private suspend fun chunk(context: SessionContext, viewerId: String, chunk: FileChunk) {
+        val transfer = incoming[key(viewerId, chunk.transferId)] ?: return
+        val data = chunk.data
+        // null: written; otherwise why the transfer fails (a protocol violation or a storage error).
+        val failure = synchronized(transfer) {
+            if (chunk.offset != transfer.received || data.size() > TransferFiles.CHUNK_SIZE || transfer.received + data.size() > transfer.size) {
+                "invalid_chunk"
+            } else {
+                try {
+                    val bytes = data.toByteArray()
+                    transfer.file.write(bytes)
+                    transfer.digest.update(bytes)
+                    transfer.received += bytes.size
+                    null
+                } catch (e: IOException) {
+                    "io"
+                }
+            }
+        }
+
+        if (failure != null) {
+            fail(context, viewerId, chunk.transferId, transfer, failure)
+        }
+    }
+
+    private suspend fun complete(context: SessionContext, viewerId: String, complete: FileComplete) {
+        val transfer = incoming.remove(key(viewerId, complete.transferId)) ?: return
+        val digest = synchronized(transfer) { transfer.digest.digest() }
+        if (transfer.received != transfer.size || !MessageDigest.isEqual(digest, complete.sha256.toByteArray())) {
+            transfer.file.discard()
+            ui.onTransferFailed(transfer.name, "checksum")
+            cancel(context, viewerId, complete.transferId, "checksum")
+            return
+        }
+
+        try {
+            ui.onFileReceived(transfer.name, transfer.file.commit())
+        } catch (e: IOException) {
+            transfer.file.discard()
+            ui.onTransferFailed(transfer.name, "io")
+        }
+    }
+
+    private suspend fun fail(context: SessionContext, viewerId: String, transferId: String, transfer: Incoming, reason: String) {
+        incoming.remove(key(viewerId, transferId))
+        transfer.file.discard()
+        ui.onTransferFailed(transfer.name, reason)
+        cancel(context, viewerId, transferId, reason)
+    }
+
+    private suspend fun cancel(context: SessionContext, viewerId: String, transferId: String, reason: String) =
+        context.send(viewerId, SessionPayload.newBuilder().setFileCancel(FileCancel.newBuilder().setTransferId(transferId).setReason(reason)).build())
+
+    private suspend fun decide(context: SessionContext, viewerId: String, transferId: String, accepted: Boolean) =
+        context.send(viewerId, SessionPayload.newBuilder().setFileDecision(FileDecision.newBuilder().setTransferId(transferId).setAccepted(accepted)).build())
+
+    private class Incoming(val name: String, val size: Long, val file: IncomingFile) {
+        val digest: MessageDigest = MessageDigest.getInstance("SHA-256")
+        var received = 0L
+    }
+
+    companion object {
+        const val MAX_CONCURRENT_INCOMING = 3
+        const val DECISION_TIMEOUT_MILLIS = 120_000L
+
+        private fun key(viewerId: String, transferId: String) = "$viewerId/$transferId"
+    }
+}

@@ -6,6 +6,7 @@ package tech.mkitsolutions.supportsuite.agent
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -16,6 +17,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
+import android.text.format.Formatter
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -44,6 +46,8 @@ class MainActivity : Activity() {
     private var observer: Job? = null
     private var consentDialog: AlertDialog? = null
     private var shownPrompt: ConsentPrompt? = null
+    private var fileDialog: AlertDialog? = null
+    private var shownFile: FilePrompt? = null
 
     private lateinit var form: LinearLayout
     private lateinit var server: EditText
@@ -57,6 +61,7 @@ class MainActivity : Activity() {
     private lateinit var shareScreen: Button
     private lateinit var controlState: TextView
     private lateinit var enableControl: Button
+    private lateinit var transferButtons: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,10 +87,16 @@ class MainActivity : Activity() {
         if (requestCode == REQUEST_SCREEN && resultCode == RESULT_OK && data != null) {
             SupportService.startCapture(this, resultCode, data)
         }
+
+        val document = data?.data
+        if (requestCode == REQUEST_FILE && resultCode == RESULT_OK && document != null) {
+            SupportService.sendFile(this, document)
+        }
     }
 
     override fun onDestroy() {
         consentDialog?.dismiss()
+        fileDialog?.dismiss()
         scope.cancel()
         super.onDestroy()
     }
@@ -124,6 +135,22 @@ class MainActivity : Activity() {
         }
     }
 
+    /** The customer picks a document to send (Android's file picker; the app gets access to that file only). */
+    private fun pickFile() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        startActivityForResult(intent, REQUEST_FILE)
+    }
+
+    /** Sends the clipboard text on the customer's request (Android lets the app read it only now, in front). */
+    private fun sendClipboard() {
+        val clipboard = SupportService.clipboardHandler ?: return
+        val text = getSystemService(ClipboardManager::class.java).primaryClip
+            ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        scope.launch {
+            SessionController.addNotice(getString(if (clipboard.send(text)) R.string.clipboard_sent else R.string.clipboard_not_sent))
+        }
+    }
+
     private fun render(state: SessionUiState) {
         form.visibility = if (state.running) View.GONE else View.VISIBLE
         sessionPanel.visibility = if (state.running || state.status != null) View.VISIBLE else View.GONE
@@ -142,8 +169,32 @@ class MainActivity : Activity() {
         controlState.visibility = if (state.running) View.VISIBLE else View.GONE
         controlState.setText(if (state.controlAvailable) R.string.control_on else R.string.control_off)
         enableControl.visibility = if (state.running && !state.controlAvailable) View.VISIBLE else View.GONE
-        chatLog.text = state.chat.joinToString("\n") { "${it.author}: ${it.text}" }
+        chatLog.text = state.chat.joinToString("\n") { if (it.author.isEmpty()) "– ${it.text}" else "${it.author}: ${it.text}" }
+        transferButtons.visibility = if (connected) View.VISIBLE else View.GONE
         showConsent(state.pendingConsent)
+        showFileQuestion(state.pendingFile)
+    }
+
+    /** Like the consent: stays until answered (or the supporter gives up); never accepts by itself. */
+    private fun showFileQuestion(prompt: FilePrompt?) {
+        if (prompt === shownFile) {
+            return
+        }
+
+        fileDialog?.dismiss()
+        fileDialog = null
+        shownFile = prompt
+        if (prompt == null) {
+            return
+        }
+
+        fileDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.file_title)
+            .setMessage(getString(R.string.file_text, prompt.fileName, Formatter.formatShortFileSize(this, prompt.size)))
+            .setCancelable(false)
+            .setPositiveButton(R.string.file_accept) { _, _ -> SessionController.answerFile(true) }
+            .setNegativeButton(R.string.file_decline) { _, _ -> SessionController.answerFile(false) }
+            .show()
     }
 
     /** The question stays until it is answered; it never grants by itself. */
@@ -240,6 +291,18 @@ class MainActivity : Activity() {
         sessionPanel.addView(shareScreen)
         sessionPanel.addView(controlState)
         sessionPanel.addView(enableControl)
+        transferButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(Button(this@MainActivity).apply {
+                setText(R.string.send_file)
+                setOnClickListener { pickFile() }
+            })
+            addView(Button(this@MainActivity).apply {
+                setText(R.string.send_clipboard)
+                setOnClickListener { sendClipboard() }
+            })
+        }
+        sessionPanel.addView(transferButtons)
         sessionPanel.addView(Button(this).apply {
             setText(R.string.end_session)
             setOnClickListener { SupportService.end(this@MainActivity) }
@@ -260,5 +323,6 @@ class MainActivity : Activity() {
         const val PREFERENCES = "agent"
         const val PREF_SERVER = "server"
         const val REQUEST_SCREEN = 2
+        const val REQUEST_FILE = 3
     }
 }
