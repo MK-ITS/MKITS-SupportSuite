@@ -27,7 +27,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   and encrypted to the server's recording key, player for Admins, retention (ADR-0031).
 - Code-level security review against OWASP ASVS, plus a follow-up review of the later features
   (`docs/security-review.md`): GitHub Actions pinned to commit SHAs, recording size limits that survive agent
-  restarts, at most 20 outstanding viewer tickets per user.
+  restarts, at most 20 outstanding viewer tickets per user; ad-hoc agents enforce the customer's consent themselves
+  (not on the server's word alone), and supporters' input pauses while the customer answers a question.
 - Web UI and all texts in English and German.
 
 ### Browser viewer

@@ -50,12 +50,24 @@ object SessionController : AgentUserInterface {
     @Volatile
     private var fileAnswer: CompletableDeferred<Boolean>? = null
 
+    /** Android's screen-capture dialog is open (the activity waits for its result). */
+    @Volatile
+    var screenRequestOpen = false
+
+    /**
+     * Whether the customer has a question open – consent for a supporter, an incoming file, Android's capture dialog.
+     * Supporters' input is not injected meanwhile, so a supporter with control cannot answer in the customer's place
+     * (docs/security-review.md, F9).
+     */
+    fun customerDeciding(): Boolean = state.value.let { it.pendingConsent != null || it.pendingFile != null } || screenRequestOpen
+
     /** A new session starts: forget the previous one. */
     fun reset() {
         consentAnswer?.complete(false)
         consentAnswer = null
         fileAnswer?.complete(false)
         fileAnswer = null
+        screenRequestOpen = false
         mutableState.value = SessionUiState(running = true, controlAvailable = ControlService.instance != null)
     }
 

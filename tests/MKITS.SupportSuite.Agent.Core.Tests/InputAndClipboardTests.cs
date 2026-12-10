@@ -2,10 +2,12 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using MKITS.SupportSuite.Agent.Core.Features;
+using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Core.Tests;
 
+[Collection(CustomerQuestionsGroup.Name)]
 public sealed class InputAndClipboardTests
 {
     private readonly RecordingContext _context = new();
@@ -46,6 +48,27 @@ public sealed class InputAndClipboardTests
         input.OnViewerGone("v1");
 
         Assert.Equal(["key ControlLeft down", "move 0,0", "Right down", "key ControlLeft up", "Right up"], injector.Calls);
+    }
+
+    [Fact]
+    public async Task OpenCustomerQuestion_BlocksInput_AndReleasesWhatIsPressed()
+    {
+        var injector = new RecordingInjector();
+        var input = new InputHandler(injector, new FakeScreenSource());
+
+        await Send(input, new SessionPayload { KeyEvent = new KeyEvent { Code = "ShiftLeft", Down = true } });
+        using (CustomerQuestions.Open())
+        {
+            // The supporter tries to answer the question (click, key, Ctrl+Alt+Del): nothing reaches the machine.
+            await Send(input, new SessionPayload { PointerEvent = new PointerEvent { MonitorId = 1, X = 100, Y = 100, Buttons = 1 } });
+            await Send(input, new SessionPayload { KeyEvent = new KeyEvent { Code = "Enter", Down = true } });
+            await Send(input, new SessionPayload { SpecialKey = new SpecialKey { Kind = SpecialKeyKind.CtrlAltDel } });
+        }
+
+        Assert.False(CustomerQuestions.IsOpen);
+        await Send(input, new SessionPayload { KeyEvent = new KeyEvent { Code = "KeyB", Down = true } });
+
+        Assert.Equal(["key ShiftLeft down", "key ShiftLeft up", "key KeyB down"], injector.Calls);
     }
 
     [Fact]

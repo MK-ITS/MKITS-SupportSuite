@@ -53,6 +53,9 @@ internal static partial class AgentLogMessages
     [LoggerMessage(Level = LogLevel.Warning, Message = "Key exchange with {Name} failed (invalid key)")]
     public static partial void KeyExchangeFailed(this ILogger logger, string name);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Key exchange with {Name} refused: the customer did not allow this supporter")]
+    public static partial void KeyExchangeWithoutConsent(this ILogger logger, string name);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "End-to-end keys established with {Name}")]
     public static partial void ViewerReady(this ILogger logger, string name);
 

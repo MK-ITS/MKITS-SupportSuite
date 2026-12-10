@@ -42,6 +42,27 @@ registers its link handler only for the current user (quoted per the desktop-ent
 follow the agent's rules (sanitized names, ordered chunks, SHA-256, never overwrite); the viewer downloads are for
 supporters only.
 
+### Android agent review (12.x, 2026-12-10)
+
+Scope: the Android agent (`android/`, PRs #107–#120) and, where it shares the design, the C# agents. Method as above,
+plus: what a supporter who has been granted control can do with the customer's own questions, and what a compromised
+server can do against an agent (the threat model keeps session contents away from the server, §1 of the security
+concept).
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| F8 | Medium | Agents answered a `KeyExchange` for every viewer the server announced; the customer's consent was enforced by the relay only. A compromised server could announce a viewer, skip the consent question and get the screen and input of an ad-hoc session – although ad-hoc sessions always ask (ADR-0014). | **Fixed (PR #124):** ad-hoc agents (C# and Android) answer a key exchange only for viewers the customer allowed in their own dialog; the allowance survives a reconnect of the same session and ends when the viewer leaves. Permanent devices keep following the group's policy, which only the server knows. |
+| F9 | Low | A supporter with control could answer the customer's questions on the screen: allow a further supporter, accept a file, and on Android start screen sharing again after the customer stopped it. | **Fixed (PR #124):** while the customer has a question open (consent, incoming file, Android's capture dialog), supporters' input is not injected; keys and buttons still pressed are released (C#: `CustomerQuestions`, Android: `SessionController.customerDeciding`). |
+
+Checked without findings: the app's services are not exported (the accessibility service only bindable by the
+system), no deep links or other entry points for other apps; https only for the server address, cleartext traffic not
+allowed; frames limited to 1 MiB with a bounded receive queue; peer keys must be P-256, sequence numbers protect
+against replay, keys are wiped when a viewer leaves; per-viewer state (strokes, streams, file transfers) is removed
+when the viewer leaves; input is capped (stroke length and duration, wheel notches, text from single key events);
+received files follow the T14 rules and become visible only after the checksum; the clipboard is never read in the
+background; the accessibility service reads no screen content apart from the focused text field, reacts to no events
+and does nothing outside a session; no logging of codes, tokens or payloads.
+
 ## Verified areas
 
 | ASVS chapter | What was checked | Result |

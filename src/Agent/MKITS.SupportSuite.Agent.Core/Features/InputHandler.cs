@@ -41,7 +41,8 @@ public interface IInputInjector
 /// <summary>
 /// Turns viewer input into injected input: normalized coordinates (0..65535 per monitor) → desktop pixels,
 /// button masks → press/release transitions. Keys still pressed when a viewer leaves are released, so nothing
-/// stays stuck on the customer's machine. The relay only accepts input from the controlling viewer.
+/// stays stuck on the customer's machine. The relay only accepts input from the controlling viewer. While the customer
+/// has a question open (<see cref="CustomerQuestions"/>), input is not injected and anything pressed is released.
 /// </summary>
 public sealed class InputHandler(IInputInjector injector, IScreenSource screens) : ISessionChannelHandler
 {
@@ -60,6 +61,12 @@ public sealed class InputHandler(IInputInjector injector, IScreenSource screens)
         lock (_lock)
         {
             var state = Get(viewerId);
+            if (CustomerQuestions.IsOpen)
+            {
+                Release(state); // the customer answers, not the supporter
+                return Task.CompletedTask;
+            }
+
             switch (payload.BodyCase)
             {
                 case SessionPayload.BodyOneofCase.PointerEvent:
@@ -83,21 +90,28 @@ public sealed class InputHandler(IInputInjector injector, IScreenSource screens)
     {
         lock (_lock)
         {
-            if (!_viewers.Remove(viewerId, out var state))
+            if (_viewers.Remove(viewerId, out var state))
             {
-                return;
-            }
-
-            foreach (var code in state.PressedKeys)
-            {
-                injector.Key(code, down: false);
-            }
-
-            foreach (var button in AllButtons.Where(b => state.Buttons.HasFlag(b)))
-            {
-                injector.SetButton(button, down: false);
+                Release(state);
             }
         }
+    }
+
+    /// <summary>Releases everything this viewer still holds pressed.</summary>
+    private void Release(ViewerInput state)
+    {
+        foreach (var code in state.PressedKeys)
+        {
+            injector.Key(code, down: false);
+        }
+
+        state.PressedKeys.Clear();
+        foreach (var button in AllButtons.Where(b => state.Buttons.HasFlag(b)))
+        {
+            injector.SetButton(button, down: false);
+        }
+
+        state.Buttons = PointerButtons.None;
     }
 
     private void OnPointer(ViewerInput state, PointerEvent pointer)

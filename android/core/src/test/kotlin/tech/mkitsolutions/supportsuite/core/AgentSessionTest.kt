@@ -177,6 +177,33 @@ class AgentSessionTest {
         }
     }
 
+    @Test
+    fun keyExchange_withoutTheCustomersConsent_isIgnored() = runBlocking {
+        for (asked in listOf(false, true)) {
+            withTimeout(10_000) {
+                // A viewer the server announces but never asks about, and one the customer declined: no keys for either.
+                val server = FakeConnection()
+                val run = async { AgentSession(options, connector { server }, RecordingUi(grant = false), emptyList()).run() }
+                server.next()
+                server.push(Frame.newBuilder().setHelloAck(HelloAck.getDefaultInstance()).build())
+                server.next()
+                server.push(Frame.newBuilder().setAuthResult(AuthResult.newBuilder().setOk(true)).build())
+                server.push(Frame.newBuilder().setSessionAssigned(SessionAssigned.newBuilder().setSessionId(sessionId)).build())
+                server.push(Frame.newBuilder().setViewerJoined(ViewerJoined.newBuilder().setSessionId(sessionId).setViewerId("v1").setDisplayName("Eve").addPermissions("view")).build())
+                if (asked) {
+                    server.push(Frame.newBuilder().setConsentRequest(ConsentRequest.newBuilder().setSessionId(sessionId).setViewerId("v1").setSupporterDisplayName("Eve")).build())
+                    assertFalse(server.next().consentResponse.granted)
+                }
+
+                server.push(Frame.newBuilder().setKeyExchange(KeyExchange.newBuilder().setSessionId(sessionId).setViewerId("v1").setEphemeralPublicKey(ByteString.copyFrom(E2EKeyPair().publicKey))).build())
+                server.push(Frame.newBuilder().setSessionState(SessionState.newBuilder().setStatus(SessionStatus.SESSION_STATUS_ENDED)).build())
+
+                assertEquals("ended", run.await().endReason)
+                assertTrue(server.sent.none { it.bodyCase == Frame.BodyCase.KEY_EXCHANGE })
+            }
+        }
+    }
+
     private fun data(viewer: SessionCipher, payload: SessionPayload): Frame {
         val channel = tech.mkitsolutions.supportsuite.core.protocol.PayloadChannels.channelOf(payload).number
         val (sequence, ciphertext) = viewer.encrypt(channel, payload.toByteArray())
