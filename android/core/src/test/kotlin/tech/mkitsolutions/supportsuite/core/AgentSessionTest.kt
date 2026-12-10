@@ -15,7 +15,9 @@ import tech.mkitsolutions.supportsuite.core.crypto.SessionCrypto
 import tech.mkitsolutions.supportsuite.core.session.AgentSession
 import tech.mkitsolutions.supportsuite.core.session.AgentSessionOptions
 import tech.mkitsolutions.supportsuite.core.session.AgentStatus
+import tech.mkitsolutions.supportsuite.core.session.AgentUserInterface
 import tech.mkitsolutions.supportsuite.core.session.ChatHandler
+import tech.mkitsolutions.supportsuite.core.session.ConsentPrompt
 import tech.mkitsolutions.supportsuite.protocol.v0.AuthResult
 import tech.mkitsolutions.supportsuite.protocol.v0.ChatMessage
 import tech.mkitsolutions.supportsuite.protocol.v0.ConsentRequest
@@ -32,13 +34,13 @@ import tech.mkitsolutions.supportsuite.protocol.v0.SessionPayload
 import tech.mkitsolutions.supportsuite.protocol.v0.SessionState
 import tech.mkitsolutions.supportsuite.protocol.v0.SessionStatus
 import tech.mkitsolutions.supportsuite.protocol.v0.ViewerJoined
-import java.io.IOException
-import java.net.URI
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import java.io.IOException
+import java.net.URI
 
 /** The agent session against a scripted server: the protocol steps the relay and a viewer would take. */
 class AgentSessionTest {
@@ -201,6 +203,34 @@ class AgentSessionTest {
                 assertEquals("ended", run.await().endReason)
                 assertTrue(server.sent.none { it.bodyCase == Frame.BodyCase.KEY_EXCHANGE })
             }
+        }
+    }
+
+    @Test
+    fun declinedAfterAnEarlierAllow_theLatestAnswerCounts() = runBlocking {
+        withTimeout(10_000) {
+            val server = FakeConnection()
+            val answers = ArrayDeque(listOf(true, false))
+            val ui = object : AgentUserInterface by RecordingUi(grant = true) {
+                override suspend fun requestConsent(prompt: ConsentPrompt): Boolean = answers.removeFirst()
+            }
+            val run = async { AgentSession(options, connector { server }, ui, emptyList()).run() }
+            server.next()
+            server.push(Frame.newBuilder().setHelloAck(HelloAck.getDefaultInstance()).build())
+            server.next()
+            server.push(Frame.newBuilder().setAuthResult(AuthResult.newBuilder().setOk(true)).build())
+            server.push(Frame.newBuilder().setSessionAssigned(SessionAssigned.newBuilder().setSessionId(sessionId)).build())
+            server.push(Frame.newBuilder().setViewerJoined(ViewerJoined.newBuilder().setSessionId(sessionId).setViewerId("v1").setDisplayName("Sam").addPermissions("view")).build())
+            for (expected in listOf(true, false)) {
+                server.push(Frame.newBuilder().setConsentRequest(ConsentRequest.newBuilder().setSessionId(sessionId).setViewerId("v1").setSupporterDisplayName("Sam")).build())
+                assertEquals(expected, server.next().consentResponse.granted)
+            }
+
+            server.push(Frame.newBuilder().setKeyExchange(KeyExchange.newBuilder().setSessionId(sessionId).setViewerId("v1").setEphemeralPublicKey(ByteString.copyFrom(E2EKeyPair().publicKey))).build())
+            server.push(Frame.newBuilder().setSessionState(SessionState.newBuilder().setStatus(SessionStatus.SESSION_STATUS_ENDED)).build())
+
+            assertEquals("ended", run.await().endReason)
+            assertTrue(server.sent.none { it.bodyCase == Frame.BodyCase.KEY_EXCHANGE })
         }
     }
 

@@ -343,6 +343,8 @@ class AgentSession(
         val granted = ui.requestConsent(ConsentPrompt(options.server.host.orEmpty(), request.supporterDisplayName, request.requestedPermissionsList))
         if (granted) {
             consented.add(request.viewerId) // before the answer: the viewer's key exchange follows it
+        } else {
+            consented.remove(request.viewerId) // the latest answer counts, also after an earlier "allow"
         }
 
         try {

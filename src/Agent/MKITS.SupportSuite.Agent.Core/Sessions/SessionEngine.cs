@@ -264,6 +264,10 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         {
             _consented[request.ViewerId] = true; // before the answer: the viewer's key exchange follows it
         }
+        else
+        {
+            _consented.TryRemove(request.ViewerId, out _); // the latest answer counts, also after an earlier "allow"
+        }
         if (_socket is { } socket)
         {
             try
