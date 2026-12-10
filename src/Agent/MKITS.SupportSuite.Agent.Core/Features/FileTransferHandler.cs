@@ -219,7 +219,12 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
             return;
         }
 
-        var accepted = await ui.ConfirmIncomingAsync(name, (long)offer.Size, cancellationToken).ConfigureAwait(false);
+        bool accepted;
+        using (CustomerQuestions.Open()) // no supporter input while the customer decides
+        {
+            accepted = await ui.ConfirmIncomingAsync(name, (long)offer.Size, cancellationToken).ConfigureAwait(false);
+        }
+
         if (accepted)
         {
             var directory = ui.DownloadDirectory;

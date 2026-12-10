@@ -30,6 +30,13 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     private readonly TimeProvider _timeProvider;
     private readonly ILogger _log;
     private readonly ConcurrentDictionary<string, ViewerState> _viewers = new(StringComparer.Ordinal);
+    private readonly bool _requireConsent;
+
+    /// <summary>
+    /// Viewers the customer allowed in this session's consent dialog; kept across reconnects of the same session (the
+    /// server re-announces allowed viewers without asking again).
+    /// </summary>
+    private readonly ConcurrentDictionary<string, bool> _consented = new(StringComparer.Ordinal);
     private FrameSocket? _socket;
     private string? _sessionId;
     private string _operatorName = string.Empty;
@@ -38,11 +45,16 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     /// <summary>
     /// Permanent devices pass <c>signEphemeralKey</c> to sign their ephemeral key with the device key (docs/protocol.md
     /// §6.5); <c>recordingStills</c> captures screen stills when the session is recorded (ADR-0031).
+    /// <c>requireConsent</c> (ad-hoc sessions, which always ask – ADR-0014) answers a key exchange only for viewers the
+    /// customer allowed in this agent's own consent dialog, so a rogue server cannot add a viewer without the question;
+    /// permanent devices follow their group's policy, which only the server knows.
     /// </summary>
     public SessionEngine(
         IAgentUserInterface ui, IReadOnlyList<ISessionChannelHandler> handlers, string serverHost, Func<byte[], byte[]>? signEphemeralKey = null,
-        ILogger? logger = null, Func<CancellationToken, EncodedFrame?>? recordingStills = null, TimeProvider? timeProvider = null)
+        ILogger? logger = null, Func<CancellationToken, EncodedFrame?>? recordingStills = null, TimeProvider? timeProvider = null,
+        bool requireConsent = false)
     {
+        _requireConsent = requireConsent;
         _recordingStills = recordingStills;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _log = logger ?? NullLogger.Instance;
@@ -78,6 +90,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
                 if (_sessionId != frame.SessionAssigned.SessionId)
                 {
                     ResetViewers();
+                    _consented.Clear();
                     _log.SessionAssigned(frame.SessionAssigned.SessionId, frame.SessionAssigned.OperatorName);
                 }
 
@@ -102,6 +115,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
                 PublishSupporters();
                 return true;
             case Frame.BodyOneofCase.ViewerLeft:
+                _consented.TryRemove(frame.ViewerLeft.ViewerId, out _);
                 if (_viewers.TryRemove(frame.ViewerLeft.ViewerId, out var left))
                 {
                     _log.ViewerLeft(left.DisplayName);
@@ -131,6 +145,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     public void EndSession()
     {
         ResetViewers();
+        _consented.Clear();
         _sessionId = null;
         _operatorName = string.Empty;
         StopRecording();
@@ -234,6 +249,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         bool granted;
         try
         {
+            using var question = CustomerQuestions.Open(); // no supporter input while the customer decides
             granted = await _ui.RequestConsentAsync(
                 new ConsentPrompt(_serverHost, _operatorName, request.SupporterDisplayName, request.RequestedPermissions.ToList(), _recorder is not null),
                 cancellationToken).ConfigureAwait(false);
@@ -244,6 +260,14 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         }
 
         _log.ConsentAnswered(request.SupporterDisplayName, granted ? "granted" : "declined");
+        if (granted)
+        {
+            _consented[request.ViewerId] = true; // before the answer: the viewer's key exchange follows it
+        }
+        else
+        {
+            _consented.TryRemove(request.ViewerId, out _); // the latest answer counts, also after an earlier "allow"
+        }
         if (_socket is { } socket)
         {
             try
@@ -266,6 +290,12 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         if (_sessionId is not { } sessionId || _socket is not { } socket || !_viewers.TryGetValue(exchange.ViewerId, out var viewer))
         {
             return;
+        }
+
+        if (_requireConsent && !_consented.ContainsKey(exchange.ViewerId))
+        {
+            _log.KeyExchangeWithoutConsent(viewer.DisplayName);
+            return; // never allowed by the customer: no keys, so no screen and no input
         }
 
         using var own = new E2EKeyPair();

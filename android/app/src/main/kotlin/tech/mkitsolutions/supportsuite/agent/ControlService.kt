@@ -122,7 +122,8 @@ class SessionInjector(context: Context) : InputInjector {
     private fun onMain(action: (ControlService) -> Unit) {
         main.post {
             val service = ControlService.instance
-            if (active && service != null) {
+            // While the customer decides something, the supporter must not be able to answer for them.
+            if (active && service != null && !SessionController.customerDeciding()) {
                 action(service)
             }
         }

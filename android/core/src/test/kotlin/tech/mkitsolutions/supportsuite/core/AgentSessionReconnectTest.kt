@@ -3,26 +3,31 @@
 
 package tech.mkitsolutions.supportsuite.core
 
+import com.google.protobuf.ByteString
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import tech.mkitsolutions.supportsuite.core.crypto.E2EKeyPair
 import tech.mkitsolutions.supportsuite.core.session.AgentSession
 import tech.mkitsolutions.supportsuite.core.session.AgentSessionOptions
 import tech.mkitsolutions.supportsuite.core.session.AgentStatus
 import tech.mkitsolutions.supportsuite.protocol.v0.AuthResult
+import tech.mkitsolutions.supportsuite.protocol.v0.ConsentRequest
 import tech.mkitsolutions.supportsuite.protocol.v0.Error
 import tech.mkitsolutions.supportsuite.protocol.v0.Frame
 import tech.mkitsolutions.supportsuite.protocol.v0.HelloAck
+import tech.mkitsolutions.supportsuite.protocol.v0.KeyExchange
 import tech.mkitsolutions.supportsuite.protocol.v0.MachineInfo
 import tech.mkitsolutions.supportsuite.protocol.v0.SessionAssigned
 import tech.mkitsolutions.supportsuite.protocol.v0.SessionState
 import tech.mkitsolutions.supportsuite.protocol.v0.SessionStatus
-import java.io.IOException
-import java.net.URI
-import java.util.concurrent.LinkedBlockingQueue
+import tech.mkitsolutions.supportsuite.protocol.v0.ViewerJoined
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import java.io.IOException
+import java.net.URI
+import java.util.concurrent.LinkedBlockingQueue
 
 /** Reconnecting with the one-time resume token after a lost connection. */
 class AgentSessionReconnectTest {
@@ -119,6 +124,45 @@ class AgentSessionReconnectTest {
             assertTrue(result.succeeded)
         }
     }
+
+    @Test
+    fun afterAResume_allowedViewersReKeyWithoutAskingAgain_othersGetNoKeys() = runBlocking {
+        withTimeout(10_000) {
+            val first = FakeConnection().also { connections.add(it) }
+            val ui = RecordingUi(grant = true)
+            val run = async { AgentSession(options, connector, ui, emptyList()).run() }
+            authenticate(first, token = "token-1")
+            first.push(Frame.newBuilder().setSessionAssigned(SessionAssigned.newBuilder().setSessionId(sessionId)).build())
+            first.push(joined("v1"))
+            first.push(Frame.newBuilder().setConsentRequest(ConsentRequest.newBuilder().setSessionId(sessionId).setViewerId("v1").setSupporterDisplayName("Sam")).build())
+            assertTrue(first.next().consentResponse.granted)
+
+            val second = FakeConnection().also { connections.add(it) }
+            first.disconnect()
+            second.next()
+            second.push(Frame.newBuilder().setHelloAck(HelloAck.getDefaultInstance()).build())
+            second.next()
+            second.push(Frame.newBuilder().setAuthResult(AuthResult.newBuilder().setOk(true).setResumeToken("token-2")).build())
+
+            // The server re-announces the allowed viewer, which exchanges keys again – and slips in one nobody allowed.
+            second.push(joined("v1"))
+            second.push(joined("v2"))
+            second.push(keyExchange("v2"))
+            second.push(keyExchange("v1"))
+            assertEquals("v1", second.next().keyExchange.viewerId)
+            second.push(Frame.newBuilder().setSessionState(SessionState.newBuilder().setStatus(SessionStatus.SESSION_STATUS_ENDED)).build())
+
+            run.await()
+            assertEquals(1, ui.prompts.size) // asked once, before the reconnect
+            assertTrue(second.sent.none { it.bodyCase == Frame.BodyCase.KEY_EXCHANGE && it.keyExchange.viewerId == "v2" })
+        }
+    }
+
+    private fun joined(viewerId: String) =
+        Frame.newBuilder().setViewerJoined(ViewerJoined.newBuilder().setSessionId(sessionId).setViewerId(viewerId).setDisplayName(viewerId).addPermissions("view")).build()
+
+    private fun keyExchange(viewerId: String) =
+        Frame.newBuilder().setKeyExchange(KeyExchange.newBuilder().setSessionId(sessionId).setViewerId(viewerId).setEphemeralPublicKey(ByteString.copyFrom(E2EKeyPair().publicKey))).build()
 
     private suspend fun authenticate(server: FakeConnection, token: String) {
         server.next() // hello

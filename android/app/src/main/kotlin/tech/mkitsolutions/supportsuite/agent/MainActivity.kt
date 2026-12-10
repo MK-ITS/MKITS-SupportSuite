@@ -84,6 +84,10 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_SCREEN) {
+            SessionController.screenRequestOpen = false
+        }
+
         if (requestCode == REQUEST_SCREEN && resultCode == RESULT_OK && data != null) {
             SupportService.startCapture(this, resultCode, data)
         }
@@ -233,6 +237,7 @@ class MainActivity : Activity() {
             manager.createScreenCaptureIntent()
         }
 
+        SessionController.screenRequestOpen = true // no supporter input until the customer answered Android's dialog
         startActivityForResult(intent, REQUEST_SCREEN)
     }
 

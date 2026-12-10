@@ -81,6 +81,13 @@ class AgentSession(
 ) : SessionContext {
     private val viewers = ConcurrentHashMap<String, Viewer>()
 
+    /**
+     * Viewers the customer allowed in this session's consent dialog. Ad-hoc sessions always ask (ADR-0014), so a key
+     * exchange is only answered for these – the agent does not rely on the server alone for consent. Kept across
+     * reconnects of the same session (the server re-announces allowed viewers without asking again).
+     */
+    private val consented = ConcurrentHashMap.newKeySet<String>()
+
     @Volatile
     private var connection: FrameConnection? = null
 
@@ -288,6 +295,7 @@ class AgentSession(
                 Frame.BodyCase.SESSION_ASSIGNED -> {
                     if (sessionId != frame.sessionAssigned.sessionId) {
                         resetViewers()
+                        consented.clear()
                     }
 
                     sessionId = frame.sessionAssigned.sessionId
@@ -300,6 +308,7 @@ class AgentSession(
                     publishSupporters()
                 }
                 Frame.BodyCase.VIEWER_LEFT -> {
+                    consented.remove(frame.viewerLeft.viewerId)
                     viewers.remove(frame.viewerLeft.viewerId)?.let { gone(it) }
                     publishSupporters()
                 }
@@ -332,6 +341,11 @@ class AgentSession(
 
     private suspend fun askConsent(socket: FrameConnection, request: ConsentRequest) {
         val granted = ui.requestConsent(ConsentPrompt(options.server.host.orEmpty(), request.supporterDisplayName, request.requestedPermissionsList))
+        if (granted) {
+            consented.add(request.viewerId) // before the answer: the viewer's key exchange follows it
+        } else {
+            consented.remove(request.viewerId) // the latest answer counts, also after an earlier "allow"
+        }
 
         try {
             socket.send(
@@ -348,6 +362,10 @@ class AgentSession(
     private suspend fun onKeyExchange(socket: FrameConnection, exchange: KeyExchange) {
         val id = sessionId ?: return
         val viewer = viewers[exchange.viewerId] ?: return
+        if (exchange.viewerId !in consented) {
+            return // never allowed by the customer: no keys, so no screen and no input (defense against a rogue server)
+        }
+
         val own = E2EKeyPair()
         val viewerKey = exchange.ephemeralPublicKey.toByteArray()
         val cipher = try {

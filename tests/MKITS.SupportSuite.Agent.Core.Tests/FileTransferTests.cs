@@ -8,6 +8,7 @@ using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Core.Tests;
 
+[Collection(CustomerQuestionsGroup.Name)]
 public sealed class FileTransferTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), $"mkits-ft-{Guid.NewGuid():N}");

@@ -86,6 +86,7 @@ Handshake timeouts: `Hello` within 10 s after the upgrade, `Authenticate` within
 **Routing rules (enforced by the relay):**
 
 - Viewers can send `SessionData` and `KeyExchange` only after the customer granted consent for them; earlier frames are dropped.
+- Ad-hoc agents check this themselves: they answer a `KeyExchange` only for a viewer the customer allowed in the agent's own consent dialog (kept across a resume of the same session, dropped when the viewer leaves). Permanent agents follow the group's consent policy, which only the server knows.
 - The relay overwrites `viewer_id` on frames from viewers with the sender's real id (no spoofing).
 - `SessionData` from the agent with an empty `viewer_id` goes to all granted viewers, otherwise to that viewer only.
 - Channel `INPUT` is accepted only from the controlling viewer (the first granted viewer; explicit hand-over follows with the viewer UI).
