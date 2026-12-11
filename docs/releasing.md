@@ -63,7 +63,7 @@ is for checking (hashes, attestations) and for distributing clients outside the 
 5. Bump `VersionPrefix` to the next planned version in a follow-up PR (e.g. `0.2.0`), so that builds from `main` are
    `0.2.0-dev` and sort after the release.
 
-**Pre-release:** tag `vX.Y.Z-rc.N` on `main`; the changelog needs a section `## [X.Y.Z] - unreleased` (no date yet),
+**Pre-release:** tag `vX.Y.Z-rc.N` on `main` (other suffixes are refused); the changelog needs a section `## [X.Y.Z] - unreleased` (no date yet),
 which becomes the release notes; the release is marked as pre-release, and `latest` is not moved. Before the final
 release, go through the [release candidate test](guides/en/release-test.md) on real computers.
 

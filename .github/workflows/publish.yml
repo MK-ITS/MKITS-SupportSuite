@@ -50,6 +50,11 @@ jobs:
               echo "::error::Tag $GITHUB_REF_NAME does not match VersionPrefix $prefix in Directory.Build.props."
               exit 1
             fi
+            # The only pre-releases are release candidates (docs/releasing.md).
+            if [[ -n "$suffix" && ! "$suffix" =~ ^rc\.[0-9]+$ ]]; then
+              echo "::error::Tag $GITHUB_REF_NAME: pre-releases must be vX.Y.Z-rc.N."
+              exit 1
+            fi
             # A release without signed updates would leave installed agents behind (ADR-0023). Pre-releases (-rc.N)
             # may be built without the key for testing: their agents never update themselves and are replaced by hand.
             unsigned=false
@@ -188,11 +193,14 @@ jobs:
             exit 1
           fi
           if [[ "$UNSIGNED_UPDATES" == "true" ]]; then
+            # First thing in the notes, so nobody misses it.
             {
-              echo
               echo "> **Test build without the agent update key.** Installed agents of this pre-release never update themselves;"
               echo "> install the next version over them by hand. Final releases are always built with the key."
-            } >> notes.md
+              echo
+              cat notes.md
+            } > notes-with-warning.md
+            mv notes-with-warning.md notes.md
           fi
           {
             echo
