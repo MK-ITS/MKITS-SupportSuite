@@ -44,5 +44,6 @@ public sealed class DataDirectory
         Directory.CreateDirectory(KeysPath);
         Directory.CreateDirectory(RecordingsPath);
         Directory.CreateDirectory(AgentsPath);
+        Directory.CreateDirectory(BrandingPath);
     }
 }

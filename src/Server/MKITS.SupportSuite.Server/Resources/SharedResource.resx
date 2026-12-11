@@ -424,7 +424,7 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Sessions_Recorded" xml:space="preserve"><value>Sessions are recorded; the customer is told before agreeing.</value></data>
   <data name="Portal_Title_By" xml:space="preserve"><value>Remote support by {0}</value></data>
   <data name="Settings_Branding" xml:space="preserve"><value>Branding</value></data>
-  <data name="Settings_Branding_Intro" xml:space="preserve"><value>Name, logo, accent color and portal text of your organization. Set them with Mkits__Branding__OrganizationName, __LogoFile (a PNG, JPEG or WebP file in the data directory's branding folder), __AccentColor (#RRGGBB) and __PortalText; a change needs a restart.</value></data>
+  <data name="Settings_Branding_Intro" xml:space="preserve"><value>Name, logo, accent color and portal text of your organization. Set them with Mkits__Branding__OrganizationName, Mkits__Branding__LogoFile (a PNG, JPEG or WebP file in the data directory's branding folder), Mkits__Branding__AccentColor (#RRGGBB) and Mkits__Branding__PortalText; a change needs a restart.</value></data>
   <data name="Settings_Branding_Name" xml:space="preserve"><value>Organization</value></data>
   <data name="Settings_Branding_Logo" xml:space="preserve"><value>Logo</value></data>
   <data name="Settings_Branding_Color" xml:space="preserve"><value>Accent color</value></data>
