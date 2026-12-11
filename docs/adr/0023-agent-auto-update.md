@@ -30,6 +30,8 @@ channel controlled by the server would undo that. Code signing (Authenticode) is
 ## Consequences
 
 - A compromised server can withhold updates but cannot install anything.
+- Pre-releases (`-rc.N`) may be built without the key to test early; their agents never update themselves and are
+  replaced by hand (docs/releasing.md). Final releases always need the key.
 - The release key is a critical secret: losing it stops updates (agents must be reinstalled with a new key); leaking it
   allows malicious updates to every agent that trusts it – rotate by publishing a new public key and reinstalling.
 - Agents installed before the public key was added have no key and must be updated once manually (`--install`).
