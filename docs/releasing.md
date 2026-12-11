@@ -9,8 +9,8 @@ Versions follow [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`,
 
 Pushing a tag `vX.Y.Z` runs the *Publish server image* workflow ([`publish.yml`](../.github/workflows/publish.yml)):
 
-1. It checks that the tag matches `VersionPrefix` and that the agent update release key is set up – otherwise it fails
-   before building anything.
+1. It checks that the tag matches `VersionPrefix` and that the agent update release key is set up – otherwise a final
+   release fails before building anything (pre-releases are allowed without the key, see below).
 2. It builds the server image with the version `X.Y.Z` and the bundled clients, signs the agent updates (ADR-0023), and
    pushes `ghcr.io/mk-its/mkits-supportsuite-server` with the tags `X.Y.Z`, `X.Y` and `latest` (pre-releases only
    `X.Y.Z-rc.N`). The image gets a build provenance attestation.
@@ -33,7 +33,7 @@ is for checking (hashes, attestations) and for distributing clients outside the 
 
 1. **Release key for agent updates** – as described in [development.md](development.md#agent-update-release-key-adr-0023):
    secret `AGENT_UPDATE_SIGNING_KEY` and the public key in `deploy/keys/agent-update.pub` (committed via a PR). Without
-   both, release tags fail on purpose: agents of that release could never be updated automatically.
+   both, final release tags fail on purpose: agents of that release could never be updated automatically.
 2. **Tag protection** (recommended): *Settings → Rules → Rulesets → New tag ruleset*, target `v*`, restrict creation,
    update and deletion to maintainers. Whoever can push a `v*` tag can publish a release with signed updates.
 3. **Package visibility**: after the first publish, set the package `mkits-supportsuite-server` to *public*
@@ -66,6 +66,11 @@ is for checking (hashes, attestations) and for distributing clients outside the 
 **Pre-release:** tag `vX.Y.Z-rc.N` on `main`; the changelog needs a section `## [X.Y.Z] - unreleased` (no date yet),
 which becomes the release notes; the release is marked as pre-release, and `latest` is not moved. Before the final
 release, go through the [release candidate test](guides/en/release-test.md) on real computers.
+
+A pre-release can be published **before the release key is set up**, to test on real computers early. The workflow
+then warns, and the release notes say so: such a build contains no update public key and no signed updates, so its
+installed agents never update themselves – install the next version over them by hand. Final releases still require
+the key.
 
 **If the workflow fails**, look at the failed job (see [development.md](development.md#diagnosing-ci-failures-without-log-access)).
 A temporary problem (registry, download) is solved by re-running the failed jobs. If the code or the changelog has to
