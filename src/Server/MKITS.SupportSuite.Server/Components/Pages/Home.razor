@@ -8,11 +8,17 @@
 @inject ClientCatalog Catalog
 @inject Microsoft.Extensions.Options.IOptions<MKITS.SupportSuite.Server.Infrastructure.Configuration.MkitsOptions> MkitsOptions
 
-<PageTitle>MKITS-SupportSuite</PageTitle>
+@inject SiteBranding Branding
+
+<PageTitle>@Branding.DisplayName</PageTitle>
 
 <section class="card">
-    <h1>@L["Portal_Title"]</h1>
+    <h1>@(Branding.OrganizationName is { } organization ? L["Portal_Title_By", organization] : L["Portal_Title"])</h1>
     <p class="lead">@L["Portal_Intro"]</p>
+    @if (Branding.PortalText is { } portalText)
+    {
+        <p class="portal-text">@portalText</p>
+    }
     <StatusMessage Kind="error" Text="@_error" />
 
     @if (_validCode is null)

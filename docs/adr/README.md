@@ -41,3 +41,4 @@ Statuses: Proposed · Accepted · Superseded by ADR-XXXX · Deprecated
 | [ADR-0031](0031-recording-format.md) | Session recording – contents, keys, transport and playback | Accepted |
 | [ADR-0032](0032-native-viewer-launch.md) | Native viewer – started from the browser with a one-time link | Accepted |
 | [ADR-0033](0033-android-agent-structure.md) | Android agent – project structure, libraries and first scope | Accepted |
+| [ADR-0034](0034-branding.md) | Branding – name, logo, accent color and portal text from the configuration | Accepted |

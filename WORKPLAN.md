@@ -89,7 +89,7 @@ Answered questions are moved to section 4. Remaining questions use the **propose
 | ID | Question | Proposed default |
 |---|---|---|
 | Q18 | Expected scale: concurrent sessions, number of permanent devices? (relevant for SQLite and relay bandwidth) | ≤ 50 concurrent sessions, ≤ 1000 devices on one server |
-| Q20 | Branding: logo, colors, domain for test/production (e.g. `support.mk-itsolutions.tech`)? | Placeholder branding, configurable in admin UI |
+| Q20 | Branding: logo, colors, domain for test/production (e.g. `support.mk-itsolutions.tech`)? | Placeholder branding, configurable by the operator – implemented from the configuration and shown in the admin settings (ADR-0034) |
 | Q21 | IP ban details: count window? ban duration configurable? | 5 failures within 10 min → 7 days ban, all values configurable |
 | Q22 | Native viewer platforms (Windows only, or also Linux/macOS)? | Windows + Linux (Avalonia), after M1; started from the browser (ADR-0032) |
 | Q23 | Recording storage and retention (how long, who may watch)? Legal basis (GDPR / works council)? | Stored on server volume, 30 days retention, Admins only |
@@ -349,3 +349,4 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 | 2026-12-09 | PRs #117/#118/#119 merged. Phase 15.4 (PR #121): checklist and result matrix for testing release candidates on real computers (EN/DE); feature status in the admin guide updated (desktop viewer and recording available). |
 | 2026-12-09 | PR #121 merged. Phase 12.4 (PR #120): Android agent transfers files both ways (question per file, Downloads via MediaStore after the checksum, Android's picker) and the clipboard (sent by the customer on request). |
 | 2026-12-11 | PRs #120/#122/#123/#124 merged (ASP.NET Core 10.0.16 for GHSA-47j5-f64q-w7xc; security review of the Android agent: ad-hoc agents enforce consent themselves, input pauses while the customer decides). Release process (PR #125): release candidates can be tagged before the agent update key exists – their agents do not update themselves; final releases still need the key. |
+| 2026-12-12 | PR #125 merged. Q20 default (PR #126): branding from the configuration – organization name, logo (PNG/JPEG/WebP), accent color and portal text for the web UI and the customer portal, shown in the admin settings (ADR-0034). |

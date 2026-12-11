@@ -69,6 +69,11 @@ h1:focus { outline: none; }
 
 .brand { font-weight: 700; text-decoration: none; color: var(--text); font-size: 1.1rem; }
 .brand span { font-weight: 400; color: var(--muted); margin-left: 0.25rem; }
+.brand { display: inline-flex; align-items: center; gap: 0.5rem; }
+.brand-logo { height: 2rem; width: auto; max-width: 10rem; object-fit: contain; }
+.settings-logo { max-height: 3rem; max-width: 12rem; object-fit: contain; }
+/* The operator's portal text (ADR-0034): plain text, line breaks kept. */
+.portal-text { white-space: pre-line; }
 
 .topbar nav { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
 .language a { margin-left: 0.25rem; }

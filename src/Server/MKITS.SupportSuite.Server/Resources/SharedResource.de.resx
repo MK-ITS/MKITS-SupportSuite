@@ -422,4 +422,12 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Devices_Error_RecordingUnsupported" xml:space="preserve"><value>Sitzungen auf diesem Gerät müssen aufgezeichnet werden, aber sein Agent kann noch nicht aufzeichnen. Bitte den Agent aktualisieren.</value></data>
   <data name="Sessions_Field_Record" xml:space="preserve"><value>Sitzung aufzeichnen</value></data>
   <data name="Sessions_Recorded" xml:space="preserve"><value>Sitzungen werden aufgezeichnet; der Kunde erfährt das vor seiner Zustimmung.</value></data>
+  <data name="Portal_Title_By" xml:space="preserve"><value>Fernwartung durch {0}</value></data>
+  <data name="Settings_Branding" xml:space="preserve"><value>Branding</value></data>
+  <data name="Settings_Branding_Intro" xml:space="preserve"><value>Name, Logo, Akzentfarbe und Portaltext Ihrer Organisation. Einstellbar über Mkits__Branding__OrganizationName, __LogoFile (eine PNG-, JPEG- oder WebP-Datei im Ordner branding des Datenverzeichnisses), __AccentColor (#RRGGBB) und __PortalText; eine Änderung wirkt nach einem Neustart.</value></data>
+  <data name="Settings_Branding_Name" xml:space="preserve"><value>Organisation</value></data>
+  <data name="Settings_Branding_Logo" xml:space="preserve"><value>Logo</value></data>
+  <data name="Settings_Branding_Color" xml:space="preserve"><value>Akzentfarbe</value></data>
+  <data name="Settings_Branding_Default" xml:space="preserve"><value>Standard</value></data>
+  <data name="Settings_Branding_PortalText" xml:space="preserve"><value>Portaltext</value></data>
 </root>
