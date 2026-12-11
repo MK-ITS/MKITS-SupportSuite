@@ -1,9 +1,23 @@
 @* SPDX-License-Identifier: AGPL-3.0-only — Copyright (C) MK-ITSolutions and contributors *@
 @inherits LayoutComponentBase
 @inject NavigationManager Navigation
+@inject SiteBranding Branding
 
 <header class="topbar">
-    <a class="brand" href="/">MKITS<span>SupportSuite</span></a>
+    <a class="brand" href="/">
+        @if (Branding.HasLogo)
+        {
+            <img class="brand-logo" src="@BrandingEndpoints.LogoPath" alt="@Branding.DisplayName" />
+        }
+        @if (Branding.OrganizationName is { } organization)
+        {
+            @organization
+        }
+        else if (!Branding.HasLogo)
+        {
+            <text>MKITS<span>SupportSuite</span></text>
+        }
+    </a>
     <nav aria-label="Main">
         <AuthorizeView>
             <Authorized>

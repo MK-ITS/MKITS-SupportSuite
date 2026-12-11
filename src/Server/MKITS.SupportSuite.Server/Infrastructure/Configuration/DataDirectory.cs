@@ -31,6 +31,9 @@ public sealed class DataDirectory
     /// <summary>Agent packages offered for download and update.</summary>
     public string AgentsPath => Path.Combine(RootPath, "agents");
 
+    /// <summary>The operator's logo (ADR-0034).</summary>
+    public string BrandingPath => Path.Combine(RootPath, "branding");
+
     /// <summary>SQLite database file.</summary>
     public string DatabasePath => Path.Combine(RootPath, "mkits.db");
 
@@ -41,5 +44,6 @@ public sealed class DataDirectory
         Directory.CreateDirectory(KeysPath);
         Directory.CreateDirectory(RecordingsPath);
         Directory.CreateDirectory(AgentsPath);
+        Directory.CreateDirectory(BrandingPath);
     }
 }

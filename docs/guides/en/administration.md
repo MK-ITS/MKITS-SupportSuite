@@ -218,6 +218,10 @@ Environment variables (`Section__Key`) override settings from the admin UI. ✅ 
 | `Mkits__Recording__RetentionDays` | `30` | ✅ | recordings are deleted after this many days |
 | `Mkits__Recording__MaxBytesPerSession` | `2147483648` | ✅ | size limit of one recording; the rest is dropped (audited as `recording.truncated`) |
 | `Mkits__Retention__FailedAttemptDays` | `30` | 🔜 | failed-attempt records |
+| `Mkits__Branding__OrganizationName` | – | ✅ | your organization's name in the header, page titles and on the portal ("Remote support by …"); ADR-0034 |
+| `Mkits__Branding__LogoFile` | – | ✅ | logo shown in the header: file name of a PNG, JPEG or WebP image (≤ 512 KB) in `<data>/branding/`, e.g. `logo.png` (no SVG) |
+| `Mkits__Branding__AccentColor` | – | ✅ | color of buttons and links, `#RRGGBB` (a lighter variant is used in dark mode) |
+| `Mkits__Branding__PortalText` | – | ✅ | text for customers on the portal, e.g. how to reach your team (plain text, ≤ 1,000 characters) |
 
 ## 11. Data stored (privacy)
 

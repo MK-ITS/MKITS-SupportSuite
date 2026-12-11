@@ -10,6 +10,7 @@
 @inject IEmailSender EmailSender
 @inject UserManager<MkitsUser> UserManager
 @inject ClientCatalog Catalog
+@inject SiteBranding Branding
 
 <PageTitle>@L["Settings_Title"]</PageTitle>
 
@@ -38,6 +39,25 @@
                 <StatusMessage Kind="error" Text="@_error" />
                 <button type="button" @onclick="SendTestAsync" disabled="@_sending">@L["Settings_Email_SendTest"]</button>
             }
+
+            <h2>@L["Settings_Branding"]</h2>
+            <p class="hint">@L["Settings_Branding_Intro"]</p>
+            <dl class="settings">
+                <dt>@L["Settings_Branding_Name"]</dt><dd>@(Branding.OrganizationName ?? "–")</dd>
+                <dt>@L["Settings_Branding_Logo"]</dt>
+                <dd>
+                    @if (Branding.HasLogo)
+                    {
+                        <img class="settings-logo" src="@BrandingEndpoints.LogoPath" alt="@L["Settings_Branding_Logo"]" />
+                    }
+                    else
+                    {
+                        <text>–</text>
+                    }
+                </dd>
+                <dt>@L["Settings_Branding_Color"]</dt><dd>@(Branding.AccentColor is { } color ? color : L["Settings_Branding_Default"])</dd>
+                <dt>@L["Settings_Branding_PortalText"]</dt><dd class="portal-text">@(Branding.PortalText ?? "–")</dd>
+            </dl>
 
             <h2>@L["Settings_Clients"]</h2>
             <p class="hint">@L["Settings_Clients_Intro"]</p>

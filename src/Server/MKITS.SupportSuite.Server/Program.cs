@@ -4,6 +4,7 @@
 using MKITS.SupportSuite.Server.Components;
 using MKITS.SupportSuite.Server.Endpoints;
 using MKITS.SupportSuite.Server.Features.Audit;
+using MKITS.SupportSuite.Server.Features.Branding;
 using MKITS.SupportSuite.Server.Features.Devices;
 using MKITS.SupportSuite.Server.Features.Downloads;
 using MKITS.SupportSuite.Server.Features.Identity;
@@ -33,6 +34,7 @@ builder.Services
     .AddMkitsDevices()
     .AddMkitsRelay()
     .AddMkitsDownloads()
+    .AddMkitsBranding(builder.Configuration)
     .AddMkitsIdentity(builder.Environment);
 
 // Web UI (ADR-0020): static SSR by default, interactive server rendering per page.
@@ -68,6 +70,7 @@ app.MapAccountEndpoints();
 app.MapRelayEndpoints();
 app.MapViewerPage();
 app.MapPortalEndpoints();
+app.MapBrandingEndpoints();
 app.MapAuditEndpoints();
 app.MapRecordingEndpoints();
 app.MapStaticAssets();

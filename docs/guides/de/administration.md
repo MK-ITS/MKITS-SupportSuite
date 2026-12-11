@@ -218,6 +218,10 @@ Umgebungsvariablen (`Abschnitt__Schlüssel`) haben Vorrang vor Einstellungen aus
 | `Mkits__Recording__RetentionDays` | `30` | ✅ | Aufzeichnungen werden nach so vielen Tagen gelöscht |
 | `Mkits__Recording__MaxBytesPerSession` | `2147483648` | ✅ | Größenlimit einer Aufzeichnung; der Rest wird verworfen (im Audit-Log als `recording.truncated`) |
 | `Mkits__Retention__FailedAttemptDays` | `30` | 🔜 | Aufbewahrung Fehlversuche |
+| `Mkits__Branding__OrganizationName` | – | ✅ | Name Ihrer Organisation in der Kopfzeile, im Seitentitel und im Portal („Fernwartung durch …“); ADR-0034 |
+| `Mkits__Branding__LogoFile` | – | ✅ | Logo in der Kopfzeile: Dateiname eines PNG-, JPEG- oder WebP-Bilds (≤ 512 KB) in `<data>/branding/`, z. B. `logo.png` (kein SVG) |
+| `Mkits__Branding__AccentColor` | – | ✅ | Farbe von Schaltflächen und Links, `#RRGGBB` (im dunklen Design eine hellere Variante) |
+| `Mkits__Branding__PortalText` | – | ✅ | Text für Kunden im Portal, z. B. wie sie Ihr Team erreichen (reiner Text, ≤ 1.000 Zeichen) |
 
 ## 11. Gespeicherte Daten (Datenschutz)
 
