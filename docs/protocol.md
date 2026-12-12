@@ -99,6 +99,12 @@ only). The agent uses the first one it can stream (e.g. H.264, one encoder per v
 `QualitySettings` asks for a keyframe; a viewer does so after a gap in `frame_sequence` or a decoder error and drops
 delta frames until the next keyframe.
 
+**File transfer:** the sender offers a file (`FileOffer`); content follows only after `FileDecision{accepted: true}`
+from the receiver, unanswered within two minutes counts as no. Either side may send `FileCancel{reason}` at any time –
+also after accepting (e.g. `io` when the receiver cannot store the file, `checksum`, `invalid_chunk`); the sender then
+stops streaming and does not send `FileComplete`. A transfer also ends when the other side leaves or the keys are
+renewed (`connection`): partly received files are deleted, open questions count as declined, nothing is resumed.
+
 **Flow control (video):** the viewer acknowledges every frame with `FrameAck{sequence}`. The agent keeps at most **N = 3** unacknowledged frames in flight and skips capture otherwise; after a skip it sends the next frame as a keyframe if the gap exceeded 1 s. The relay additionally drops video frames (never other channels) for a peer whose send queue exceeds 4 MiB, and disconnects a peer whose queue exceeds 16 MiB (it cannot keep up).
 
 **Input coordinates** are normalized to `0..65535` per monitor, so viewer scaling never needs agent-side knowledge.

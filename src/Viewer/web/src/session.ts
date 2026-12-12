@@ -22,6 +22,8 @@ export const SUB_PROTOCOL = "mkits.v0";
 export interface ViewerEvents {
   status?(status: SessionStatus, endReason?: string): void;
   securityCode?(code: string): void;
+  /** The keys of an established session were dropped (the agent reconnected); a new key exchange follows. */
+  keysReset?(): void;
   payload?(payload: SessionPayload): void;
   error?(code: string): void;
   closed?(): void;
@@ -207,14 +209,16 @@ export class ViewerSession {
     this.status = status;
     this.events.status?.(status, endReason || undefined);
 
+    if (this.cipher !== null) {
+      // Whatever happens next, the keys of this session are gone: transfers in progress cannot continue.
+      this.cipher = null;
+      this.events.keysReset?.();
+    }
     if (status === SessionStatus.ACTIVE) {
       // Sent when consent was granted and again after the agent reconnected (it lost its keys):
       // start a fresh key exchange – old keys are never reused.
-      this.cipher = null;
       this.keyPair = await generateKeyPair();
       this.sendFrame({ case: "keyExchange", value: { sessionId: this.sessionId, ephemeralPublicKey: this.keyPair.publicKey } });
-    } else {
-      this.cipher = null;
     }
   }
 

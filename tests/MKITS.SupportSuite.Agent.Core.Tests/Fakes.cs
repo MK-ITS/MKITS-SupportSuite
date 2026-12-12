@@ -21,10 +21,13 @@ public sealed class RecordingContext : ISessionContext
 
     public MKITS.SupportSuite.Common.Protocol.ViewerPermissions PermissionsOf(string viewerId) => Permissions;
 
+    /// <summary>Runs after each payload was recorded (lets a test react, e.g. answer while a file is streamed).</summary>
+    public Func<string?, SessionPayload, Task>? AfterSend { get; set; }
+
     public Task SendAsync(string? viewerId, SessionPayload payload, CancellationToken cancellationToken)
     {
         Sent.Enqueue((viewerId, payload));
-        return Task.CompletedTask;
+        return AfterSend?.Invoke(viewerId, payload) ?? Task.CompletedTask;
     }
 
     public IReadOnlyList<VideoFrame> Frames(string viewerId) =>

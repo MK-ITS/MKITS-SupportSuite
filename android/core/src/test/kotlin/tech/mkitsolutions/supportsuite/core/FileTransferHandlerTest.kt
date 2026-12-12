@@ -195,6 +195,59 @@ class FileTransferHandlerTest {
     }
 
     @Test
+    fun sendFile_stopsWhenTheSupporterCancelsAfterAccepting() = runBlocking {
+        context.recipients = listOf(viewer)
+        handler.onViewerReady(context, viewer)
+        // The supporter's storage fails as soon as the first chunk arrives.
+        context.afterSend = { viewerId, payload ->
+            if (payload.hasFileChunk() && payload.fileChunk.offset == 0L) {
+                handler.handle(context, viewerId!!, SessionPayload.newBuilder().setFileCancel(FileCancel.newBuilder().setTransferId(payload.fileChunk.transferId).setReason("io")).build())
+            }
+        }
+        val content = ByteArray(TransferFiles.CHUNK_SIZE * 4)
+        val sending = async { handler.sendFile(OutgoingFile("big.bin", content.size.toLong()) { ByteArrayInputStream(content) }) }
+        yield()
+        accept(viewer)
+
+        assertFalse(sending.await())
+        assertEquals(1, context.sent.count { it.second.hasFileChunk() })
+        assertTrue(context.sent.none { it.second.hasFileComplete() })
+        assertEquals(listOf("big.bin" to "io"), ui.failed.toList())
+    }
+
+    @Test
+    fun sendFile_stopsWhenTheSupporterLeaves() = runBlocking {
+        context.recipients = listOf(viewer)
+        handler.onViewerReady(context, viewer)
+        context.afterSend = { _, payload ->
+            if (payload.hasFileChunk() && payload.fileChunk.offset == 0L) {
+                handler.onViewerGone(viewer)
+            }
+        }
+        val content = ByteArray(TransferFiles.CHUNK_SIZE * 4)
+        val sending = async { handler.sendFile(OutgoingFile("big.bin", content.size.toLong()) { ByteArrayInputStream(content) }) }
+        yield()
+        accept(viewer)
+
+        assertFalse(sending.await())
+        assertEquals(1, context.sent.count { it.second.hasFileChunk() })
+        assertEquals(listOf("big.bin" to "connection"), ui.failed.toList())
+    }
+
+    @Test
+    fun sendFile_unreadableFile_cancelsWithReasonIo() = runBlocking {
+        context.recipients = listOf(viewer)
+        handler.onViewerReady(context, viewer)
+        val sending = async { handler.sendFile(OutgoingFile("gone.txt", 10) { throw java.io.FileNotFoundException("gone") }) }
+        yield()
+        accept(viewer)
+
+        assertFalse(sending.await())
+        assertEquals(listOf("io"), cancels().map { it.reason })
+        assertEquals(listOf("gone.txt" to "io"), ui.failed.toList())
+    }
+
+    @Test
     fun sendFile_withoutAnySupporterAllowed_returnsFalse() = runBlocking {
         handler.onViewerReady(context, viewer)
         assertFalse(handler.sendFile(OutgoingFile("a.txt", 1) { ByteArrayInputStream(byteArrayOf(1)) }))
@@ -224,6 +277,11 @@ class FileTransferHandlerTest {
 
     private suspend fun complete(id: String, sha: ByteArray) =
         handler.handle(context, viewer, SessionPayload.newBuilder().setFileComplete(FileComplete.newBuilder().setTransferId(id).setSha256(ByteString.copyFrom(sha))).build())
+
+    private suspend fun accept(viewerId: String) {
+        val transferId = context.sent.first { it.second.hasFileOffer() }.second.fileOffer.transferId
+        handler.handle(context, viewerId, SessionPayload.newBuilder().setFileDecision(FileDecision.newBuilder().setTransferId(transferId).setAccepted(true)).build())
+    }
 
     private fun decision(id: String): Boolean = context.sent.single { it.second.hasFileDecision() && it.second.fileDecision.transferId == id }.second.fileDecision.accepted
 
@@ -296,8 +354,13 @@ class FileTransferHandlerTest {
         @Volatile
         var recipients: List<String> = emptyList()
 
+        /** Runs after each payload was recorded (lets a test react while a file is sent). */
+        @Volatile
+        var afterSend: suspend (String?, SessionPayload) -> Unit = { _, _ -> }
+
         override suspend fun send(viewerId: String?, payload: SessionPayload) {
             sent += viewerId to payload
+            afterSend(viewerId, payload)
         }
 
         override fun recipientsOf(payload: SessionPayload): List<String> = recipients

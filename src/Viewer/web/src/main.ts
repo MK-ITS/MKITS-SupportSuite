@@ -72,12 +72,15 @@ function start(): void {
         void display.startStreaming();
       },
       payload: (payload) => onPayload(payload),
+      // The agent reconnected (new keys) or the connection closed: transfers in progress are lost – say so.
+      keysReset: () => files.reset(),
       error: (errorCode) => setStatus(t(`Viewer_Error_${errorCode}`, errorCode)),
       closed: () => {
         if (root.dataset.status !== "ENDED") {
           setStatus(t("Viewer_Closed"));
         }
         root.dataset.status = "CLOSED";
+        files.reset();
       },
     },
     (url, protocol) => new WebSocket(url, protocol) as unknown as SocketLike,
