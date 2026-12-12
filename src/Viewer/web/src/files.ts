@@ -149,6 +149,11 @@ export class FileTransfers {
         return false;
       }
       await this.send(create(SessionPayloadSchema, { body: { case: "fileComplete", value: { transferId, sha256: hash.digest() } } }));
+      // Reset while the completion was being sent: the frame may have been dropped with the old keys.
+      if (state.cancelled !== null) {
+        this.ui.failed(file.name, state.cancelled);
+        return false;
+      }
       return true;
     } finally {
       this.uploads.delete(transferId);

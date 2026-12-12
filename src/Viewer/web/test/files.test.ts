@@ -110,6 +110,26 @@ describe("FileTransfers", () => {
     expect(events).toEqual(["failed big.iso io"]);
   });
 
+  it("fails an upload reset while its completion is sent", async () => {
+    const sent: SessionPayload[] = [];
+    const events: string[] = [];
+    let transfers: FileTransfers;
+    const send = async (p: SessionPayload) => {
+      sent.push(p);
+      if (p.body.case === "fileComplete") {
+        transfers.reset(); // the agent reconnected meanwhile: the frame went nowhere
+      }
+    };
+    transfers = new FileTransfers(send, { confirm: async () => true, received: () => undefined, progress: () => undefined, failed: (n, r) => events.push(`failed ${n} ${r}`) });
+    const upload = transfers.upload({ name: "a.bin", size: 1, slice: () => ({ arrayBuffer: async () => new ArrayBuffer(1) }) });
+    await new Promise((r) => setTimeout(r, 0));
+    const transferId = sent[0]?.body.case === "fileOffer" ? sent[0].body.value.transferId : "";
+    await transfers.handle(payload({ body: { case: "fileDecision", value: { transferId, accepted: true } } }));
+
+    expect(await upload).toBe(false);
+    expect(events).toEqual(["failed a.bin connection"]);
+  });
+
   it("reset fails transfers in progress and declines open questions", async () => {
     const { transfers, sent, events } = setup();
     await transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "in", name: "log.txt", size: 10n } } }));
