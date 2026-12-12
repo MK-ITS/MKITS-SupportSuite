@@ -21,6 +21,7 @@ import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 
 /** A file being received; it only becomes visible under its name after [commit]. */
 interface IncomingFile {
@@ -43,7 +44,7 @@ interface FileTransferUi {
 
     fun onFileReceived(fileName: String, location: String)
 
-    /** A transfer failed or was cancelled (`cancelled`, `checksum`, `invalid_chunk`, `io`). */
+    /** A transfer failed or was cancelled (`cancelled`, `checksum`, `invalid_chunk`, `io`, `connection`). */
     fun onTransferFailed(fileName: String, reason: String)
 }
 
@@ -54,7 +55,8 @@ class OutgoingFile(val name: String, val size: Long, val open: () -> InputStream
  * File transfer in both directions (docs/protocol.md §5, threat T14), like `FileTransferHandler` in the C# agent core:
  * incoming files only after the customer agreed (unanswered within [decisionTimeoutMillis] counts as no), names
  * sanitized, chunks in order and within the announced size, SHA-256 verified before the file becomes visible, at most
- * [MAX_CONCURRENT_INCOMING] at a time. Files are never opened automatically.
+ * [MAX_CONCURRENT_INCOMING] at a time. Files are never opened automatically. A file being sent stops when the supporter
+ * cancels it (also after accepting) or leaves.
  */
 class FileTransferHandler(
     private val ui: FileTransferUi,
@@ -64,6 +66,9 @@ class FileTransferHandler(
     private val incoming = ConcurrentHashMap<String, Incoming>()
     private val asking = ConcurrentHashMap.newKeySet<String>()
     private val pendingDecisions = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+
+    /** Files being sent: why the receiving supporter stopped it, `null` while it goes on. */
+    private val outgoing = ConcurrentHashMap<String, AtomicReference<String?>>()
 
     @Volatile
     private var context: SessionContext? = null
@@ -86,6 +91,8 @@ class FileTransferHandler(
                     ui.onTransferFailed(it.name, "cancelled")
                 }
                 pendingDecisions.remove(key)?.complete(false)
+                // The supporter gave up on a file it accepted (storage, checksum …): stop sending it.
+                outgoing[key]?.compareAndSet(null, payload.fileCancel.reason.ifEmpty { "cancelled" })
             }
             // Only the viewer that was asked can answer for itself.
             SessionPayload.BodyCase.FILE_DECISION ->
@@ -103,11 +110,17 @@ class FileTransferHandler(
         for (key in pendingDecisions.keys.filter { it.startsWith(prefix) }) {
             pendingDecisions.remove(key)?.complete(false)
         }
+
+        for ((key, stopped) in outgoing) {
+            if (key.startsWith(prefix)) {
+                stopped.compareAndSet(null, "connection")
+            }
+        }
     }
 
     /**
      * Offers [file] to every supporter allowed to receive files; each decides on its own and only those who accept get
-     * the content. Returns `true` if at least one supporter received it.
+     * the content. Returns `true` if at least one supporter received it completely.
      */
     suspend fun sendFile(file: OutgoingFile): Boolean {
         val target = context ?: return false
@@ -128,8 +141,7 @@ class FileTransferHandler(
 
             var sent = false
             for ((viewer, decision) in decisions) {
-                if (withTimeoutOrNull(decisionTimeoutMillis) { decision.await() } == true) {
-                    stream(target, viewer, transferId, file)
+                if (withTimeoutOrNull(decisionTimeoutMillis) { decision.await() } == true && stream(target, viewer, transferId, file)) {
                     sent = true
                 }
             }
@@ -142,26 +154,51 @@ class FileTransferHandler(
         }
     }
 
-    private suspend fun stream(context: SessionContext, viewerId: String, transferId: String, file: OutgoingFile) {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(TransferFiles.CHUNK_SIZE)
-        var offset = 0L
-        file.open().use { input ->
-            while (offset < file.size) {
-                val read = input.read(buffer, 0, minOf(buffer.size.toLong(), file.size - offset).toInt())
-                if (read < 0) {
-                    break // shorter than announced: the receiver rejects it
+    /** Sends the content to one supporter; `false` if it cancelled or left, or the file could not be read. */
+    private suspend fun stream(context: SessionContext, viewerId: String, transferId: String, file: OutgoingFile): Boolean {
+        val key = key(viewerId, transferId)
+        val name = TransferFiles.sanitizeFileName(file.name)
+        val stopped = AtomicReference<String?>(null)
+        outgoing[key] = stopped
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(TransferFiles.CHUNK_SIZE)
+            var offset = 0L
+            file.open().use { input ->
+                while (offset < file.size) {
+                    stopped.get()?.let { reason ->
+                        ui.onTransferFailed(name, reason)
+                        return false
+                    }
+
+                    val read = input.read(buffer, 0, minOf(buffer.size.toLong(), file.size - offset).toInt())
+                    if (read < 0) {
+                        break // shorter than announced: the receiver rejects it
+                    }
+
+                    digest.update(buffer, 0, read)
+                    val chunk = FileChunk.newBuilder().setTransferId(transferId).setOffset(offset).setData(ByteString.copyFrom(buffer, 0, read))
+                    context.send(viewerId, SessionPayload.newBuilder().setFileChunk(chunk).build())
+                    offset += read
                 }
-
-                digest.update(buffer, 0, read)
-                val chunk = FileChunk.newBuilder().setTransferId(transferId).setOffset(offset).setData(ByteString.copyFrom(buffer, 0, read))
-                context.send(viewerId, SessionPayload.newBuilder().setFileChunk(chunk).build())
-                offset += read
             }
-        }
 
-        val complete = FileComplete.newBuilder().setTransferId(transferId).setSha256(ByteString.copyFrom(digest.digest()))
-        context.send(viewerId, SessionPayload.newBuilder().setFileComplete(complete).build())
+            stopped.get()?.let { reason ->
+                ui.onTransferFailed(name, reason)
+                return false
+            }
+
+            val complete = FileComplete.newBuilder().setTransferId(transferId).setSha256(ByteString.copyFrom(digest.digest()))
+            context.send(viewerId, SessionPayload.newBuilder().setFileComplete(complete).build())
+            return true
+        } catch (e: IOException) {
+            // The file vanished or became unreadable: tell the supporter, so it does not wait for the rest.
+            ui.onTransferFailed(name, "io")
+            cancel(context, viewerId, transferId, "io")
+            return false
+        } finally {
+            outgoing.remove(key)
+        }
     }
 
     private suspend fun offer(context: SessionContext, viewerId: String, offer: FileOffer) {

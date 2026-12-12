@@ -205,6 +205,76 @@ public sealed class FileTransferTests : IDisposable
         Assert.DoesNotContain(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileChunk);
     }
 
+    [Fact]
+    public async Task Send_ViewerCancelsAfterAccepting_StopsStreaming()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "big.bin");
+        await File.WriteAllBytesAsync(path, new byte[FileTransferHandler.ChunkSize * 4]);
+        // The viewer's storage fails as soon as the first chunk arrives.
+        _context.AfterSend = (viewerId, payload) => payload.BodyCase == SessionPayload.BodyOneofCase.FileChunk && payload.FileChunk.Offset == 0
+            ? _handler.HandleAsync(_context, viewerId!, new SessionPayload { FileCancel = new FileCancel { TransferId = payload.FileChunk.TransferId, Reason = "io" } }, CancellationToken.None)
+            : Task.CompletedTask;
+
+        var sending = _handler.SendFileAsync(_context, "v1", path, CancellationToken.None);
+        var offer = await WaitForAsync(SessionPayload.BodyOneofCase.FileOffer);
+        await _handler.HandleAsync(_context, "v1", new SessionPayload { FileDecision = new FileDecision { TransferId = offer.FileOffer.TransferId, Accepted = true } }, CancellationToken.None);
+
+        Assert.False(await sending);
+        Assert.Single(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileChunk);
+        Assert.DoesNotContain(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileComplete);
+        Assert.Contains(("big.bin", "io"), _ui.Failures);
+    }
+
+    [Fact]
+    public async Task Send_ViewerLeavesWhileDeciding_DoesNotWait()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "a.txt");
+        await File.WriteAllTextAsync(path, "x");
+
+        var sending = _handler.SendFileAsync(_context, "v1", path, CancellationToken.None);
+        await WaitForAsync(SessionPayload.BodyOneofCase.FileOffer);
+        _handler.OnViewerGone("v1");
+
+        Assert.False(await sending.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.DoesNotContain(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileChunk);
+    }
+
+    [Fact]
+    public async Task Send_ViewerLeavesWhileStreaming_Stops()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "big.bin");
+        await File.WriteAllBytesAsync(path, new byte[FileTransferHandler.ChunkSize * 4]);
+        _context.AfterSend = (_, payload) =>
+        {
+            if (payload.BodyCase == SessionPayload.BodyOneofCase.FileChunk && payload.FileChunk.Offset == 0)
+            {
+                _handler.OnViewerGone("v1");
+            }
+
+            return Task.CompletedTask;
+        };
+
+        var sending = _handler.SendFileAsync(_context, "v1", path, CancellationToken.None);
+        var offer = await WaitForAsync(SessionPayload.BodyOneofCase.FileOffer);
+        await _handler.HandleAsync(_context, "v1", new SessionPayload { FileDecision = new FileDecision { TransferId = offer.FileOffer.TransferId, Accepted = true } }, CancellationToken.None);
+
+        Assert.False(await sending);
+        Assert.Single(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileChunk);
+        Assert.Contains(("big.bin", "connection"), _ui.Failures);
+    }
+
+    [Fact]
+    public async Task Send_CancelForUnknownTransfer_IsIgnored()
+    {
+        await _handler.HandleAsync(_context, "v1", new SessionPayload { FileCancel = new FileCancel { TransferId = "nope", Reason = "io" } }, CancellationToken.None);
+
+        Assert.Empty(_ui.Failures);
+        Assert.Empty(_context.Sent);
+    }
+
     private async Task OfferAsync(string transferId, string name, long size)
     {
         await _handler.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = transferId, Name = name, Size = (ulong)size } }, CancellationToken.None);

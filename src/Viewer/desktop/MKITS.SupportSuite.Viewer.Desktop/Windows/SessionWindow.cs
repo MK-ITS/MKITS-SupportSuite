@@ -45,7 +45,8 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         new UnboundedChannelOptions { SingleReader = true });
 
     // File payloads are handled in order on their own loop: writing to disk never holds up the screen.
-    private readonly Channel<SessionPayload> _filePayloads = System.Threading.Channels.Channel.CreateUnbounded<SessionPayload>(new UnboundedChannelOptions { SingleReader = true });
+    // File payloads in order; null marks a state change (the keys are gone: transfers in progress end there).
+    private readonly Channel<SessionPayload?> _filePayloads = System.Threading.Channels.Channel.CreateUnbounded<SessionPayload?>(new UnboundedChannelOptions { SingleReader = true });
     private readonly FileTransfers _files;
     private readonly CancellationTokenSource _closing = new();
     private readonly TextBlock _status = new() { FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
@@ -174,7 +175,13 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
 
     // ------------------------------------------------------------------ IViewerSessionEvents (receive loop)
 
-    public void OnStatusChanged(SessionStatus status, string? endReason) => Dispatcher.UIThread.Post(() =>
+    public void OnStatusChanged(SessionStatus status, string? endReason)
+    {
+        _filePayloads.Writer.TryWrite(null); // every state change drops the keys (ViewerSession)
+        Dispatcher.UIThread.Post(() => ShowStatus(status, endReason));
+    }
+
+    private void ShowStatus(SessionStatus status, string? endReason)
     {
         _status.Text = status == SessionStatus.Ended
             ? Ui.Format("Viewer_StatusEnded", Ui.ForEndReason(endReason ?? "ended"))
@@ -184,7 +191,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             _streaming = false; // keys are gone; streaming starts again after the next key exchange
             _securityCode.IsVisible = false;
         }
-    });
+    }
 
     public void OnReady(string securityCode) => Dispatcher.UIThread.Post(() =>
     {
@@ -309,7 +316,14 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         {
             await foreach (var payload in _filePayloads.Reader.ReadAllAsync(_closing.Token))
             {
-                await _files.HandleAsync(payload, _closing.Token);
+                if (payload is null)
+                {
+                    _files.Reset();
+                }
+                else
+                {
+                    await _files.HandleAsync(payload, _closing.Token);
+                }
             }
         }
         catch (OperationCanceledException)

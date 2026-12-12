@@ -30,7 +30,8 @@ public interface IFileTransferUi
 /// File transfer in both directions (docs/protocol.md §5, threat T14): incoming files are accepted only after the
 /// end user agreed, names are sanitized, chunks must arrive in order and within the announced size, the SHA-256 is
 /// verified, and the file only gets its final name after verification (no half-written files). Files are never
-/// executed or opened automatically.
+/// executed or opened automatically. A transfer in either direction stops when the other side cancels it (also after
+/// accepting) or leaves, and a local storage error cancels it instead of breaking the session.
 /// </summary>
 public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timeProvider = null) : ISessionChannelHandler
 {
@@ -44,6 +45,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, Incoming> _incoming = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _pendingDecisions = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Outgoing> _outgoing = new(StringComparer.Ordinal);
 
     public async Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)
     {
@@ -74,6 +76,12 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
                     waiting.TrySetResult(false);
                 }
 
+                // The viewer gave up on a file it accepted (storage, checksum …): stop streaming it.
+                if (_outgoing.TryGetValue(Key(viewerId, payload.FileCancel.TransferId), out var outgoing))
+                {
+                    outgoing.Cancel(string.IsNullOrEmpty(payload.FileCancel.Reason) ? "cancelled" : payload.FileCancel.Reason);
+                }
+
                 break;
             case SessionPayload.BodyOneofCase.FileDecision:
                 // Only the viewer that was asked can answer for itself.
@@ -90,11 +98,29 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
 
     public void OnViewerGone(string viewerId)
     {
-        foreach (var key in _incoming.Keys.Where(k => k.StartsWith(viewerId + "/", StringComparison.Ordinal)).ToList())
+        var prefix = viewerId + "/";
+        foreach (var key in _incoming.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
         {
             if (_incoming.TryRemove(key, out var transfer))
             {
                 transfer.Discard();
+            }
+        }
+
+        // A viewer that left cannot answer or receive anymore: do not wait for it, do not stream into the void.
+        foreach (var key in _pendingDecisions.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+        {
+            if (_pendingDecisions.TryRemove(key, out var decision))
+            {
+                decision.TrySetResult(false);
+            }
+        }
+
+        foreach (var (key, outgoing) in _outgoing)
+        {
+            if (key.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                outgoing.Cancel("connection");
             }
         }
     }
@@ -102,7 +128,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     /// <summary>
     /// Sends a local file chosen by the end user to one viewer, or to every ready viewer when <paramref name="viewerId"/>
     /// is <c>null</c>. Each viewer decides on its own; the content is sent only to viewers that accepted.
-    /// Returns <c>true</c> if at least one viewer received the file.
+    /// Returns <c>true</c> if at least one viewer received the file completely.
     /// </summary>
     public async Task<bool> SendFileAsync(ISessionContext context, string? viewerId, string path, CancellationToken cancellationToken)
     {
@@ -142,9 +168,8 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
                     accepted = false;
                 }
 
-                if (accepted)
+                if (accepted && await StreamFileAsync(context, target, transferId, path, cancellationToken).ConfigureAwait(false))
                 {
-                    await StreamFileAsync(context, target, transferId, path, cancellationToken).ConfigureAwait(false);
                     sent = true;
                 }
             }
@@ -167,30 +192,56 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         return decision;
     }
 
-    private static async Task StreamFileAsync(ISessionContext context, string viewerId, string transferId, string path, CancellationToken cancellationToken)
+    /// <summary>Streams the file to one viewer; <c>false</c> if the viewer cancelled or left, or the file could not be read.</summary>
+    private async Task<bool> StreamFileAsync(ISessionContext context, string viewerId, string transferId, string path, CancellationToken cancellationToken)
     {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var buffer = new byte[ChunkSize];
-        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, ChunkSize, useAsync: true);
-        await using (stream.ConfigureAwait(false))
+        var key = Key(viewerId, transferId);
+        var name = SanitizeFileName(Path.GetFileName(path));
+        using var outgoing = new Outgoing(cancellationToken);
+        _outgoing[key] = outgoing;
+        try
         {
-            ulong offset = 0;
-            int read;
-            while ((read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var buffer = new byte[ChunkSize];
+            var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, ChunkSize, useAsync: true);
+            await using (stream.ConfigureAwait(false))
             {
-                hash.AppendData(buffer, 0, read);
-                await context.SendAsync(viewerId, new SessionPayload
+                ulong offset = 0;
+                int read;
+                while ((read = await stream.ReadAsync(buffer, outgoing.Token).ConfigureAwait(false)) > 0)
                 {
-                    FileChunk = new FileChunk { TransferId = transferId, Offset = offset, Data = ByteString.CopyFrom(buffer, 0, read) },
-                }, cancellationToken).ConfigureAwait(false);
-                offset += (ulong)read;
+                    hash.AppendData(buffer, 0, read);
+                    await context.SendAsync(viewerId, new SessionPayload
+                    {
+                        FileChunk = new FileChunk { TransferId = transferId, Offset = offset, Data = ByteString.CopyFrom(buffer, 0, read) },
+                    }, outgoing.Token).ConfigureAwait(false);
+                    offset += (ulong)read;
+                }
             }
-        }
 
-        await context.SendAsync(viewerId, new SessionPayload
+            outgoing.Token.ThrowIfCancellationRequested(); // a cancel during the last chunk: no FileComplete
+            await context.SendAsync(viewerId, new SessionPayload
+            {
+                FileComplete = new FileComplete { TransferId = transferId, Sha256 = ByteString.CopyFrom(hash.GetHashAndReset()) },
+            }, outgoing.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (outgoing.Reason is { } reason && !cancellationToken.IsCancellationRequested)
         {
-            FileComplete = new FileComplete { TransferId = transferId, Sha256 = ByteString.CopyFrom(hash.GetHashAndReset()) },
-        }, cancellationToken).ConfigureAwait(false);
+            ui.OnTransferFailed(name, reason);
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The local file vanished or became unreadable: tell the viewer, so it does not wait for the rest.
+            ui.OnTransferFailed(name, "io");
+            await context.SendAsync(viewerId, new SessionPayload { FileCancel = new FileCancel { TransferId = transferId, Reason = "io" } }, cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+        finally
+        {
+            _outgoing.TryRemove(key, out _);
+        }
     }
 
     /// <summary>Sanitizes a received file name (<see cref="TransferFiles.SanitizeFileName"/>).</summary>
@@ -251,7 +302,15 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
             return;
         }
 
-        await transfer.WriteAsync(chunk.Data.Memory, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await transfer.WriteAsync(chunk.Data.Memory, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Disk full, folder removed …: cancel this transfer instead of breaking the whole session.
+            await FailAsync(context, viewerId, chunk.TransferId, transfer, "io", cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private async Task OnCompleteAsync(ISessionContext context, string viewerId, FileComplete complete, CancellationToken cancellationToken)
@@ -261,7 +320,19 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
             return;
         }
 
-        var digest = await transfer.FinishAsync().ConfigureAwait(false);
+        byte[] digest;
+        try
+        {
+            digest = await transfer.FinishAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            transfer.Discard();
+            ui.OnTransferFailed(transfer.FileName, "io");
+            await context.SendAsync(viewerId, new SessionPayload { FileCancel = new FileCancel { TransferId = complete.TransferId, Reason = "io" } }, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         if (transfer.Received != transfer.Size || !CryptographicOperations.FixedTimeEquals(digest, complete.Sha256.Span))
         {
             transfer.Discard();
@@ -303,6 +374,34 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     internal static bool IsValidTransferId(string? transferId) => TransferFiles.IsValidTransferId(transferId);
 
     internal static string UniquePath(string directory, string fileName) => TransferFiles.UniquePath(directory, fileName);
+
+    /// <summary>An outgoing stream that the receiving viewer can stop (FileCancel) or that ends when the viewer leaves.</summary>
+    private sealed class Outgoing(CancellationToken sessionToken) : IDisposable
+    {
+        private readonly CancellationTokenSource _cts = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
+        private string? _reason;
+
+        public CancellationToken Token => _cts.Token;
+
+        public string? Reason => Volatile.Read(ref _reason);
+
+        public void Cancel(string reason)
+        {
+            if (Interlocked.CompareExchange(ref _reason, reason, null) is null)
+            {
+                try
+                {
+                    _cts.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // the stream just finished
+                }
+            }
+        }
+
+        public void Dispose() => _cts.Dispose();
+    }
 
     private sealed class Incoming(string fileName, long size, string partPath, FileStream stream, string directory) : IDisposable
     {

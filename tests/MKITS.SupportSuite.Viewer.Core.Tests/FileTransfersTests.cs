@@ -184,6 +184,83 @@ public sealed class FileTransfersTests : IDisposable
         Assert.Equal("checksum", Next().FileCancel.Reason);
     }
 
+    [Fact]
+    public async Task Outgoing_CancelledByTheCustomerAfterAccepting_Stops()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "big.bin");
+        await File.WriteAllBytesAsync(path, new byte[TransferFiles.ChunkSize * 4]);
+        var sent = new ConcurrentQueue<SessionPayload>();
+        FileTransfers? receiver = null;
+        async Task<bool> Send(SessionPayload payload, CancellationToken cancellationToken)
+        {
+            sent.Enqueue(payload);
+            // The customer's storage fails as soon as the first chunk arrives.
+            if (payload.FileChunk is { Offset: 0 } chunk)
+            {
+                await receiver!.HandleAsync(new SessionPayload { FileCancel = new FileCancel { TransferId = chunk.TransferId, Reason = "io" } }, cancellationToken);
+            }
+
+            return true;
+        }
+
+        using var transfers = new FileTransfers(Send, _ui);
+        receiver = transfers;
+
+        var sending = transfers.SendFileAsync(path, CancellationToken.None);
+        var offer = sent.Single().FileOffer;
+        await transfers.HandleAsync(new SessionPayload { FileDecision = new FileDecision { TransferId = offer.TransferId, Accepted = true } }, CancellationToken.None);
+
+        Assert.False(await sending.WaitAsync(Timeout));
+        Assert.Single(sent, p => p.BodyCase == SessionPayload.BodyOneofCase.FileChunk);
+        Assert.DoesNotContain(sent, p => p.BodyCase == SessionPayload.BodyOneofCase.FileComplete);
+        Assert.Equal(("big.bin", "io"), Assert.Single(_ui.Failed));
+    }
+
+    [Fact]
+    public async Task Reset_EndsTransfersInProgress()
+    {
+        await OfferAsync("t8", "log.txt", 10);
+        Next();
+        await _files.HandleAsync(new SessionPayload { FileChunk = new FileChunk { TransferId = "t8", Offset = 0, Data = ByteString.CopyFrom(new byte[4]) } }, CancellationToken.None);
+        var path = Path.Combine(_directory, "a.txt");
+        await File.WriteAllTextAsync(path, "x");
+        var sending = _files.SendFileAsync(path, CancellationToken.None);
+        Assert.Equal(SessionPayload.BodyOneofCase.FileOffer, Next().BodyCase);
+
+        _files.Reset();
+
+        Assert.False(await sending.WaitAsync(Timeout));
+        Assert.Equal(("log.txt", "connection"), Assert.Single(_ui.Failed));
+        Assert.Empty(Directory.GetFiles(_directory, "*" + TransferFiles.PartSuffix));
+        // a late completion for the dropped transfer is ignored
+        await _files.HandleAsync(new SessionPayload { FileComplete = new FileComplete { TransferId = "t8", Sha256 = ByteString.CopyFrom(new byte[32]) } }, CancellationToken.None);
+        Assert.Empty(_ui.Received);
+        Assert.Empty(_sent);
+    }
+
+    [Fact]
+    public async Task Incoming_DecidedAfterAReset_IsNotAnswered()
+    {
+        _ui.Pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await OfferAsync("t9", "a.txt", 1);
+        for (var i = 0; i < 500 && _ui.Confirmed.IsEmpty; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        _files.Reset();
+        _ui.Pending.SetResult(true);
+        for (var i = 0; i < 500 && _ui.Failed.IsEmpty; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.Equal(("a.txt", "connection"), Assert.Single(_ui.Failed));
+        Assert.Empty(_sent);
+        Assert.False(Directory.Exists(_directory) && Directory.EnumerateFiles(_directory).Any());
+    }
+
     private async Task OfferAsync(string transferId, string name, long size)
     {
         await _files.HandleAsync(new SessionPayload { FileOffer = new FileOffer { TransferId = transferId, Name = name, Size = (ulong)size } }, CancellationToken.None);
@@ -212,6 +289,9 @@ public sealed class FileTransfersTests : IDisposable
     {
         public bool Accept { get; set; } = true;
 
+        /// <summary>When set, the question stays open until the test answers it.</summary>
+        public TaskCompletionSource<bool>? Pending { get; set; }
+
         public ConcurrentQueue<string> Confirmed { get; } = new();
 
         public ConcurrentQueue<string> Received { get; } = new();
@@ -223,7 +303,7 @@ public sealed class FileTransfersTests : IDisposable
         public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken)
         {
             Confirmed.Enqueue(fileName);
-            return Task.FromResult(Accept);
+            return Pending?.Task ?? Task.FromResult(Accept);
         }
 
         public void OnProgress(string fileName, long done, long total)

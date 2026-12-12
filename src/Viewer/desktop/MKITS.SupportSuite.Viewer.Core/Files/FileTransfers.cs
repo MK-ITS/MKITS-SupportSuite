@@ -31,7 +31,9 @@ public interface IFileTransferUi
 /// <summary>
 /// The supporter's side of file transfers (docs/protocol.md §5, threat T14) – the same rules as the agent and the
 /// browser viewer: incoming files only after the supporter agreed, names sanitized, chunks in order and within the
-/// announced size, SHA-256 verified, the final name only after verification, nothing overwritten or opened.
+/// announced size, SHA-256 verified, the final name only after verification, nothing overwritten or opened. An upload
+/// stops when the customer's side cancels it (also after accepting); <see cref="Reset"/> ends everything in progress
+/// when the keys are gone.
 /// </summary>
 /// <remarks>
 /// <see cref="HandleAsync"/> is called for file payloads one at a time, in order; the confirmation question runs in the
@@ -45,7 +47,9 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, Incoming> _incoming = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _decisions = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Upload> _uploads = new(StringComparer.Ordinal);
     private int _offers;
+    private int _generation;
 
     /// <summary>Handles a file payload from the agent.</summary>
     public async Task HandleAsync(SessionPayload payload, CancellationToken cancellationToken)
@@ -80,6 +84,12 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
                 if (_decisions.TryRemove(payload.FileCancel.TransferId, out var waiting))
                 {
                     waiting.TrySetResult(false);
+                }
+
+                // The customer's side gave up on a file it accepted (storage, checksum …): stop sending it.
+                if (_uploads.TryGetValue(payload.FileCancel.TransferId, out var upload))
+                {
+                    upload.Cancel(CancelReason(payload.FileCancel.Reason));
                 }
 
                 break;
@@ -131,6 +141,37 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         }
     }
 
+    /// <summary>
+    /// The keys of the session are gone (the agent reconnected, or any other state change): transfers in progress
+    /// cannot continue. Partly received files are deleted and reported, open questions count as declined, uploads stop.
+    /// Call it in order with <see cref="HandleAsync"/>, so payloads that arrived before the reset are handled first.
+    /// </summary>
+    public void Reset(string reason = "connection")
+    {
+        Interlocked.Increment(ref _generation);
+        foreach (var key in _incoming.Keys.ToList())
+        {
+            if (_incoming.TryRemove(key, out var transfer))
+            {
+                transfer.Discard();
+                ui.OnTransferFailed(transfer.FileName, reason);
+            }
+        }
+
+        foreach (var key in _decisions.Keys.ToList())
+        {
+            if (_decisions.TryRemove(key, out var decision))
+            {
+                decision.TrySetResult(false);
+            }
+        }
+
+        foreach (var upload in _uploads.Values)
+        {
+            upload.Cancel(reason);
+        }
+    }
+
     /// <summary>Deletes partly received files (session over or window closed).</summary>
     public void Dispose()
     {
@@ -146,9 +187,33 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         {
             decision.TrySetResult(false);
         }
+
+        foreach (var upload in _uploads.Values)
+        {
+            upload.Cancel("cancelled");
+        }
     }
 
     private async Task<bool> StreamFileAsync(string transferId, string name, FileInfo info, CancellationToken cancellationToken)
+    {
+        using var upload = new Upload(cancellationToken);
+        _uploads[transferId] = upload;
+        try
+        {
+            return await StreamChunksAsync(transferId, name, info, upload.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (upload.Reason is { } reason && !cancellationToken.IsCancellationRequested)
+        {
+            ui.OnTransferFailed(name, reason);
+            return false;
+        }
+        finally
+        {
+            _uploads.TryRemove(transferId, out _);
+        }
+    }
+
+    private async Task<bool> StreamChunksAsync(string transferId, string name, FileInfo info, CancellationToken cancellationToken)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[TransferFiles.ChunkSize];
@@ -180,6 +245,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
             }
         }
 
+        cancellationToken.ThrowIfCancellationRequested(); // cancelled during the last chunk: no FileComplete
         return await send(new SessionPayload
         {
             FileComplete = new FileComplete { TransferId = transferId, Sha256 = ByteString.CopyFrom(hash.GetHashAndReset()) },
@@ -211,7 +277,15 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
             Interlocked.Increment(ref _offers);
             try
             {
+                var generation = Volatile.Read(ref _generation);
                 accepted = await ui.ConfirmIncomingAsync(name, (long)offer.Size, cancellationToken).ConfigureAwait(false);
+                if (generation != Volatile.Read(ref _generation))
+                {
+                    // The keys were reset while the supporter decided: the agent no longer waits for this answer.
+                    ui.OnTransferFailed(name, "connection");
+                    return;
+                }
+
                 if (accepted)
                 {
                     var directory = ui.DownloadDirectory;
@@ -297,6 +371,34 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         transfer.Discard();
         ui.OnTransferFailed(transfer.FileName, reason);
         await send(new SessionPayload { FileCancel = new FileCancel { TransferId = transferId, Reason = reason } }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>An upload that the customer's side can stop (FileCancel) or that ends with the keys.</summary>
+    private sealed class Upload(CancellationToken sessionToken) : IDisposable
+    {
+        private readonly CancellationTokenSource _cts = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
+        private string? _reason;
+
+        public CancellationToken Token => _cts.Token;
+
+        public string? Reason => Volatile.Read(ref _reason);
+
+        public void Cancel(string reason)
+        {
+            if (Interlocked.CompareExchange(ref _reason, reason, null) is null)
+            {
+                try
+                {
+                    _cts.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // the upload just finished
+                }
+            }
+        }
+
+        public void Dispose() => _cts.Dispose();
     }
 
     private sealed class Incoming(string fileName, long size, string partPath, FileStream stream, string directory) : IDisposable

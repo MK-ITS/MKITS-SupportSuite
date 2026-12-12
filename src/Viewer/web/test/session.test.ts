@@ -73,8 +73,13 @@ describe("ViewerSession", () => {
     const socket = new FakeSocket();
     const received: string[] = [];
     let securityCode = "";
+    let keysReset = 0;
     const session = new ViewerSession(
-      { payload: (p) => received.push(p.body.case === "chatMessage" ? p.body.value.text : String(p.body.case)), securityCode: (c) => (securityCode = c) },
+      {
+        payload: (p) => received.push(p.body.case === "chatMessage" ? p.body.value.text : String(p.body.case)),
+        securityCode: (c) => (securityCode = c),
+        keysReset: () => keysReset++,
+      },
       () => socket);
 
     session.connect("wss://example.test/ws/viewer", "ticket-123", SESSION_ID);
@@ -119,6 +124,15 @@ describe("ViewerSession", () => {
       const payload = fromBinary(SessionPayloadSchema, new Uint8Array(plaintext));
       expect(payload.body.case === "chatMessage" && payload.body.value.text).toBe("hello customer");
     }
+    expect(keysReset).toBe(0);
+
+    // the agent reconnected: the keys are dropped (reported once) and a fresh key exchange starts
+    const before = socket.sent.length;
+    socket.deliver({ body: { case: "sessionState", value: { sessionId: SESSION_ID, status: SessionStatus.ACTIVE } } });
+    await until(() => socket.sent.length > before);
+    expect(socket.sent.at(-1)?.body.case).toBe("keyExchange");
+    expect(session.ready).toBe(false);
+    expect(keysReset).toBe(1);
   });
 
   it("permanent device: accepts only a key exchange signed with the device key", async () => {

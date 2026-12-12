@@ -84,6 +84,92 @@ describe("FileTransfers", () => {
     expect(complete?.body.case === "fileComplete" && complete.body.value.sha256).toEqual(await sha(content));
   });
 
+  it("stops an accepted upload when the customer cancels it", async () => {
+    const sent: SessionPayload[] = [];
+    const events: string[] = [];
+    let transfers: FileTransfers;
+    // the customer's side gives up (e.g. disk full) as soon as the first chunk arrives
+    const send = async (p: SessionPayload) => {
+      sent.push(p);
+      if (p.body.case === "fileChunk" && p.body.value.offset === 0n) {
+        await transfers.handle(payload({ body: { case: "fileCancel", value: { transferId: p.body.value.transferId, reason: "io" } } }));
+      }
+    };
+    transfers = new FileTransfers(send, { confirm: async () => true, received: () => undefined, progress: () => undefined, failed: (n, r) => events.push(`failed ${n} ${r}`) });
+    const content = new Uint8Array(CHUNK_SIZE * 3);
+    const file = { name: "big.iso", size: content.length, slice: (s: number, e: number) => ({ arrayBuffer: async () => content.slice(s, e).buffer }) };
+
+    const upload = transfers.upload(file);
+    await new Promise((r) => setTimeout(r, 0));
+    const transferId = sent[0]?.body.case === "fileOffer" ? sent[0].body.value.transferId : "";
+    await transfers.handle(payload({ body: { case: "fileDecision", value: { transferId, accepted: true } } }));
+
+    expect(await upload).toBe(false);
+    expect(sent.filter((p) => p.body.case === "fileChunk")).toHaveLength(1);
+    expect(sent.some((p) => p.body.case === "fileComplete")).toBe(false);
+    expect(events).toEqual(["failed big.iso io"]);
+  });
+
+  it("fails an upload reset while its completion is sent", async () => {
+    const sent: SessionPayload[] = [];
+    const events: string[] = [];
+    let transfers: FileTransfers;
+    const send = async (p: SessionPayload) => {
+      sent.push(p);
+      if (p.body.case === "fileComplete") {
+        transfers.reset(); // the agent reconnected meanwhile: the frame went nowhere
+      }
+    };
+    transfers = new FileTransfers(send, { confirm: async () => true, received: () => undefined, progress: () => undefined, failed: (n, r) => events.push(`failed ${n} ${r}`) });
+    const upload = transfers.upload({ name: "a.bin", size: 1, slice: () => ({ arrayBuffer: async () => new ArrayBuffer(1) }) });
+    await new Promise((r) => setTimeout(r, 0));
+    const transferId = sent[0]?.body.case === "fileOffer" ? sent[0].body.value.transferId : "";
+    await transfers.handle(payload({ body: { case: "fileDecision", value: { transferId, accepted: true } } }));
+
+    expect(await upload).toBe(false);
+    expect(events).toEqual(["failed a.bin connection"]);
+  });
+
+  it("reset fails transfers in progress and declines open questions", async () => {
+    const { transfers, sent, events } = setup();
+    await transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "in", name: "log.txt", size: 10n } } }));
+    await transfers.handle(payload({ body: { case: "fileChunk", value: { transferId: "in", offset: 0n, data: new Uint8Array(5) } } }));
+    const pending = transfers.upload({ name: "x.bin", size: 1, slice: () => ({ arrayBuffer: async () => new ArrayBuffer(1) }) });
+    await new Promise((r) => setTimeout(r, 0));
+
+    transfers.reset();
+
+    expect(await pending).toBe(false);
+    expect(events).toEqual(["failed log.txt connection"]);
+    // a late chunk or completion for the dropped transfer is ignored
+    await transfers.handle(payload({ body: { case: "fileComplete", value: { transferId: "in", sha256: new Uint8Array(32) } } }));
+    expect(events).toHaveLength(1);
+    expect(sent.some((p) => p.body.case === "fileChunk")).toBe(false);
+  });
+
+  it("does not answer an offer decided after a reset", async () => {
+    const sent: SessionPayload[] = [];
+    const events: string[] = [];
+    let decide: (accepted: boolean) => void = () => undefined;
+    const transfers = new FileTransfers(async (p) => void sent.push(p), {
+      confirm: () => new Promise<boolean>((resolve) => (decide = resolve)),
+      received: () => undefined,
+      progress: () => undefined,
+      failed: (n, r) => events.push(`failed ${n} ${r}`),
+    });
+
+    const offer = transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "t", name: "a.txt", size: 1n } } }));
+    await new Promise((r) => setTimeout(r, 0));
+    transfers.reset();
+    decide(true);
+    await offer;
+
+    expect(sent).toHaveLength(0);
+    expect(events).toEqual(["failed a.txt connection"]);
+    await transfers.handle(payload({ body: { case: "fileChunk", value: { transferId: "t", offset: 0n, data: new Uint8Array(1) } } }));
+    expect(events).toHaveLength(1);
+  });
+
   it("sanitizes names for downloads", () => {
     expect(safeName("C:\\Users\\x\\evil.exe")).toBe("evil.exe");
     expect(safeName("a<b>.txt")).toBe("a_b_.txt");
