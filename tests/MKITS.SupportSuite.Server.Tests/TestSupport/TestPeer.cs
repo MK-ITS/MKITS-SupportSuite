@@ -13,6 +13,7 @@ public sealed class TestPeer : IAsyncDisposable
 {
     private static readonly TimeSpan ReceiveTimeout = TimeSpan.FromSeconds(10);
 
+    private readonly byte[] _buffer = new byte[FrameCodec.MaxMessageSize + 1024];
     private readonly WebSocket _socket;
 
     private TestPeer(WebSocket socket) => _socket = socket;
@@ -72,7 +73,7 @@ public sealed class TestPeer : IAsyncDisposable
     public async Task<Frame?> ReceiveAsync()
     {
         using var timeout = new CancellationTokenSource(ReceiveTimeout);
-        var buffer = new byte[FrameCodec.MaxMessageSize + 1024];
+        var buffer = _buffer; // one per peer: receives on a peer never overlap
         while (true)
         {
             var length = 0;
