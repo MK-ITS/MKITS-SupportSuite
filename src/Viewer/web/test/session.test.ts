@@ -97,6 +97,7 @@ describe("ViewerSession", () => {
     socket.deliver({ body: { case: "keyExchange", value: { sessionId: SESSION_ID, ephemeralPublicKey: agent.spki } } });
     await until(() => session.ready);
     expect(session.ready).toBe(true);
+    await until(() => securityCode !== ""); // computed right after the keys, with one more await
     expect(securityCode).toMatch(/^\d{3} \d{3}$/);
 
     // agent → viewer
