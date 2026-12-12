@@ -57,16 +57,16 @@ public sealed class RelayLoadTests(ITestOutputHelper output) : IAsyncLifetime, I
     [Fact]
     public async Task FiftyConcurrentSessions_EveryFrameReachesItsOwnViewer_InOrder()
     {
-        // Codes one after another (one SQLite writer), connections all at once.
-        var created = new List<CreatedSession>();
+        // Set up one after another: one supporter may hold only a few open viewer tickets (security review F6), and the
+        // load that matters is the streaming below, where all sessions run at the same time.
+        var setup = Stopwatch.StartNew();
+        var pairs = new List<(TestPeer Agent, TestPeer Viewer, Guid SessionId, int Index)>();
         for (var i = 0; i < SessionCount; i++)
         {
             var result = await Sessions.CreateAdHocAsync(_supporterId, $"load {i}");
-            created.Add(Assert.IsType<CreatedSession>(result.Session));
+            pairs.Add(await StartAsync(Assert.IsType<CreatedSession>(result.Session), i));
         }
 
-        var setup = Stopwatch.StartNew();
-        var pairs = await Task.WhenAll(created.Select((session, index) => StartAsync(session, index)));
         output.WriteLine($"{SessionCount} sessions active after {setup.ElapsedMilliseconds} ms");
 
         try
@@ -106,16 +106,18 @@ public sealed class RelayLoadTests(ITestOutputHelper output) : IAsyncLifetime, I
     {
         var payload = new byte[FrameBytes];
         BinaryPrimitives.WriteInt32BigEndian(payload, index);
+        var ciphertext = ByteString.CopyFrom(payload); // immutable: built once, not per frame
+        var wireSessionId = sessionId.ToString();
         for (var sequence = 1UL; sequence <= FramesPerSession; sequence++)
         {
             await agent.SendAsync(new Frame
             {
                 SessionData = new SessionData
                 {
-                    SessionId = sessionId.ToString(),
+                    SessionId = wireSessionId,
                     Channel = (uint)Channel.Video,
                     Sequence = sequence,
-                    Ciphertext = ByteString.CopyFrom(payload),
+                    Ciphertext = ciphertext,
                 },
             });
         }
