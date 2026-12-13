@@ -36,7 +36,7 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
     <!-- MailKit 5 depends on MimeKit.Core (no BouncyCastle); S/MIME etc. are not used. -->
-    <PackageVersion Include="MailKit" Version="5.0.0" />
+    <PackageVersion Include="MailKit" Version="5.1.0" />
     <PackageVersion Include="QRCoder" Version="1.9.0" />
   </ItemGroup>
 
