@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Google.Protobuf;
 using MKITS.SupportSuite.Agent.Core.Sessions;
+using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using WireMonitor = MKITS.SupportSuite.Common.Protocol.V0.Monitor;
 
@@ -54,6 +55,9 @@ public interface IScreenSource
 public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
 {
     internal const int MaxFramesInFlight = 3;
+
+    /// <summary>Largest image sent (in parts); a larger one is skipped.</summary>
+    internal const int MaxImageSize = VideoFrameParts.MaxPartSize * VideoFrameParts.MaxParts;
     internal const uint DefaultFps = 10;
     internal const uint MaxFps = 30;
 
@@ -235,21 +239,33 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
                 }
             }
 
-            var sequence = viewer.NextSequence();
-            await context.SendAsync(viewerId, new SessionPayload
+            if (frame.Data.Length > MaxImageSize)
             {
-                VideoFrame = new VideoFrame
+                if (viewer.Codec != VideoCodec.Jpeg)
                 {
-                    MonitorId = viewer.MonitorId,
-                    Codec = frame.Codec,
-                    Keyframe = frame.Keyframe,
-                    TimestampUs = (ulong)(now.ToUnixTimeMilliseconds() * 1000),
-                    Width = (uint)frame.Width,
-                    Height = (uint)frame.Height,
-                    Data = ByteString.CopyFrom(frame.Data),
-                    FrameSequence = sequence,
-                },
-            }, cancellationToken).ConfigureAwait(false);
+                    viewer.ForceNextFrame(); // the encoder's output was not delivered: the next frame must be a keyframe
+                }
+
+                continue;
+            }
+
+            var video = new VideoFrame
+            {
+                MonitorId = viewer.MonitorId,
+                Codec = frame.Codec,
+                Keyframe = frame.Keyframe,
+                TimestampUs = (ulong)(now.ToUnixTimeMilliseconds() * 1000),
+                Width = (uint)frame.Width,
+                Height = (uint)frame.Height,
+                Data = ByteString.CopyFrom(frame.Data),
+                FrameSequence = viewer.NextSequence(),
+            };
+
+            // A 4K JPEG or a busy keyframe does not fit into one relay message: send it in parts.
+            foreach (var part in VideoFrameParts.Split(video))
+            {
+                await context.SendAsync(viewerId, new SessionPayload { VideoFrame = part }, cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 

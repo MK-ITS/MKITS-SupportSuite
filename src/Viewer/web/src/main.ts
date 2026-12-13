@@ -6,9 +6,10 @@ import { SessionStatus } from "./gen/mkits/v0/frame_pb";
 import { type SessionPayload, SessionPayloadSchema, SpecialKeyKind } from "./gen/mkits/v0/session_pb";
 import { RemoteDisplay } from "./display";
 import { FileTransfers } from "./files";
+import { VideoFrameAssembler } from "./frames";
 import { RemoteTerminals } from "./terminal";
 import "@xterm/xterm/css/xterm.css";
-import { type SocketLike, ViewerSession } from "./session";
+import { payloadFits, type SocketLike, ViewerSession } from "./session";
 
 /**
  * Entry point of the viewer page (/sessions/{id}/view). The server renders the ticket, the session id and all
@@ -156,11 +157,16 @@ function start(): void {
     failed: (name, reason) => addChat("⚠", t("Viewer_FileFailed").replace("{0}", name) + ` (${reason})`),
   });
 
+  const frames = new VideoFrameAssembler();
   const onPayload = (payload: SessionPayload) => {
     switch (payload.body.case) {
-      case "videoFrame":
-        display.showFrame(payload.body.value);
+      case "videoFrame": {
+        const frame = frames.add(payload.body.value); // large frames arrive in parts
+        if (frame) {
+          display.showFrame(frame);
+        }
         break;
+      }
       case "monitorList": {
         const list = payload.body.value.monitors;
         display.setMonitors(list);
@@ -251,7 +257,12 @@ function start(): void {
     try {
       const text = await navigator.clipboard.readText();
       if (text) {
-        await session.send(create(SessionPayloadSchema, { body: { case: "clipboardText", value: { text } } }));
+        const payload = create(SessionPayloadSchema, { body: { case: "clipboardText", value: { text } } });
+        if (payloadFits(payload)) {
+          await session.send(payload);
+        } else {
+          setStatus(t("Viewer_ClipboardTooLarge"));
+        }
       }
     } catch {
       setStatus(t("Viewer_ClipboardDenied"));

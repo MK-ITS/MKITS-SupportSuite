@@ -60,8 +60,19 @@ public sealed class FakeScreenSource : IScreenSource
         }
 
         var monitor = Monitors.Single(m => m.Id == monitorId);
+        if (ImageSize is { } size and > 0)
+        {
+            var image = new byte[size];
+            image[0] = Content;
+            image[^1] = (byte)quality;
+            return new EncodedFrame(VideoCodec.Jpeg, monitor.Width, monitor.Height, image, Keyframe: true);
+        }
+
         return new EncodedFrame(VideoCodec.Jpeg, monitor.Width, monitor.Height, [Content, (byte)monitorId, (byte)quality], Keyframe: true);
     }
+
+    /// <summary>Size of the JPEG images returned by <see cref="Capture"/> (tiny by default).</summary>
+    public int? ImageSize { get; set; }
 
     /// <summary>Stream codecs to offer (none by default, like a JPEG-only source).</summary>
     public List<VideoCodec> Streams { get; } = [];

@@ -15,7 +15,14 @@ type FrameBody = NonNullable<MessageInitShape<typeof FrameSchema>["body"]>;
 
 /** Protocol major/minor this viewer speaks (src/Common/.../ProtocolVersion.cs). */
 export const PROTOCOL_MAJOR = 0;
-export const PROTOCOL_MINOR = 3;
+export const PROTOCOL_MINOR = 5;
+/** Largest serialized payload sent (one relay message of 1 MiB minus envelope) – mirrors FrameCodec.MaxPayloadSize. */
+export const MAX_PAYLOAD_SIZE = 1024 * 1024 - 16 * 1024;
+
+/** Whether a payload fits into one relay message. */
+export function payloadFits(payload: SessionPayload): boolean {
+  return toBinary(SessionPayloadSchema, payload).length <= MAX_PAYLOAD_SIZE;
+}
 export const SUB_PROTOCOL = "mkits.v0";
 
 /** What the UI needs to know. All callbacks are optional. */
@@ -125,7 +132,10 @@ export class ViewerSession {
     };
   }
 
-  /** Encrypts and sends a payload to the agent. Ignored until the key exchange is complete. */
+  /**
+   * Encrypts and sends a payload to the agent. Ignored until the key exchange is complete, and for a payload above
+   * {@link MAX_PAYLOAD_SIZE} (the relay would close the connection; check {@link payloadFits} where it can happen).
+   */
   send(payload: SessionPayload): Promise<void> {
     const cipher = this.cipher;
     if (!cipher) {
@@ -133,6 +143,9 @@ export class ViewerSession {
     }
     const channel = channelFor(payload);
     const plaintext = toBinary(SessionPayloadSchema, payload);
+    if (plaintext.length > MAX_PAYLOAD_SIZE) {
+      return Promise.resolve();
+    }
     // Serialize: sequence numbers must reach the wire in the order they were assigned.
     this.sendQueue = this.sendQueue.then(async () => {
       const { sequence, ciphertext } = await cipher.encrypt(channel, plaintext);

@@ -65,6 +65,10 @@ message VideoFrame {
   uint32 height = 6;
   bytes data = 7;
   uint64 frame_sequence = 8;
+  // A frame too large for one message (docs/protocol.md §1) is sent in parts: part_count > 1, part 0..part_count-1 in
+  // order, data = that part of the image, all other fields as in the whole frame. 0 or 1: data is the whole image.
+  uint32 part = 9;
+  uint32 part_count = 10;
 }
 
 message Monitor {

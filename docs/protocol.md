@@ -1,6 +1,6 @@
 # Wire protocol
 
-> Status: **implemented on the server (Phase 5, permanent devices Phase 10)**, protocol version **0.3**. Normative schema: [`proto/mkits/v0/`](../proto/mkits/v0/).
+> Status: **implemented on the server (Phase 5, permanent devices Phase 10)**, protocol version **0.5**. Normative schema: [`proto/mkits/v0/`](../proto/mkits/v0/).
 > Versioning rules: [`ProtocolVersion`](../src/Common/MKITS.SupportSuite.Common/Protocol/ProtocolVersion.cs). Serialization decision: ADR-0017. Encryption: ADR-0018.
 
 ## 1. Transport
@@ -12,7 +12,9 @@
 
 - WebSocket over TLS, terminated at the reverse proxy. Sub-protocol header: `Sec-WebSocket-Protocol: mkits.v0`.
 - **Binary messages only.** Each WebSocket message contains exactly one Protobuf `Frame`.
-- Maximum message size: **1 MiB** (video frames are split by the sender if larger). Control messages: ≤ 64 KiB.
+- Maximum message size: **1 MiB**; a peer that sends more is disconnected. Control messages: ≤ 64 KiB. Senders therefore
+  never send a `SessionPayload` above 1 MiB − 16 KiB (room for encryption and envelope): video frames are split into
+  parts (§5), anything else that large is not sent (a viewer tells the supporter, e.g. for the clipboard).
 - Heartbeat: server sends `Ping` every **30 s**; a peer that does not answer within **90 s** is disconnected. WebSocket-level pings are additionally enabled for proxies.
 
 ## 2. Two planes
@@ -75,10 +77,10 @@ Handshake timeouts: `Hello` within 10 s after the upgrade, `Authenticate` within
 
 | Id | Channel | Direction | Content |
 |---|---|---|---|
-| 1 | `VIDEO` | agent → viewer | `VideoFrame{monitor_id, codec, keyframe, timestamp_us, width, height, data}` – H.264 Annex B, fallback JPEG |
+| 1 | `VIDEO` | agent → viewer | `VideoFrame{monitor_id, codec, keyframe, timestamp_us, width, height, data, frame_sequence, part, part_count}` – H.264 Annex B, fallback JPEG; large frames in parts |
 | 2 | `INPUT` | viewer → agent | `PointerEvent{monitor_id, x, y (0..65535), buttons, wheel}`, `KeyEvent{code, key, down, modifiers}`, `SpecialKey{CTRL_ALT_DEL, WIN, …}` |
 | 3 | `DISPLAY` | both | `MonitorList`, `SelectMonitor`, `QualitySettings`, `FrameAck` (flow control) |
-| 4 | `CLIPBOARD` | both | `ClipboardText` (UTF-8, ≤ 1 MiB); files via channel 5 |
+| 4 | `CLIPBOARD` | both | `ClipboardText` (UTF-8, at most what fits into one message); files via channel 5 |
 | 5 | `FILE` | both | `FileOffer`, `FileDecision{accepted}`, `FileChunk` (64 KiB), `FileComplete{sha256}`, `FileCancel` |
 | 6 | `CHAT` | both | `ChatMessage{author, text, timestamp}` |
 | 7 | `SHELL` | both | `ShellOpen{type, cols, rows, elevated}`, `ShellData`, `ShellResize`, `ShellExit{code}` – `elevated` asks for administrator/root rights (ADR-0028); refused with code -1 if the agent cannot elevate |
@@ -98,6 +100,11 @@ Handshake timeouts: `Hello` within 10 s after the upgrade, `Authenticate` within
 only). The agent uses the first one it can stream (e.g. H.264, one encoder per viewer, keyframe first) or JPEG. Re-sending
 `QualitySettings` asks for a keyframe; a viewer does so after a gap in `frame_sequence` or a decoder error and drops
 delta frames until the next keyframe.
+
+**Large video frames:** an image above 768 KiB (a 4K JPEG, a busy keyframe) is sent as `part_count` > 1 consecutive
+`VideoFrame`s with `part` 0, 1, …, each carrying the next 768 KiB of `data` and otherwise the same fields; at most 32
+parts (larger images are skipped). The viewer joins them and handles the result as one frame. A frame with a missing or
+out-of-order part (the relay may drop video under load) is discarded – the next frame shows a gap in `frame_sequence`.
 
 **File transfer:** the sender offers a file (`FileOffer`); content follows only after `FileDecision{accepted: true}`
 from the receiver, unanswered within two minutes counts as no. Either side may send `FileCancel{reason}` at any time –
@@ -134,5 +141,5 @@ P-256 is chosen over X25519 because it is available in WebCrypto in all supporte
 
 - Unknown fields are ignored (Protobuf default) – allows adding fields in minor versions.
 - Unknown message types and channels are ignored and logged at debug level.
-- Version history: **0.1** initial schema; **0.2** adds `Authenticate.resume`, `AuthResult.resume_token`, `ConsentRequest.viewer_id`, `ConsentResponse.viewer_id`; **0.3** adds `ViewerJoined.permissions` and implements enrollment, device signatures and presence on the server; **0.4** adds `SessionAssigned.recording_key`, `Frame.recording_data` (`RecordingData`, `RecordingHeader`) and `recording.proto` (ADR-0031; capability `recording.v0`).
+- Version history: **0.1** initial schema; **0.2** adds `Authenticate.resume`, `AuthResult.resume_token`, `ConsentRequest.viewer_id`, `ConsentResponse.viewer_id`; **0.3** adds `ViewerJoined.permissions` and implements enrollment, device signatures and presence on the server; **0.4** adds `SessionAssigned.recording_key`, `Frame.recording_data` (`RecordingData`, `RecordingHeader`) and `recording.proto` (ADR-0031; capability `recording.v0`); **0.5** adds `VideoFrame.part` and `VideoFrame.part_count` (large frames in parts).
 - Peers announce optional features in `Hello.capabilities` (e.g. `video.h264`, `video.jpeg`, `shell.conpty`, `clipboard.files`); features are only used if both sides announce them.

@@ -14,6 +14,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Common.Transport;
 using MKITS.SupportSuite.Common.Viewer;
@@ -35,6 +36,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
 {
     private const int MaxChatLines = 500;
     private const int MaxClipboardLength = 1024 * 1024; // as the agent
+    private readonly VideoFrameAssembler _frames = new(); // used by the receive loop only
     private static readonly TimeSpan MoveInterval = TimeSpan.FromMilliseconds(16); // at most ~60 moves per second
 
     private readonly ViewerLaunchLink _link;
@@ -206,7 +208,11 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         switch (payload.BodyCase)
         {
             case SessionPayload.BodyOneofCase.VideoFrame:
-                ShowFrame(payload.VideoFrame);
+                if (_frames.Add(payload.VideoFrame) is { } frame) // large frames arrive in parts
+                {
+                    ShowFrame(frame);
+                }
+
                 break;
             case SessionPayload.BodyOneofCase.MonitorList:
                 var monitors = payload.MonitorList.Monitors.ToList();
@@ -552,10 +558,19 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         }
 
         var text = await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard);
-        if (!string.IsNullOrEmpty(text) && text.Length <= MaxClipboardLength)
+        if (string.IsNullOrEmpty(text))
         {
-            Send(new SessionPayload { ClipboardText = new ClipboardText { Text = text } });
+            return;
         }
+
+        var payload = new SessionPayload { ClipboardText = new ClipboardText { Text = text } };
+        if (text.Length > MaxClipboardLength || payload.CalculateSize() > FrameCodec.MaxPayloadSize)
+        {
+            AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_ClipboardTooLarge"));
+            return;
+        }
+
+        Send(payload);
     }
 
     private void OnRemoteClipboard(string text)

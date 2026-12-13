@@ -41,7 +41,7 @@ public static class ViewerPage
     internal static readonly string[] TextKeys =
     [
         "Viewer_Connecting", "Viewer_Closed", "Viewer_SecurityCode", "Viewer_Monitor", "Viewer_Primary", "Viewer_ChatYou",
-        "Viewer_ClipboardDenied",
+        "Viewer_ClipboardDenied", "Viewer_ClipboardTooLarge",
         "Viewer_FileOffered", "Viewer_FileAccept", "Viewer_FileDecline", "Viewer_FileDownload", "Viewer_FileFailed",
         "Viewer_FileOffering", "Viewer_FileSent", "Viewer_FileNotSent",
         "Viewer_Terminal", "Viewer_TerminalClose", "Viewer_TerminalExited", "Viewer_TerminalRefused",

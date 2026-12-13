@@ -61,4 +61,7 @@ internal static partial class AgentLogMessages
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Dropped a payload from {Name} on channel {Channel}: {Reason}")]
     public static partial void PayloadDropped(this ILogger logger, string name, uint channel, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Not sent: a {Payload} payload of {Size} bytes exceeds the message limit")]
+    public static partial void PayloadTooLarge(this ILogger logger, string payload, int size);
 }

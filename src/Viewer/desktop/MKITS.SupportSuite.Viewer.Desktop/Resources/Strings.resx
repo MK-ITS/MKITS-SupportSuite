@@ -72,6 +72,7 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_ClipboardSend" xml:space="preserve"><value>Send clipboard</value></data>
   <data name="Viewer_ClipboardCopy" xml:space="preserve"><value>Copy customer clipboard</value></data>
   <data name="Viewer_ClipboardReceived" xml:space="preserve"><value>The customer's clipboard arrived; “Copy customer clipboard” puts it into yours.</value></data>
+  <data name="Viewer_ClipboardTooLarge" xml:space="preserve"><value>The clipboard is too large to send.</value></data>
   <data name="Viewer_FileSend" xml:space="preserve"><value>Send file</value></data>
   <data name="Viewer_FileConfirm_Title" xml:space="preserve"><value>Incoming file</value></data>
   <data name="Viewer_FileConfirm_Text" xml:space="preserve"><value>The customer sends “{0}” ({1}). Save it in {2}?</value></data>

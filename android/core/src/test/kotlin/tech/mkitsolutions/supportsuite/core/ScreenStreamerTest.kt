@@ -6,6 +6,7 @@ package tech.mkitsolutions.supportsuite.core
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
+import tech.mkitsolutions.supportsuite.core.protocol.VideoFrameParts
 import tech.mkitsolutions.supportsuite.core.screen.EncodedFrame
 import tech.mkitsolutions.supportsuite.core.screen.MonitorDescriptor
 import tech.mkitsolutions.supportsuite.core.screen.ScreenSource
@@ -152,6 +153,18 @@ class ScreenStreamerTest {
         streamer.sourceChanged()
         step()
         assertEquals(1, frames().single().monitorId)
+    }
+
+    @Test
+    fun largeImage_isSentInParts() = runBlocking {
+        source.size = 2 * VideoFrameParts.MAX_PART_SIZE + 10
+        streamer.onViewerReady(context, viewer)
+        step()
+
+        val parts = frames()
+        assertEquals(listOf(0, 1, 2), parts.map { it.part })
+        assertTrue(parts.all { it.partCount == 3 && it.frameSequence == parts[0].frameSequence })
+        assertEquals(source.size, parts.sumOf { it.data.size() })
     }
 
     @Test

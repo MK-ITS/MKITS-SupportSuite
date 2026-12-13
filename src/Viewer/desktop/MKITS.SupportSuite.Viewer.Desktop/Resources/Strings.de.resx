@@ -72,6 +72,7 @@ Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Se
   <data name="Viewer_ClipboardSend" xml:space="preserve"><value>Zwischenablage senden</value></data>
   <data name="Viewer_ClipboardCopy" xml:space="preserve"><value>Zwischenablage des Kunden kopieren</value></data>
   <data name="Viewer_ClipboardReceived" xml:space="preserve"><value>Die Zwischenablage des Kunden ist angekommen; „Zwischenablage des Kunden kopieren“ übernimmt sie in Ihre.</value></data>
+  <data name="Viewer_ClipboardTooLarge" xml:space="preserve"><value>Die Zwischenablage ist zu groß zum Senden.</value></data>
   <data name="Viewer_FileSend" xml:space="preserve"><value>Datei senden</value></data>
   <data name="Viewer_FileConfirm_Title" xml:space="preserve"><value>Eingehende Datei</value></data>
   <data name="Viewer_FileConfirm_Text" xml:space="preserve"><value>Der Kunde sendet „{0}“ ({1}). In {2} speichern?</value></data>

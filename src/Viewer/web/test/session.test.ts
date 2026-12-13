@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { concat } from "../src/crypto";
 import { type Frame, FrameSchema, PeerRole, SessionStatus } from "../src/gen/mkits/v0/frame_pb";
 import { Channel, SessionPayloadSchema } from "../src/gen/mkits/v0/session_pb";
-import { channelFor, type SocketLike, ViewerSession } from "../src/session";
+import { channelFor, MAX_PAYLOAD_SIZE, payloadFits, type SocketLike, ViewerSession } from "../src/session";
 
 const { subtle } = globalThis.crypto;
 const enc = new TextEncoder();
@@ -115,7 +115,12 @@ describe("ViewerSession", () => {
     await flush(); // give a (wrongly accepted) replay the chance to arrive
     expect(received).toEqual(["hi supporter"]);
 
-    // viewer → agent
+    // viewer → agent; a payload above one relay message is not sent (the relay would close the connection)
+    const huge = create(SessionPayloadSchema, { body: { case: "clipboardText", value: { text: "x".repeat(MAX_PAYLOAD_SIZE) } } });
+    expect(payloadFits(huge)).toBe(false);
+    const sentBefore = socket.sent.length;
+    await session.send(huge);
+    expect(socket.sent.length).toBe(sentBefore);
     await session.send(create(SessionPayloadSchema, { body: { case: "chatMessage", value: { text: "hello customer" } } }));
     const data = socket.sent.at(-1);
     expect(data?.body.case).toBe("sessionData");

@@ -11,6 +11,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import tech.mkitsolutions.supportsuite.core.protocol.VideoFrameParts
 import tech.mkitsolutions.supportsuite.core.session.ChannelHandler
 import tech.mkitsolutions.supportsuite.core.session.SessionContext
 import tech.mkitsolutions.supportsuite.protocol.v0.Monitor
@@ -166,7 +167,11 @@ class ScreenStreamer(
                 .setHeight(frame.height)
                 .setData(ByteString.copyFrom(frame.data))
                 .setFrameSequence(viewer.nextSequence())
-            context.send(viewerId, SessionPayload.newBuilder().setVideoFrame(video).build())
+                .build()
+            // A busy keyframe or a high-resolution JPEG does not fit into one relay message: send it in parts.
+            for (part in VideoFrameParts.split(video)) {
+                context.send(viewerId, SessionPayload.newBuilder().setVideoFrame(part).build())
+            }
         }
     }
 
@@ -280,8 +285,11 @@ class ScreenStreamer(
         const val QUALITY_NORMAL = 60
         const val QUALITY_HIGH = 85
 
-        /** Largest image sent: the frame (with encryption and envelope) must stay below the 1 MiB message limit. */
-        const val MAX_IMAGE_BYTES = 900 * 1024
+        /** Largest image sent (in parts, [VideoFrameParts]); a larger one is skipped. */
+        const val MAX_IMAGE_BYTES = VideoFrameParts.MAX_PART_SIZE * VideoFrameParts.MAX_PARTS
+
+        /** JPEG size a source aims for (lower quality on busy screens): one relay message, less bandwidth. */
+        const val TARGET_JPEG_BYTES = 900 * 1024
 
         private const val REFRESH_INTERVAL_MILLIS = 2_000L
 

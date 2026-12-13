@@ -269,6 +269,7 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Viewer_ClipboardSend" xml:space="preserve"><value>Send clipboard</value></data>
   <data name="Viewer_ClipboardCopy" xml:space="preserve"><value>Copy customer clipboard</value></data>
   <data name="Viewer_ClipboardDenied" xml:space="preserve"><value>The browser denied clipboard access.</value></data>
+  <data name="Viewer_ClipboardTooLarge" xml:space="preserve"><value>The clipboard is too large to send.</value></data>
   <data name="Viewer_ScreenLabel" xml:space="preserve"><value>Remote screen – click to control</value></data>
   <data name="Viewer_Chat" xml:space="preserve"><value>Chat</value></data>
   <data name="Viewer_ChatSend" xml:space="preserve"><value>Send</value></data>

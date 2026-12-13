@@ -269,6 +269,7 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Viewer_ClipboardSend" xml:space="preserve"><value>Zwischenablage senden</value></data>
   <data name="Viewer_ClipboardCopy" xml:space="preserve"><value>Zwischenablage des Kunden kopieren</value></data>
   <data name="Viewer_ClipboardDenied" xml:space="preserve"><value>Der Browser hat den Zugriff auf die Zwischenablage verweigert.</value></data>
+  <data name="Viewer_ClipboardTooLarge" xml:space="preserve"><value>Die Zwischenablage ist zu groß zum Senden.</value></data>
   <data name="Viewer_ScreenLabel" xml:space="preserve"><value>Entfernter Bildschirm – zum Steuern anklicken</value></data>
   <data name="Viewer_Chat" xml:space="preserve"><value>Chat</value></data>
   <data name="Viewer_ChatSend" xml:space="preserve"><value>Senden</value></data>
