@@ -36,7 +36,7 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 ### Browser viewer
 
 - Screen with H.264 (WebCodecs) or JPEG, monitor selection, picture quality, 1:1 view, mouse and keyboard, special
-  keys.
+  keys. Large images (4K screens, busy keyframes) are sent in parts instead of interrupting the connection.
 - Chat, file transfer both ways, clipboard, terminals (user and admin). A transfer that the other side cancels (also
   after accepting, e.g. disk full) or that a connection loss interrupts is reported as failed on both sides; partly
   received files are deleted.

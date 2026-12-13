@@ -124,6 +124,11 @@ public sealed class ViewerSession : IAsyncDisposable
         }
 
         var plaintext = payload.ToByteArray();
+        if (plaintext.Length > FrameCodec.MaxPayloadSize)
+        {
+            return false; // the relay would close the connection; callers check sizes they can explain (clipboard)
+        }
+
         await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {

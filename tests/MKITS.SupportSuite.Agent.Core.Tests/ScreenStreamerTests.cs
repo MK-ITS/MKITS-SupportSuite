@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using MKITS.SupportSuite.Agent.Core.Features;
+using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Core.Tests;
@@ -41,6 +42,36 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
         Assert.Equal([1UL, 2UL], frames.Select(f => f.FrameSequence));
         Assert.All(frames, f => Assert.Equal(1u, f.MonitorId));
         Assert.All(frames, f => Assert.Equal(VideoCodec.Jpeg, f.Codec));
+    }
+
+    [Fact]
+    public async Task LargeImage_IsSentInParts_ThatJoinToTheImage()
+    {
+        _screen.ImageSize = (2 * VideoFrameParts.MaxPartSize) + 10;
+        await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+
+        await TickAsync();
+
+        var parts = _context.Frames("v1");
+        Assert.Equal([0u, 1u, 2u], parts.Select(p => p.Part));
+        Assert.All(parts, p => Assert.Equal(3u, p.PartCount));
+        Assert.All(parts, p => Assert.Equal(1UL, p.FrameSequence));
+        var assembler = new VideoFrameAssembler();
+        var whole = parts.Select(assembler.Add).Last();
+        Assert.NotNull(whole);
+        Assert.Equal(_screen.ImageSize, whole.Data.Length);
+        Assert.Equal(_screen.Content, whole.Data[0]);
+    }
+
+    [Fact]
+    public async Task ImageLargerThanAllParts_IsSkipped()
+    {
+        _screen.ImageSize = ScreenStreamer.MaxImageSize + 1;
+        await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+
+        await TickAsync();
+
+        Assert.Empty(_context.Frames("v1"));
     }
 
     [Fact]

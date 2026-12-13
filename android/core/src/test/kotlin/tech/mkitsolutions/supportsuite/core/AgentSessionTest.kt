@@ -12,6 +12,7 @@ import tech.mkitsolutions.supportsuite.core.crypto.E2EKeyPair
 import tech.mkitsolutions.supportsuite.core.crypto.E2ERole
 import tech.mkitsolutions.supportsuite.core.crypto.SessionCipher
 import tech.mkitsolutions.supportsuite.core.crypto.SessionCrypto
+import tech.mkitsolutions.supportsuite.core.protocol.ProtocolVersion
 import tech.mkitsolutions.supportsuite.core.session.AgentSession
 import tech.mkitsolutions.supportsuite.core.session.AgentSessionOptions
 import tech.mkitsolutions.supportsuite.core.session.AgentStatus
@@ -101,7 +102,10 @@ class AgentSessionTest {
             server.push(data(viewer, SessionPayload.newBuilder().setChatMessage(ChatMessage.newBuilder().setText("hello phone")).build()))
             assertEquals("hello phone", received.await())
 
-            // Chat from the customer reaches the viewer encrypted.
+            // A payload above one relay message is not sent (the relay would close the connection).
+            session.send("v1", SessionPayload.newBuilder().setChatMessage(ChatMessage.newBuilder().setText("x".repeat(ProtocolVersion.MAX_PAYLOAD_BYTES))).build())
+
+            // Chat from the customer reaches the viewer encrypted (the next frame: nothing was sent before it).
             assertTrue(chat.send("Customer", "hello Sam", 1))
             val sent = server.next().sessionData
             assertEquals("v1", sent.viewerId)

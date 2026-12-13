@@ -170,6 +170,10 @@ class AgentSession(
         val required = ViewerPermission.requiredFor(channel)
         val targets = if (viewerId == null) viewers.values.toList() else listOfNotNull(viewers[viewerId])
         val plaintext = payload.toByteArray()
+        if (plaintext.size > ProtocolVersion.MAX_PAYLOAD_BYTES) {
+            return // the relay would close the connection (and end the session for every supporter): not sent
+        }
+
         for (viewer in targets) {
             if (!viewer.permissions.containsAll(required)) {
                 continue

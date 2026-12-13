@@ -15,6 +15,13 @@ public static class FrameCodec
     /// <summary>Maximum size of one WebSocket message (1 MiB). Larger video frames are split by the sender.</summary>
     public const int MaxMessageSize = 1024 * 1024;
 
+    /// <summary>
+    /// Largest serialized <c>SessionPayload</c> a peer sends: with encryption and the <see cref="SessionData"/> envelope
+    /// it stays below <see cref="MaxMessageSize"/>. A larger one would make the relay close the sender's connection, so
+    /// senders drop it instead (video frames are split before, see <see cref="VideoFrameParts"/>).
+    /// </summary>
+    public const int MaxPayloadSize = MaxMessageSize - (16 * 1024);
+
     /// <summary>Maximum size of a control-plane message (everything except <see cref="SessionData"/>).</summary>
     public const int MaxControlMessageSize = 64 * 1024;
 

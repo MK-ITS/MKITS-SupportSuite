@@ -20,7 +20,8 @@ interface ScreenSource {
     fun monitors(): List<MonitorDescriptor>
 
     /**
-     * Captures and encodes [monitorId] as JPEG with [quality] (1–100), at most [ScreenStreamer.MAX_IMAGE_BYTES] large.
+     * Captures and encodes [monitorId] as JPEG with [quality] (1–100), preferably at most
+     * [ScreenStreamer.TARGET_JPEG_BYTES] large (larger images are sent in parts, up to [ScreenStreamer.MAX_IMAGE_BYTES]).
      * `null` if nothing can be captured right now.
      */
     fun capture(monitorId: Int, quality: Int): EncodedFrame?

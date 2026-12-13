@@ -184,13 +184,13 @@ class ScreenCapture(
         }
     }
 
-    /** JPEG at [quality]; lower if the image would exceed the frame limit (busy screens). */
+    /** JPEG at [quality]; lower if the image would exceed one relay message (busy screens). */
     private fun encode(bitmap: Bitmap, quality: Int): EncodedFrame {
         var q = quality
         while (true) {
             val out = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.JPEG, q, out)
-            if (out.size() <= ScreenStreamer.MAX_IMAGE_BYTES || q <= MIN_QUALITY) {
+            if (out.size() <= ScreenStreamer.TARGET_JPEG_BYTES || q <= MIN_QUALITY) {
                 return EncodedFrame(VideoCodec.VIDEO_CODEC_JPEG, bitmap.width, bitmap.height, out.toByteArray(), keyframe = true)
             }
 

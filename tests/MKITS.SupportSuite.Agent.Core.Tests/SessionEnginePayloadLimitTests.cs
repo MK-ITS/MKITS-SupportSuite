@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) MK-ITSolutions and contributors
+
+using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using Google.Protobuf;
+using MKITS.SupportSuite.Agent.Core.Sessions;
+using MKITS.SupportSuite.Common.Crypto;
+using MKITS.SupportSuite.Common.Protocol;
+using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Transport;
+
+namespace MKITS.SupportSuite.Agent.Core.Tests;
+
+/// <summary>
+/// A payload too large for one relay message is dropped by the agent: the relay would otherwise close the agent's
+/// connection and interrupt the session for every viewer. A real WebSocket pair over loopback plays the server.
+/// </summary>
+public sealed class SessionEnginePayloadLimitTests
+{
+    private const string SessionId = "11111111-2222-3333-4444-555555555555";
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+    [Fact]
+    public async Task SendAsync_PayloadAboveTheMessageLimit_IsDropped_AndTheSessionGoesOn()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var client = new TcpClient();
+        var connecting = client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+        using var accepted = await listener.AcceptTcpClientAsync();
+        await connecting;
+        using var agentWebSocket = WebSocket.CreateFromStream(client.GetStream(), new WebSocketCreationOptions { IsServer = false });
+        using var serverWebSocket = WebSocket.CreateFromStream(accepted.GetStream(), new WebSocketCreationOptions { IsServer = true });
+        await using var agentSocket = new FrameSocket(agentWebSocket);
+        await using var server = new FrameSocket(serverWebSocket);
+        using var timeout = new CancellationTokenSource(Timeout);
+
+        using var engine = new SessionEngine(new NoQuestionsUi(), [], "support.example.test");
+        engine.Attach(agentSocket);
+        await engine.HandleAsync(new Frame { SessionAssigned = new SessionAssigned { SessionId = SessionId, OperatorName = "Sam" } }, timeout.Token);
+        await engine.HandleAsync(new Frame { ViewerJoined = new ViewerJoined { SessionId = SessionId, ViewerId = "v1", DisplayName = "Sam", Permissions = { "view" } } }, timeout.Token);
+        using var viewerKey = new E2EKeyPair();
+        await engine.HandleAsync(new Frame { KeyExchange = new KeyExchange { SessionId = SessionId, ViewerId = "v1", EphemeralPublicKey = ByteString.CopyFrom(viewerKey.PublicKey) } }, timeout.Token);
+        Assert.Equal(Frame.BodyOneofCase.KeyExchange, (await server.ReceiveAsync(timeout.Token))?.BodyCase);
+
+        await engine.SendAsync("v1", new SessionPayload { ChatMessage = new ChatMessage { Text = new string('x', FrameCodec.MaxPayloadSize) } }, timeout.Token);
+        await engine.SendAsync("v1", new SessionPayload { ChatMessage = new ChatMessage { Text = "small" } }, timeout.Token);
+
+        var next = await server.ReceiveAsync(timeout.Token);
+        Assert.Equal(Frame.BodyOneofCase.SessionData, next?.BodyCase);
+        Assert.True(next!.SessionData.Ciphertext.Length < 1024);
+    }
+
+    private sealed class NoQuestionsUi : IAgentUserInterface
+    {
+        public Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken) => Task.FromResult(true);
+
+        public void OnStatusChanged(AgentStatus status, string? detail)
+        {
+        }
+
+        public void OnSupportersChanged(IReadOnlyList<string> displayNames)
+        {
+        }
+
+        public void OnSecurityCode(string supporterDisplayName, string securityCode)
+        {
+        }
+    }
+}

@@ -167,6 +167,13 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         var channel = (uint)PayloadChannels.For(payload);
         var required = ChannelPermissions.Required(channel);
         var plaintext = payload.ToByteArray();
+        if (plaintext.Length > FrameCodec.MaxPayloadSize)
+        {
+            // The relay would close this connection (and with it the session for every viewer): drop the payload.
+            _log.PayloadTooLarge(payload.BodyCase.ToString(), plaintext.Length);
+            return;
+        }
+
         var targets = viewerId is null
             ? _viewers.Values.Where(v => v.Cipher is not null && v.Permissions.HasFlag(required)).ToList()
             : _viewers.TryGetValue(viewerId, out var one) && one.Cipher is not null && one.Permissions.HasFlag(required) ? [one] : [];
