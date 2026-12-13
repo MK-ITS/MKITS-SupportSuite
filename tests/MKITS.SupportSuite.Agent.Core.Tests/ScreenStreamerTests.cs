@@ -57,7 +57,12 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
         Assert.All(parts, p => Assert.Equal(3u, p.PartCount));
         Assert.All(parts, p => Assert.Equal(1UL, p.FrameSequence));
         var assembler = new VideoFrameAssembler();
-        var whole = parts.Select(assembler.Add).Last();
+        VideoFrame? whole = null;
+        foreach (var part in parts)
+        {
+            whole = assembler.Add(part);
+        }
+
         Assert.NotNull(whole);
         Assert.Equal(_screen.ImageSize, whole.Data.Length);
         Assert.Equal(_screen.Content, whole.Data[0]);

@@ -243,7 +243,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
             {
                 if (viewer.Codec != VideoCodec.Jpeg)
                 {
-                    viewer.ForceNextFrame(); // the stream has a gap now
+                    viewer.ForceNextFrame(); // the encoder's output was not delivered: the next frame must be a keyframe
                 }
 
                 continue;

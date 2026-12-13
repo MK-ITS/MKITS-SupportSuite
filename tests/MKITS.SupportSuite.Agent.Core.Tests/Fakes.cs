@@ -60,7 +60,7 @@ public sealed class FakeScreenSource : IScreenSource
         }
 
         var monitor = Monitors.Single(m => m.Id == monitorId);
-        if (ImageSize is { } size)
+        if (ImageSize is { } size and > 0)
         {
             var image = new byte[size];
             image[0] = Content;
