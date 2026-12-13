@@ -63,6 +63,10 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
 
     /// <summary>JPEG quality of recording stills: legible text at a fraction of the viewers' size.</summary>
     private const int RecordingQuality = 50;
+    private const int MinRecordingQuality = 10;
+
+    /// <summary>Largest recording still: one relay message with room to spare (a 4K screen at quality 50 can be more).</summary>
+    internal const int MaxStillSize = 768 * 1024;
 
     private readonly IScreenSource _source;
     private readonly TimeProvider _timeProvider;
@@ -71,6 +75,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
     private readonly object _loopLock = new();
     private ISessionContext? _context;
     private Task? _loop;
+    private int _stillQuality = RecordingQuality; // the recorder's still loop is the only caller of CaptureStill
 
     public ScreenStreamer(IScreenSource source, TimeProvider? timeProvider = null)
     {
@@ -87,7 +92,34 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
     {
         var monitors = _source.GetMonitors();
         var monitor = monitors.FirstOrDefault(m => m.Primary) ?? (monitors.Count > 0 ? monitors[0] : null);
-        return monitor is null ? null : _source.Capture(monitor.Id, RecordingQuality, cancellationToken);
+        if (monitor is null)
+        {
+            return null;
+        }
+
+        // A busy high-resolution screen does not fit at the usual quality: lower it (and keep it lower while the
+        // stills stay large, raise it again once they are small), skip the still if even the lowest is too large.
+        while (true)
+        {
+            var quality = _stillQuality;
+            var still = _source.Capture(monitor.Id, quality, cancellationToken);
+            if (still is null || still.Data.Length <= MaxStillSize)
+            {
+                if (still is not null && still.Data.Length < MaxStillSize / 4 && quality < RecordingQuality)
+                {
+                    _stillQuality = Math.Min(RecordingQuality, quality + 10);
+                }
+
+                return still;
+            }
+
+            if (quality <= MinRecordingQuality)
+            {
+                return null;
+            }
+
+            _stillQuality = Math.Max(MinRecordingQuality, quality / 2);
+        }
     }
 
     public async Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)

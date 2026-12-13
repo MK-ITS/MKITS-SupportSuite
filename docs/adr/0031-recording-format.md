@@ -24,7 +24,9 @@ supporter must not be able to suppress a required recording, and agents of diffe
 ## Decision
 
 - **Contents** (`proto/mkits/v0/recording.proto`): `RecordingEntry` with a time offset and one of: a JPEG still of the
-  screen (`RecordedScreen`, at most 2 per second, only when the image changed, refreshed every 10 s), chat messages in
+  screen (`RecordedScreen`, at most 2 per second, only when the image changed, refreshed every 10 s; quality 50, lowered
+  for busy high-resolution screens so a still stays within one relay message – too large even at quality 10: skipped;
+  any entry above that limit is dropped before sealing), chat messages in
   both directions, file transfers (name, size, direction – never the content), and events (viewer joined/left, shell
   and admin shell opened, end). Keystrokes and shell contents are not recorded.
 - **Keys:** the server keeps ECDH P-256 recording key pairs in `/data/keys/recording/` (created on first use, the key

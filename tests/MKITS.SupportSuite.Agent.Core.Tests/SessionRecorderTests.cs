@@ -6,6 +6,7 @@ using Google.Protobuf;
 using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Core.Recording;
 using MKITS.SupportSuite.Common.Crypto;
+using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Core.Tests;
@@ -77,6 +78,40 @@ public sealed class SessionRecorderTests : IDisposable
     }
 
     [Fact]
+    public async Task Stills_OfABusyLargeScreen_UseALowerQuality_OrAreSkipped()
+    {
+        var screen = new FakeScreenSource { ImageSizeForQuality = q => q * 20_000 }; // quality 50: about 1 MB
+        var streamer = new ScreenStreamer(screen);
+
+        Assert.Equal(25, Quality(streamer)); // halved once: 500 KB
+        Assert.Equal(25, Quality(streamer)); // stays lower while the stills are large
+
+        screen.ImageSizeForQuality = _ => 100;
+        Assert.Equal(25, Quality(streamer)); // small again: raised step by step for the next ones
+        Assert.Equal(35, Quality(streamer));
+
+        screen.ImageSizeForQuality = _ => ScreenStreamer.MaxStillSize + 1;
+        Assert.Null(streamer.CaptureStill(CancellationToken.None)); // even the lowest quality is too large: skipped
+        screen.ImageSizeForQuality = _ => 100;
+        Assert.Equal(10, Quality(streamer)); // starts again at the lowest quality, then raises it
+        Assert.Equal(20, Quality(streamer));
+        await streamer.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task AnEntryAboveTheMessageLimit_IsDropped_AndTheHeaderGoesWithTheNext()
+    {
+        var recorder = Create();
+        recorder.Record(new RecordingEntry { Screen = new RecordedScreen { Jpeg = ByteString.CopyFrom(new byte[FrameCodec.MaxPayloadSize]) } });
+        recorder.RecordEvent("next");
+        await recorder.DisposeAsync();
+
+        Assert.NotNull(_sent[0].RecordingData.Header);
+        Assert.Equal(1UL, _sent[0].RecordingData.Sequence);
+        Assert.Equal(["next", "ended"], Open().Select(e => e.Event.Kind));
+    }
+
+    [Fact]
     public async Task SendFailures_LoseOnlyThatChunk()
     {
         var calls = 0;
@@ -135,6 +170,9 @@ public sealed class SessionRecorderTests : IDisposable
         Assert.NotNull(_sent[0].RecordingData.Header);
         Assert.Equal(["first", "ended"], Open().Select(e => e.Event.Kind));
     }
+
+    /// <summary>The JPEG quality of the next still (the fake screen writes it into the last byte).</summary>
+    private static int? Quality(ScreenStreamer streamer) => streamer.CaptureStill(CancellationToken.None)?.Data[^1];
 
     private SessionRecorder Create(Func<CancellationToken, EncodedFrame?>? stills = null) =>
         new(SessionId, Key(), (frame, _) =>
