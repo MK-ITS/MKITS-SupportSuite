@@ -65,8 +65,11 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
     private const int RecordingQuality = 50;
     private const int MinRecordingQuality = 10;
 
-    /// <summary>Largest recording still: one relay message with room to spare (a 4K screen at quality 50 can be more).</summary>
-    internal const int MaxStillSize = 768 * 1024;
+    /// <summary>
+    /// Largest recording still: the same budget as one part of a video frame, one relay message with room to spare
+    /// (a 4K screen at quality 50 can be more).
+    /// </summary>
+    internal const int MaxStillSize = VideoFrameParts.MaxPartSize;
 
     private readonly IScreenSource _source;
     private readonly TimeProvider _timeProvider;
