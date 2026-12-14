@@ -62,12 +62,15 @@ function start(): void {
   };
 
   // Set when the server explained why it closed (consent denied, session ended …): then no reconnect.
+  // Every error the viewer can get is final for this page: the server refused (consent denied, session ended,
+  // not authorized, rate limited) and closes, or the agent's key exchange failed verification – reconnecting would
+  // ask the customer again or connect to an unverified agent.
   let refused = false;
-  let reconnector: Reconnector; // created below, used only once connected
+  let reconnector: Reconnector | null = null; // created below
   const session = new ViewerSession(
     {
       status: (s, endReason) => {
-        reconnector.connected();
+        reconnector?.connected();
         setStatus(t(`Viewer_Status_${SessionStatus[s]}`, SessionStatus[s]) + (endReason ? ` (${t(`Sessions_EndReason_${endReason}`, endReason)})` : ""));
         root.dataset.status = SessionStatus[s];
       },
@@ -88,14 +91,14 @@ function start(): void {
         files.reset();
         terminals.lost();
         if (root.dataset.status === "ENDED" || refused) {
-          reconnector.stop();
+          reconnector?.stop();
           root.dataset.status = "CLOSED";
           return;
         }
         // Lost without an explanation (network switch, sleeping laptop): try again with a fresh ticket.
         root.dataset.status = "RECONNECTING";
         setStatus(t("Viewer_Reconnecting"));
-        reconnector.lost();
+        reconnector?.lost();
       },
     },
     (url, protocol) => new WebSocket(url, protocol) as unknown as SocketLike,

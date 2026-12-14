@@ -33,9 +33,7 @@ export class Reconnector {
       return;
     }
     this.since ??= Date.now();
-    if (Date.now() - this.since >= RECONNECT_GIVE_UP_MS) {
-      this.stop();
-      this.gaveUp();
+    if (this.giveUpIfTooLate()) {
       return;
     }
     const delay = RECONNECT_DELAYS_MS[Math.min(this.attempt, RECONNECT_DELAYS_MS.length - 1)]!;
@@ -61,7 +59,19 @@ export class Reconnector {
     }
   }
 
+  private giveUpIfTooLate(): boolean {
+    if (this.since !== null && Date.now() - this.since >= RECONNECT_GIVE_UP_MS) {
+      this.stop();
+      this.gaveUp();
+      return true;
+    }
+    return false;
+  }
+
   private async tryOnce(): Promise<void> {
+    if (this.giveUpIfTooLate()) {
+      return; // the wait ended past the deadline: no further attempt
+    }
     let result: TicketResult;
     try {
       result = await this.fetchTicket();

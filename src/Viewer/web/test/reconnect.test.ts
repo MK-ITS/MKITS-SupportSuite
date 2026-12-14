@@ -67,6 +67,18 @@ describe("Reconnector", () => {
     expect(gaveUp()).toBe(1);
   });
 
+  it("makes no attempt whose wait ends past the deadline", async () => {
+    const { reconnector, fetchTicket, gaveUp } = setup([]);
+
+    reconnector.lost(); // retries every attempt ("retry")
+    await vi.advanceTimersByTimeAsync(RECONNECT_GIVE_UP_MS - 1_000);
+    const before = fetchTicket.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(fetchTicket.mock.calls.length).toBe(before);
+    expect(gaveUp()).toBe(1);
+  });
+
   it("does nothing after stop", async () => {
     const { reconnector, fetchTicket } = setup([{ ticket: "t" }]);
 
