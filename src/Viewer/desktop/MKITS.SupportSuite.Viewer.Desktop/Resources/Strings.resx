@@ -40,6 +40,7 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_ChatYou" xml:space="preserve"><value>You</value></data>
   <data name="Viewer_End" xml:space="preserve"><value>End session</value></data>
   <data name="Viewer_Reopen" xml:space="preserve"><value>Open again</value></data>
+  <data name="Viewer_ReopenFailed" xml:space="preserve"><value>The browser could not be opened. Open this address in your browser: {0}</value></data>
   <data name="Viewer_Status_WAITING_FOR_AGENT" xml:space="preserve"><value>Waiting for the customer to start the client …</value></data>
   <data name="Viewer_Status_WAITING_FOR_VIEWER" xml:space="preserve"><value>Customer connected.</value></data>
   <data name="Viewer_Status_AWAITING_CONSENT" xml:space="preserve"><value>Waiting for the customer to allow the connection …</value></data>

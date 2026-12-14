@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Threading.Channels;
@@ -281,10 +282,24 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     /// </summary>
     private async Task ReopenAsync()
     {
-        if (await Launcher.LaunchUriAsync(_link.ReopenUri))
+        bool launched;
+        try
+        {
+            launched = await Launcher.LaunchUriAsync(_link.ReopenUri);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or PlatformNotSupportedException)
+        {
+            launched = false; // no default browser, launcher not available …
+        }
+
+        if (launched)
         {
             Close();
+            return;
         }
+
+        // Keep the window: the supporter can open the address by hand.
+        _status.Text = Ui.Format("Viewer_ReopenFailed", _link.ReopenUri.AbsoluteUri);
     }
 
     /// <summary>

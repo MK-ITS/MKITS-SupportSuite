@@ -40,6 +40,7 @@ Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Se
   <data name="Viewer_ChatYou" xml:space="preserve"><value>Sie</value></data>
   <data name="Viewer_End" xml:space="preserve"><value>Sitzung beenden</value></data>
   <data name="Viewer_Reopen" xml:space="preserve"><value>Erneut öffnen</value></data>
+  <data name="Viewer_ReopenFailed" xml:space="preserve"><value>Der Browser konnte nicht geöffnet werden. Öffnen Sie diese Adresse im Browser: {0}</value></data>
   <data name="Viewer_Status_WAITING_FOR_AGENT" xml:space="preserve"><value>Warte darauf, dass der Kunde den Client startet …</value></data>
   <data name="Viewer_Status_WAITING_FOR_VIEWER" xml:space="preserve"><value>Kunde verbunden.</value></data>
   <data name="Viewer_Status_AWAITING_CONSENT" xml:space="preserve"><value>Warte auf die Zustimmung des Kunden …</value></data>
