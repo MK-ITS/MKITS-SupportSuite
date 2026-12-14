@@ -31,7 +31,9 @@ public interface IFileTransferUi
 /// end user agreed, names are sanitized, chunks must arrive in order and within the announced size, the SHA-256 is
 /// verified, and the file only gets its final name after verification (no half-written files). Files are never
 /// executed or opened automatically. A transfer in either direction stops when the other side cancels it (also after
-/// accepting) or leaves, and a local storage error cancels it instead of breaking the session.
+/// accepting) or leaves, and a local storage error cancels it instead of breaking the session. Flow control: received
+/// chunks are acknowledged (<c>FileAck</c>), and at most <see cref="TransferFiles.AckWindow"/> bytes are sent ahead of the
+/// receiver's acknowledgment – the relay disconnects a peer it cannot deliver to fast enough.
 /// </summary>
 public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timeProvider = null) : ISessionChannelHandler
 {
@@ -80,6 +82,13 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
                 if (_outgoing.TryGetValue(Key(viewerId, payload.FileCancel.TransferId), out var outgoing))
                 {
                     outgoing.Cancel(string.IsNullOrEmpty(payload.FileCancel.Reason) ? "cancelled" : payload.FileCancel.Reason);
+                }
+
+                break;
+            case SessionPayload.BodyOneofCase.FileAck:
+                if (_outgoing.TryGetValue(Key(viewerId, payload.FileAck.TransferId), out var acknowledged))
+                {
+                    acknowledged.Acknowledge(payload.FileAck.Received);
                 }
 
                 break;
@@ -210,6 +219,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
                 int read;
                 while ((read = await stream.ReadAsync(buffer, outgoing.Token).ConfigureAwait(false)) > 0)
                 {
+                    await outgoing.WaitForWindowAsync(offset, _timeProvider).ConfigureAwait(false);
                     hash.AppendData(buffer, 0, read);
                     await context.SendAsync(viewerId, new SessionPayload
                     {
@@ -229,6 +239,12 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         catch (OperationCanceledException) when (outgoing.Reason is { } reason && !cancellationToken.IsCancellationRequested)
         {
             ui.OnTransferFailed(name, reason);
+            if (reason == Outgoing.TimeoutReason)
+            {
+                // The viewer is still there but stopped acknowledging: tell it, so it drops the partial file.
+                await context.SendAsync(viewerId, new SessionPayload { FileCancel = new FileCancel { TransferId = transferId, Reason = reason } }, cancellationToken).ConfigureAwait(false);
+            }
+
             return false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -310,7 +326,11 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         {
             // Disk full, folder removed …: cancel this transfer instead of breaking the whole session.
             await FailAsync(context, viewerId, chunk.TransferId, transfer, "io", cancellationToken).ConfigureAwait(false);
+            return;
         }
+
+        // Stored: the viewer may send more (flow control).
+        await context.SendAsync(viewerId, new SessionPayload { FileAck = new FileAck { TransferId = chunk.TransferId, Received = (ulong)transfer.Received } }, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task OnCompleteAsync(ISessionContext context, string viewerId, FileComplete complete, CancellationToken cancellationToken)
@@ -375,11 +395,18 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
 
     internal static string UniquePath(string directory, string fileName) => TransferFiles.UniquePath(directory, fileName);
 
-    /// <summary>An outgoing stream that the receiving viewer can stop (FileCancel) or that ends when the viewer leaves.</summary>
+    /// <summary>
+    /// An outgoing stream that the receiving viewer can stop (FileCancel) or that ends when the viewer leaves; it sends
+    /// ahead of the viewer's acknowledgments by at most <see cref="TransferFiles.AckWindow"/>.
+    /// </summary>
     private sealed class Outgoing(CancellationToken sessionToken) : IDisposable
     {
+        public const string TimeoutReason = "timeout";
+
         private readonly CancellationTokenSource _cts = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
         private string? _reason;
+        private long _acknowledged;
+        private TaskCompletionSource _progress = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public CancellationToken Token => _cts.Token;
 
@@ -396,6 +423,44 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
                 catch (ObjectDisposedException)
                 {
                     // the stream just finished
+                }
+            }
+        }
+
+        /// <summary>The viewer stored <paramref name="received"/> bytes (acknowledgments only move forward).</summary>
+        public void Acknowledge(ulong received)
+        {
+            var value = (long)Math.Min(received, (ulong)long.MaxValue);
+            long current;
+            while (value > (current = Interlocked.Read(ref _acknowledged)))
+            {
+                if (Interlocked.CompareExchange(ref _acknowledged, value, current) == current)
+                {
+                    Interlocked.Exchange(ref _progress, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+                    return;
+                }
+            }
+        }
+
+        /// <summary>Waits until a chunk at <paramref name="offset"/> is within the window; cancels with <c>timeout</c> if acknowledgments stop.</summary>
+        public async Task WaitForWindowAsync(ulong offset, TimeProvider timeProvider)
+        {
+            while ((long)offset - Interlocked.Read(ref _acknowledged) >= TransferFiles.AckWindow)
+            {
+                var progress = Volatile.Read(ref _progress);
+                if ((long)offset - Interlocked.Read(ref _acknowledged) < TransferFiles.AckWindow)
+                {
+                    break; // acknowledged in between
+                }
+
+                try
+                {
+                    await progress.Task.WaitAsync(TransferFiles.AckTimeout, timeProvider, Token).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    Cancel(TimeoutReason);
+                    Token.ThrowIfCancellationRequested();
                 }
             }
         }

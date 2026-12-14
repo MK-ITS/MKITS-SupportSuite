@@ -231,7 +231,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
 
                 break;
             case SessionPayload.BodyOneofCase.FileOffer or SessionPayload.BodyOneofCase.FileDecision or SessionPayload.BodyOneofCase.FileChunk
-                or SessionPayload.BodyOneofCase.FileComplete or SessionPayload.BodyOneofCase.FileCancel:
+                or SessionPayload.BodyOneofCase.FileComplete or SessionPayload.BodyOneofCase.FileCancel or SessionPayload.BodyOneofCase.FileAck:
                 _filePayloads.Writer.TryWrite(payload);
                 break;
             default:

@@ -188,6 +188,7 @@ function start(): void {
       case "fileComplete":
       case "fileDecision":
       case "fileCancel":
+      case "fileAck":
         void files.handle(payload);
         break;
       case "shellData":

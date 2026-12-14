@@ -45,6 +45,7 @@ message SessionPayload {
     ShellData shell_data = 17;
     ShellResize shell_resize = 18;
     ShellExit shell_exit = 19;
+    FileAck file_ack = 20;
   }
 }
 
@@ -153,6 +154,13 @@ message FileComplete {
 message FileCancel {
   string transfer_id = 1;
   string reason = 2;
+}
+
+// Flow control (docs/protocol.md §5): the receiver reports how many bytes it has stored; the sender keeps at most
+// 2 MiB unacknowledged, so a slow peer is never flooded (the relay would disconnect it).
+message FileAck {
+  string transfer_id = 1;
+  uint64 received = 2;
 }
 
 // ---- chat ----

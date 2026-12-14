@@ -14,6 +14,15 @@ public static class TransferFiles
     /// <summary>Largest chunk on the wire.</summary>
     public const int ChunkSize = 64 * 1024;
 
+    /// <summary>
+    /// Most bytes a sender has on the way before the receiver acknowledged them (<c>FileAck</c>): enough for full speed
+    /// on ordinary links, far below the relay's 16 MiB queue limit at which it disconnects a slow peer.
+    /// </summary>
+    public const long AckWindow = 2 * 1024 * 1024;
+
+    /// <summary>A sender gives up (reason <c>timeout</c>) when no acknowledgment arrives for this long.</summary>
+    public static readonly TimeSpan AckTimeout = TimeSpan.FromSeconds(60);
+
     /// <summary>Largest file accepted or offered.</summary>
     public const long MaxFileSize = 4L * 1024 * 1024 * 1024;
 

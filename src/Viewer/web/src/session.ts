@@ -15,7 +15,7 @@ type FrameBody = NonNullable<MessageInitShape<typeof FrameSchema>["body"]>;
 
 /** Protocol major/minor this viewer speaks (src/Common/.../ProtocolVersion.cs). */
 export const PROTOCOL_MAJOR = 0;
-export const PROTOCOL_MINOR = 5;
+export const PROTOCOL_MINOR = 6;
 /** Largest serialized payload sent (one relay message of 1 MiB minus envelope) – mirrors FrameCodec.MaxPayloadSize. */
 export const MAX_PAYLOAD_SIZE = 1024 * 1024 - 16 * 1024;
 
@@ -68,6 +68,7 @@ export function channelFor(payload: SessionPayload): Channel {
     case "fileChunk":
     case "fileComplete":
     case "fileCancel":
+    case "fileAck":
       return Channel.FILE;
     case "chatMessage":
       return Channel.CHAT;

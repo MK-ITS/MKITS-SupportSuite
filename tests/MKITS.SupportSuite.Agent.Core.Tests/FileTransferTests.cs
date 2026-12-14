@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using Google.Protobuf;
 using MKITS.SupportSuite.Agent.Core.Features;
+using MKITS.SupportSuite.Common.Files;
 using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Core.Tests;
@@ -293,6 +294,80 @@ public sealed class FileTransferTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Receive_StoredChunks_AreAcknowledged()
+    {
+        await OfferAsync("t9", "a.bin", 10);
+        await ChunkAsync("t9", 0, new byte[4]);
+        await ChunkAsync("t9", 4, new byte[6]);
+
+        var acks = _context.Sent.Where(s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileAck).Select(s => s.Payload.FileAck).ToList();
+        Assert.Equal([4UL, 10UL], acks.Select(a => a.Received));
+        Assert.All(acks, a => Assert.Equal("t9", a.TransferId));
+        await CompleteAsync("t9", SHA256.HashData(new byte[10])); // closes the part file (Windows cannot delete open files)
+    }
+
+    [Fact]
+    public async Task Send_KeepsAtMostTheAckWindowUnacknowledged()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "big.bin");
+        var windowChunks = (int)(TransferFiles.AckWindow / FileTransferHandler.ChunkSize);
+        await File.WriteAllBytesAsync(path, new byte[(windowChunks + 2) * FileTransferHandler.ChunkSize]);
+
+        var sending = _handler.SendFileAsync(_context, "v1", path, CancellationToken.None);
+        var transferId = (await WaitForAsync(SessionPayload.BodyOneofCase.FileOffer)).FileOffer.TransferId;
+        await _handler.HandleAsync(_context, "v1", new SessionPayload { FileDecision = new FileDecision { TransferId = transferId, Accepted = true } }, CancellationToken.None);
+
+        await WaitForChunksAsync(windowChunks);
+        await Task.Delay(100);
+        Assert.Equal(windowChunks, Chunks()); // the window is full: waits for the viewer
+        Assert.False(sending.IsCompleted);
+
+        await AckAsync(transferId, FileTransferHandler.ChunkSize); // one chunk stored: one more may go
+        await WaitForChunksAsync(windowChunks + 1);
+        await Task.Delay(100);
+        Assert.Equal(windowChunks + 1, Chunks());
+
+        await AckAsync(transferId, (windowChunks + 2) * FileTransferHandler.ChunkSize);
+        Assert.True(await sending.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(windowChunks + 2, Chunks());
+    }
+
+    [Fact]
+    public async Task Send_ViewerStopsAcknowledging_TimesOut_AndCancels()
+    {
+        var handler = new FileTransferHandler(_ui, new AckTimeoutNow());
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "big.bin");
+        await File.WriteAllBytesAsync(path, new byte[TransferFiles.AckWindow + FileTransferHandler.ChunkSize]);
+
+        var sending = handler.SendFileAsync(_context, "v1", path, CancellationToken.None);
+        var transferId = (await WaitForAsync(SessionPayload.BodyOneofCase.FileOffer)).FileOffer.TransferId;
+        await handler.HandleAsync(_context, "v1", new SessionPayload { FileDecision = new FileDecision { TransferId = transferId, Accepted = true } }, CancellationToken.None);
+
+        Assert.False(await sending.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Contains(("big.bin", "timeout"), _ui.Failures);
+        Assert.Equal("timeout", (await WaitForAsync(SessionPayload.BodyOneofCase.FileCancel)).FileCancel.Reason);
+        Assert.DoesNotContain(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileComplete);
+    }
+
+    private Task ChunkAsync(string transferId, long offset, byte[] data) =>
+        _handler.HandleAsync(_context, "v1", new SessionPayload { FileChunk = new FileChunk { TransferId = transferId, Offset = (ulong)offset, Data = ByteString.CopyFrom(data) } }, CancellationToken.None);
+
+    private int Chunks() => _context.Sent.Count(s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileChunk);
+
+    private async Task WaitForChunksAsync(int count)
+    {
+        for (var i = 0; i < 500 && Chunks() < count; i++)
+        {
+            await Task.Delay(10);
+        }
+    }
+
+    private Task AckAsync(string transferId, long received) =>
+        _handler.HandleAsync(_context, "v1", new SessionPayload { FileAck = new FileAck { TransferId = transferId, Received = (ulong)received } }, CancellationToken.None);
+
     private Task CompleteAsync(string transferId, byte[] sha256) =>
         _handler.HandleAsync(_context, "v1", new SessionPayload { FileComplete = new FileComplete { TransferId = transferId, Sha256 = ByteString.CopyFrom(sha256) } }, CancellationToken.None);
 
@@ -344,5 +419,31 @@ public sealed class FileTransferTests : IDisposable
         public void OnFileReceived(string path) => Received.Add(path);
 
         public void OnTransferFailed(string fileName, string reason) => Failures.Add((fileName, reason));
+    }
+
+    /// <summary>Waiting for an acknowledgment times out at once; every other timer never fires.</summary>
+    private sealed class AckTimeoutNow : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            new Timer(dueTime == TransferFiles.AckTimeout ? () => callback(state) : null);
+
+        private sealed class Timer : ITimer
+        {
+            public Timer(Action? fire)
+            {
+                if (fire is not null)
+                {
+                    _ = Task.Run(fire);
+                }
+            }
+
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose()
+            {
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 }

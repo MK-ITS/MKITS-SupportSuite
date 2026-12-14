@@ -2,8 +2,8 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 import { create } from "@bufbuild/protobuf";
-import { describe, expect, it } from "vitest";
-import { CHUNK_SIZE, FileTransfers, type FileUi, safeName } from "../src/files";
+import { describe, expect, it, vi } from "vitest";
+import { ACK_TIMEOUT_MS, ACK_WINDOW, CHUNK_SIZE, FileTransfers, type FileUi, safeName } from "../src/files";
 import { type SessionPayload, SessionPayloadSchema } from "../src/gen/mkits/v0/session_pb";
 
 const sha = async (data: Uint8Array) => new Uint8Array(await crypto.subtle.digest("SHA-256", data as BufferSource));
@@ -168,6 +168,61 @@ describe("FileTransfers", () => {
     expect(events).toEqual(["failed a.txt connection"]);
     await transfers.handle(payload({ body: { case: "fileChunk", value: { transferId: "t", offset: 0n, data: new Uint8Array(1) } } }));
     expect(events).toHaveLength(1);
+  });
+
+  it("acknowledges stored chunks", async () => {
+    const { transfers, sent } = setup();
+    await transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "t", name: "a.bin", size: 10n } } }));
+    await transfers.handle(payload({ body: { case: "fileChunk", value: { transferId: "t", offset: 0n, data: new Uint8Array(4) } } }));
+    await transfers.handle(payload({ body: { case: "fileChunk", value: { transferId: "t", offset: 4n, data: new Uint8Array(6) } } }));
+
+    const acks = sent.flatMap((p) => (p.body.case === "fileAck" ? [p.body.value.received] : []));
+    expect(acks).toEqual([4n, 10n]);
+  });
+
+  it("keeps at most the ack window unacknowledged", async () => {
+    const { transfers, sent } = setup();
+    const windowChunks = ACK_WINDOW / CHUNK_SIZE;
+    const content = new Uint8Array((windowChunks + 2) * CHUNK_SIZE);
+    const file = { name: "big.bin", size: content.length, slice: (s: number, e: number) => ({ arrayBuffer: async () => content.slice(s, e).buffer }) };
+    const chunks = () => sent.filter((p) => p.body.case === "fileChunk").length;
+    const ack = (received: number) => transfers.handle(payload({ body: { case: "fileAck", value: { transferId, received: BigInt(received) } } }));
+
+    const upload = transfers.upload(file);
+    await new Promise((r) => setTimeout(r, 0));
+    const transferId = sent[0]?.body.case === "fileOffer" ? sent[0].body.value.transferId : "";
+    await transfers.handle(payload({ body: { case: "fileDecision", value: { transferId, accepted: true } } }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(chunks()).toBe(windowChunks); // the window is full: waits for the customer
+
+    await ack(CHUNK_SIZE); // one chunk stored: one more may go
+    await new Promise((r) => setTimeout(r, 50));
+    expect(chunks()).toBe(windowChunks + 1);
+
+    await ack(content.length);
+    expect(await upload).toBe(true);
+    expect(chunks()).toBe(windowChunks + 2);
+  });
+
+  it("gives up when the customer stops acknowledging", async () => {
+    vi.useFakeTimers();
+    try {
+      const { transfers, sent, events } = setup();
+      const content = new Uint8Array(ACK_WINDOW + CHUNK_SIZE);
+      const file = { name: "big.bin", size: content.length, slice: (s: number, e: number) => ({ arrayBuffer: async () => content.slice(s, e).buffer }) };
+
+      const upload = transfers.upload(file);
+      await vi.advanceTimersByTimeAsync(0);
+      const transferId = sent[0]?.body.case === "fileOffer" ? sent[0].body.value.transferId : "";
+      await transfers.handle(payload({ body: { case: "fileDecision", value: { transferId, accepted: true } } }));
+      await vi.advanceTimersByTimeAsync(ACK_TIMEOUT_MS);
+
+      expect(await upload).toBe(false);
+      expect(events).toEqual(["failed big.bin timeout"]);
+      expect(sent.at(-1)?.body.case).toBe("fileCancel");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("sanitizes names for downloads", () => {

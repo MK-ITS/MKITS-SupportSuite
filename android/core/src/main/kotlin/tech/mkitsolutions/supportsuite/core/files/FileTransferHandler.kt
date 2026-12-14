@@ -6,10 +6,14 @@ package tech.mkitsolutions.supportsuite.core.files
 import com.google.protobuf.ByteString
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import tech.mkitsolutions.supportsuite.core.session.ChannelHandler
 import tech.mkitsolutions.supportsuite.core.session.SessionContext
+import tech.mkitsolutions.supportsuite.protocol.v0.FileAck
 import tech.mkitsolutions.supportsuite.protocol.v0.FileCancel
 import tech.mkitsolutions.supportsuite.protocol.v0.FileChunk
 import tech.mkitsolutions.supportsuite.protocol.v0.FileComplete
@@ -21,6 +25,7 @@ import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /** A file being received; it only becomes visible under its name after [commit]. */
@@ -62,13 +67,14 @@ class FileTransferHandler(
     private val ui: FileTransferUi,
     private val scope: CoroutineScope,
     private val decisionTimeoutMillis: Long = DECISION_TIMEOUT_MILLIS,
+    private val ackTimeoutMillis: Long = TransferFiles.ACK_TIMEOUT_MILLIS,
 ) : ChannelHandler {
     private val incoming = ConcurrentHashMap<String, Incoming>()
     private val asking = ConcurrentHashMap.newKeySet<String>()
     private val pendingDecisions = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
 
-    /** Files being sent: why the receiving supporter stopped it, `null` while it goes on. */
-    private val outgoing = ConcurrentHashMap<String, AtomicReference<String?>>()
+    /** Files being sent to a supporter. */
+    private val outgoing = ConcurrentHashMap<String, Outgoing>()
 
     @Volatile
     private var context: SessionContext? = null
@@ -92,8 +98,9 @@ class FileTransferHandler(
                 }
                 pendingDecisions.remove(key)?.complete(false)
                 // The supporter gave up on a file it accepted (storage, checksum …): stop sending it.
-                outgoing[key]?.compareAndSet(null, payload.fileCancel.reason.ifEmpty { "cancelled" })
+                outgoing[key]?.stop(payload.fileCancel.reason.ifEmpty { "cancelled" })
             }
+            SessionPayload.BodyCase.FILE_ACK -> outgoing[key(viewerId, payload.fileAck.transferId)]?.acknowledge(payload.fileAck.received)
             // Only the viewer that was asked can answer for itself.
             SessionPayload.BodyCase.FILE_DECISION ->
                 pendingDecisions.remove(key(viewerId, payload.fileDecision.transferId))?.complete(payload.fileDecision.accepted)
@@ -111,9 +118,9 @@ class FileTransferHandler(
             pendingDecisions.remove(key)?.complete(false)
         }
 
-        for ((key, stopped) in outgoing) {
+        for ((key, sending) in outgoing) {
             if (key.startsWith(prefix)) {
-                stopped.compareAndSet(null, "connection")
+                sending.stop("connection")
             }
         }
     }
@@ -158,8 +165,9 @@ class FileTransferHandler(
     private suspend fun stream(context: SessionContext, viewerId: String, transferId: String, file: OutgoingFile): Boolean {
         val key = key(viewerId, transferId)
         val name = TransferFiles.sanitizeFileName(file.name)
-        val stopped = AtomicReference<String?>(null)
-        outgoing[key] = stopped
+        val sending = Outgoing()
+        val stopped = sending.stopped
+        outgoing[key] = sending
         try {
             val digest = MessageDigest.getInstance("SHA-256")
             val buffer = ByteArray(TransferFiles.CHUNK_SIZE)
@@ -168,6 +176,15 @@ class FileTransferHandler(
                 while (offset < file.size) {
                     stopped.get()?.let { reason ->
                         ui.onTransferFailed(name, reason)
+                        return false
+                    }
+
+                    // Flow control: at most ACK_WINDOW bytes ahead of what the supporter stored.
+                    if (!sending.awaitWindow(offset, ackTimeoutMillis)) {
+                        ui.onTransferFailed(name, stopped.get() ?: TIMEOUT)
+                        if (stopped.get() == TIMEOUT) {
+                            cancel(context, viewerId, transferId, TIMEOUT) // still there, but stopped answering
+                        }
                         return false
                     }
 
@@ -234,6 +251,7 @@ class FileTransferHandler(
         val transfer = incoming[key(viewerId, chunk.transferId)] ?: return
         val data = chunk.data
         // null: written; otherwise why the transfer fails (a protocol violation or a storage error).
+        var stored = 0L
         val failure = synchronized(transfer) {
             if (chunk.offset != transfer.received || data.size() > TransferFiles.CHUNK_SIZE || transfer.received + data.size() > transfer.size) {
                 "invalid_chunk"
@@ -243,6 +261,7 @@ class FileTransferHandler(
                     transfer.file.write(bytes)
                     transfer.digest.update(bytes)
                     transfer.received += bytes.size
+                    stored = transfer.received
                     null
                 } catch (e: IOException) {
                     "io"
@@ -252,6 +271,9 @@ class FileTransferHandler(
 
         if (failure != null) {
             fail(context, viewerId, chunk.transferId, transfer, failure)
+        } else {
+            // Stored: the supporter may send more (flow control).
+            context.send(viewerId, SessionPayload.newBuilder().setFileAck(FileAck.newBuilder().setTransferId(chunk.transferId).setReceived(stored)).build())
         }
     }
 
@@ -286,6 +308,36 @@ class FileTransferHandler(
     private suspend fun decide(context: SessionContext, viewerId: String, transferId: String, accepted: Boolean) =
         context.send(viewerId, SessionPayload.newBuilder().setFileDecision(FileDecision.newBuilder().setTransferId(transferId).setAccepted(accepted)).build())
 
+    /** A file being sent: why the supporter stopped it (`null` while it goes on) and what it has stored so far. */
+    private class Outgoing {
+        val stopped = AtomicReference<String?>(null)
+        private val acknowledged = AtomicLong(0)
+        private val changes = MutableStateFlow(0L) // bumped on every acknowledgment or stop
+
+        fun stop(reason: String) {
+            if (stopped.compareAndSet(null, reason)) {
+                changes.update { it + 1 }
+            }
+        }
+
+        fun acknowledge(received: Long) {
+            if (acknowledged.accumulateAndGet(received) { a, b -> maxOf(a, b) } == received) {
+                changes.update { it + 1 }
+            }
+        }
+
+        /** `true` once a chunk at [offset] is within the window; `false` if stopped or acknowledgments stopped (reason `timeout`). */
+        suspend fun awaitWindow(offset: Long, timeoutMillis: Long): Boolean {
+            val ready = withTimeoutOrNull(timeoutMillis) {
+                changes.first { stopped.get() != null || offset - acknowledged.get() < TransferFiles.ACK_WINDOW }
+            }
+            if (ready == null) {
+                stop(TIMEOUT)
+            }
+            return stopped.get() == null
+        }
+    }
+
     private class Incoming(val name: String, val size: Long, val file: IncomingFile) {
         val digest: MessageDigest = MessageDigest.getInstance("SHA-256")
         var received = 0L
@@ -294,6 +346,7 @@ class FileTransferHandler(
     companion object {
         const val MAX_CONCURRENT_INCOMING = 3
         const val DECISION_TIMEOUT_MILLIS = 120_000L
+        private const val TIMEOUT = "timeout"
 
         private fun key(viewerId: String, transferId: String) = "$viewerId/$transferId"
     }
