@@ -87,6 +87,39 @@ public sealed class RecordingTests : IAsyncLifetime, IDisposable
         Assert.True(await AuditedAsync(AuditEventTypes.RecordingStarted));
     }
 
+    [Fact]
+    public async Task StorageFailure_EndsTheRecording_NotTheSession()
+    {
+        // The recordings folder cannot be created (a file is in the way) – like a full or read-only disk.
+        var folder = Path.Combine(_factory.DataDirectory, "recordings");
+        if (Directory.Exists(folder))
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+
+        await File.WriteAllTextAsync(folder, "in the way");
+        try
+        {
+            var created = await CreateSessionAsync();
+            var (agent, _, assigned) = await TestPeer.ConnectAgentAsync(_factory.Server, created.Code, RecordingSetup.Capability);
+            await using var _ = agent;
+
+            using var sealer = RecordingCrypto.Seal(assigned.SessionId, assigned.RecordingKey);
+            await SendAsync(agent, sealer, assigned.SessionId, "first", header: true);
+            await SendAsync(agent, sealer, assigned.SessionId, "second", header: false);
+
+            // The agent's connection is still up and the session goes on.
+            await agent.SendAsync(new Frame { Ping = new Ping { TimestampMs = 9 } });
+            Assert.Equal(9ul, (await agent.ExpectEventuallyAsync(Frame.BodyOneofCase.Pong)).Pong.TimestampMs);
+            await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
+            Assert.NotEqual(MKITS.SupportSuite.Server.Features.Sessions.SessionStatus.Ended, (await db.Sessions.SingleAsync(x => x.Id == created.SessionId)).Status);
+        }
+        finally
+        {
+            File.Delete(folder);
+        }
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]
