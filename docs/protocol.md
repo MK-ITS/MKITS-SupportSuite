@@ -16,6 +16,9 @@
   never send a `SessionPayload` above 1 MiB − 16 KiB (room for encryption and envelope): video frames are split into
   parts (§5), anything else that large is not sent (a viewer tells the supporter, e.g. for the clipboard).
 - Heartbeat: server sends `Ping` every **30 s**; a peer that does not answer within **90 s** is disconnected. WebSocket-level pings are additionally enabled for proxies.
+  Clients (agents, viewers) in turn treat **90 s** without any frame from the server as a lost connection and
+  reconnect (agents) or report it (viewers) – a dead NAT mapping or a network switch often leaves a TCP connection
+  that fails silently for many minutes.
 
 ## 2. Two planes
 

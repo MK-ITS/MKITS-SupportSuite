@@ -16,6 +16,10 @@ type FrameBody = NonNullable<MessageInitShape<typeof FrameSchema>["body"]>;
 /** Protocol major/minor this viewer speaks (src/Common/.../ProtocolVersion.cs). */
 export const PROTOCOL_MAJOR = 0;
 export const PROTOCOL_MINOR = 7;
+/** Without any frame for this long the connection counts as lost (three missed server pings). */
+export const IDLE_TIMEOUT_MS = 90_000;
+const WATCHDOG_INTERVAL_MS = 5_000;
+
 /** Largest serialized payload sent (one relay message of 1 MiB minus envelope) – mirrors FrameCodec.MaxPayloadSize. */
 export const MAX_PAYLOAD_SIZE = 1024 * 1024 - 16 * 1024;
 
@@ -97,6 +101,8 @@ export class ViewerSession {
   private sendQueue: Promise<void> = Promise.resolve();
   private receiveQueue: Promise<void> = Promise.resolve();
   private status: SessionStatus = SessionStatus.UNSPECIFIED;
+  private lastReceived = 0;
+  private watchdog: ReturnType<typeof setInterval> | null = null;
 
   get currentStatus(): SessionStatus {
     return this.status;
@@ -117,6 +123,8 @@ export class ViewerSession {
     socket.binaryType = "arraybuffer";
     this.socket = socket;
 
+    this.lastReceived = Date.now();
+    this.watchdog = setInterval(() => this.checkAlive(), WATCHDOG_INTERVAL_MS);
     socket.onopen = () => {
       this.sendFrame({ case: "hello", value: { protocolMajor: PROTOCOL_MAJOR, protocolMinor: PROTOCOL_MINOR, role: PeerRole.VIEWER, platform: "browser", productVersion: "web" } });
     };
@@ -124,14 +132,38 @@ export class ViewerSession {
       if (!(event.data instanceof ArrayBuffer)) {
         return;
       }
+      this.lastReceived = Date.now();
       const data = new Uint8Array(event.data);
       // Process strictly in order (decryption is async, sequence numbers must be checked in order).
       this.receiveQueue = this.receiveQueue.then(() => this.onFrame(data, ticket)).catch(() => undefined);
     };
-    socket.onclose = () => {
-      this.cipher = null;
-      this.events.closed?.();
-    };
+    socket.onclose = () => this.lost();
+  }
+
+  /**
+   * The server pings every 30 s; nothing at all for {@link IDLE_TIMEOUT_MS} means the connection is dead even if the
+   * browser has not noticed (sleeping laptop, network switch) – say so instead of showing a frozen picture.
+   */
+  private checkAlive(): void {
+    if (Date.now() - this.lastReceived > IDLE_TIMEOUT_MS) {
+      this.lost();
+    }
+  }
+
+  private lost(): void {
+    if (this.watchdog !== null) {
+      clearInterval(this.watchdog);
+      this.watchdog = null;
+    }
+    const socket = this.socket;
+    if (socket) {
+      socket.onmessage = null;
+      socket.onclose = null;
+      socket.close(); // a dead connection may never finish the closing handshake: do not wait for onclose
+    }
+    this.socket = null;
+    this.cipher = null;
+    this.events.closed?.();
   }
 
   /**

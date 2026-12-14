@@ -24,7 +24,7 @@ import kotlin.coroutines.resumeWithException
 class OkHttpFrameConnector(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .pingInterval(0, TimeUnit.SECONDS) // the protocol has its own heartbeat (Ping/Pong frames)
+        .pingInterval(0, TimeUnit.SECONDS) // the protocol has its own heartbeat (Ping/Pong frames, AgentSession's idle timeout)
         .build(),
 ) : FrameConnector {
     override suspend fun connect(endpoint: String): FrameConnection = suspendCancellableCoroutine { continuation ->
