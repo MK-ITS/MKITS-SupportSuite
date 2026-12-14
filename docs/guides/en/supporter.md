@@ -91,6 +91,7 @@ on X11. Admin terminals work without anybody being logged on.
 |---|---|
 | The customer's code is "not valid" or "expired" | Create a new code – codes work once and for 10 minutes. |
 | The viewer stays on "Connecting …" | The customer has not started the client or has not agreed yet; ask them. Reload the page if the network was interrupted. |
+| "Connection lost – reconnecting …" | Your connection dropped (Wi-Fi switch, laptop asleep). The browser viewer connects again by itself for up to three minutes; in ad-hoc sessions the customer is asked to allow access again. Open terminals have ended and must be opened anew. |
 | Picture is choppy | Choose *Low bandwidth*; close other tabs with video. |
 | *Admin terminal* "not available" | Ad-hoc: the customer has to restart with administrator rights. Installed device: ask your admin for the *Admin shell* permission. |
 | Clipboard buttons do nothing | Your browser blocked clipboard access; allow it for the site. |

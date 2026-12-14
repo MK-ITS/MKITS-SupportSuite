@@ -256,6 +256,7 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Viewer_Back" xml:space="preserve"><value>← Sessions</value></data>
   <data name="Viewer_Connecting" xml:space="preserve"><value>Connecting …</value></data>
   <data name="Viewer_Closed" xml:space="preserve"><value>Connection closed. Reload the page to reconnect.</value></data>
+  <data name="Viewer_Reconnecting" xml:space="preserve"><value>Connection lost – reconnecting …</value></data>
   <data name="Viewer_SecurityCode" xml:space="preserve"><value>Security code:</value></data>
   <data name="Viewer_SecurityCodeHint" xml:space="preserve"><value>Compare this code with the customer (e.g. by phone). If it differs, end the session.</value></data>
   <data name="Viewer_Monitor" xml:space="preserve"><value>Monitor</value></data>
@@ -299,6 +300,7 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Viewer_Terminal" xml:space="preserve"><value>Terminal</value></data>
   <data name="Viewer_TerminalClose" xml:space="preserve"><value>Close</value></data>
   <data name="Viewer_TerminalExited" xml:space="preserve"><value>Shell exited with code</value></data>
+  <data name="Viewer_TerminalLost" xml:space="preserve"><value>Connection lost – this terminal has ended.</value></data>
   <data name="Viewer_TerminalRefused" xml:space="preserve"><value>The shell could not be started</value></data>
   <data name="Viewer_TerminalElevated" xml:space="preserve"><value>Admin terminal</value></data>
   <data name="Viewer_TerminalElevatedHint" xml:space="preserve"><value>Terminal with administrator rights (Windows: SYSTEM, Linux: root). Ad-hoc sessions need administrator mode on the customer's side.</value></data>

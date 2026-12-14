@@ -55,6 +55,7 @@ public sealed class ViewerPageTests
     [Theory]
     [InlineData("view")]
     [InlineData("app")]
+    [InlineData("ticket")]
     public async Task Anonymous_IsRedirectedToLogin(string page)
     {
         using var factory = new MkitsWebApplicationFactory();

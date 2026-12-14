@@ -96,6 +96,7 @@ Anmeldebildschirm, wenn er unter X11 läuft. Admin-Terminals funktionieren auch 
 |---|---|
 | Der Code des Kunden ist „nicht gültig“ oder „abgelaufen“ | Neuen Code erstellen – Codes gelten einmal und 10 Minuten. |
 | Der Viewer bleibt bei „Verbinde …“ | Der Kunde hat das Programm noch nicht gestartet oder noch nicht zugestimmt; nachfragen. Nach einer Netzunterbrechung die Seite neu laden. |
+| „Verbindung unterbrochen – neuer Verbindungsversuch …“ | Ihre Verbindung ist abgerissen (WLAN-Wechsel, Laptop im Ruhezustand). Der Browser-Viewer verbindet sich bis zu drei Minuten lang selbst neu; bei Ad-hoc-Sitzungen wird der Kunde erneut um Zustimmung gebeten. Offene Terminals sind beendet und müssen neu geöffnet werden. |
 | Das Bild ruckelt | *Geringe Bandbreite* wählen; andere Tabs mit Video schließen. |
 | *Admin-Terminal* „nicht verfügbar“ | Ad hoc: Der Kunde muss mit Administratorrechten neu starten. Installiertes Gerät: Berechtigung *Admin-Shell* beim Admin anfragen. |
 | Zwischenablage-Schaltflächen tun nichts | Der Browser blockiert den Zugriff; für die Seite erlauben. |
