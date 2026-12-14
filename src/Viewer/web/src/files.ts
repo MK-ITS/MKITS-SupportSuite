@@ -9,6 +9,17 @@ export const CHUNK_SIZE = 64 * 1024;
 /** Received files are assembled in memory before download – keep that bounded. */
 export const MAX_RECEIVE_SIZE = 2 * 1024 * 1024 * 1024;
 const DECISION_TIMEOUT_MS = 2 * 60 * 1000;
+/** Most bytes sent ahead of the customer's acknowledgment (`FileAck`) – mirrors TransferFiles.AckWindow. */
+export const ACK_WINDOW = 2 * 1024 * 1024;
+/** An upload gives up (reason `timeout`) when no acknowledgment arrives for this long. */
+export const ACK_TIMEOUT_MS = 60 * 1000;
+
+/** An upload in progress: why it stopped (`null` while it goes on), what the customer stored, who waits for that. */
+interface Upload {
+  cancelled: string | null;
+  acknowledged: number;
+  wake: (() => void) | null;
+}
 
 /** What the page shows; implemented in main.ts. */
 export interface FileUi {
@@ -44,7 +55,7 @@ export class FileTransfers {
   private readonly incoming = new Map<string, Incoming>();
   private readonly decisions = new Map<string, (accepted: boolean) => void>();
   /** Uploads in progress; a reason once cancelled. */
-  private readonly uploads = new Map<string, { cancelled: string | null }>();
+  private readonly uploads = new Map<string, Upload>();
   /** Counts {@link reset}s: an offer answered after a reset belongs to keys that no longer exist. */
   private generation = 0;
 
@@ -72,6 +83,14 @@ export class FileTransfers {
         this.ui.received(transfer.name, new Blob(transfer.parts as BlobPart[], { type: "application/octet-stream" }));
         break;
       }
+      case "fileAck": {
+        const upload = this.uploads.get(payload.body.value.transferId);
+        if (upload) {
+          upload.acknowledged = Math.max(upload.acknowledged, Number(payload.body.value.received));
+          upload.wake?.();
+        }
+        break;
+      }
       case "fileDecision":
         this.decisions.get(payload.body.value.transferId)?.(payload.body.value.accepted);
         break;
@@ -86,6 +105,7 @@ export class FileTransfers {
         const upload = this.uploads.get(payload.body.value.transferId);
         if (upload && upload.cancelled === null) {
           upload.cancelled = reason; // the customer's side gave up after accepting (storage, checksum …)
+          upload.wake?.();
         }
         break;
       }
@@ -109,6 +129,7 @@ export class FileTransfers {
     }
     for (const upload of this.uploads.values()) {
       upload.cancelled ??= reason;
+      upload.wake?.();
     }
   }
 
@@ -130,13 +151,18 @@ export class FileTransfers {
       return false;
     }
 
-    const state = { cancelled: null as string | null };
+    const state: Upload = { cancelled: null, acknowledged: 0, wake: null };
     this.uploads.set(transferId, state);
     try {
       const hash = new Sha256();
       for (let offset = 0; offset < file.size; offset += CHUNK_SIZE) {
+        await waitForWindow(state, offset); // flow control: the relay disconnects a peer it cannot deliver to
         if (state.cancelled !== null) {
           this.ui.failed(file.name, state.cancelled);
+          if (state.cancelled === "timeout") {
+            // The customer is still there but stopped acknowledging: tell it, so it drops the partial file.
+            await this.send(create(SessionPayloadSchema, { body: { case: "fileCancel", value: { transferId, reason: "timeout" } } }));
+          }
           return false;
         }
         const data = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + CHUNK_SIZE)).arrayBuffer());
@@ -192,6 +218,25 @@ export class FileTransfers {
     transfer.hash.update(chunk.data);
     transfer.received += chunk.data.length;
     this.ui.progress(transfer.name, transfer.received, transfer.size);
+    // Stored: the customer's side may send more (flow control).
+    await this.send(create(SessionPayloadSchema, { body: { case: "fileAck", value: { transferId: chunk.transferId, received: BigInt(transfer.received) } } }));
+  }
+}
+
+/** Resolves once a chunk at `offset` is within the window, the upload stopped, or acknowledgments stopped (`timeout`). */
+async function waitForWindow(state: Upload, offset: number): Promise<void> {
+  while (state.cancelled === null && offset - state.acknowledged >= ACK_WINDOW) {
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        state.cancelled ??= "timeout";
+        resolve();
+      }, ACK_TIMEOUT_MS);
+      state.wake = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+    state.wake = null;
   }
 }
 

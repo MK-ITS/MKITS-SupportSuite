@@ -16,6 +16,7 @@ public sealed class FileTransfersTests : IDisposable
 
     private readonly string _directory = Path.Combine(Path.GetTempPath(), $"mkits-viewer-files-{Guid.NewGuid():N}");
     private readonly BlockingCollection<SessionPayload> _sent = new();
+    private readonly ConcurrentQueue<FileAck> _acks = new(); // kept apart: the other tests look at what else is sent
     private readonly FakeUi _ui;
     private readonly FileTransfers _files;
 
@@ -24,7 +25,15 @@ public sealed class FileTransfersTests : IDisposable
         _ui = new FakeUi(_directory);
         _files = new FileTransfers((payload, cancellationToken) =>
         {
-            _sent.Add(payload, cancellationToken);
+            if (payload.BodyCase == SessionPayload.BodyOneofCase.FileAck)
+            {
+                _acks.Enqueue(payload.FileAck);
+            }
+            else
+            {
+                _sent.Add(payload, cancellationToken);
+            }
+
             return Task.FromResult(true);
         }, _ui);
     }
@@ -260,6 +269,49 @@ public sealed class FileTransfersTests : IDisposable
         Assert.Empty(_sent);
         Assert.False(Directory.Exists(_directory) && Directory.EnumerateFiles(_directory).Any());
     }
+
+    [Fact]
+    public async Task Incoming_StoredChunks_AreAcknowledged()
+    {
+        await OfferAsync("t10", "a.bin", 10);
+        Next();
+        await _files.HandleAsync(new SessionPayload { FileChunk = new FileChunk { TransferId = "t10", Offset = 0, Data = ByteString.CopyFrom(new byte[4]) } }, CancellationToken.None);
+        await _files.HandleAsync(new SessionPayload { FileChunk = new FileChunk { TransferId = "t10", Offset = 4, Data = ByteString.CopyFrom(new byte[6]) } }, CancellationToken.None);
+
+        Assert.Equal([4UL, 10UL], _acks.Select(a => a.Received));
+        Assert.All(_acks, a => Assert.Equal("t10", a.TransferId));
+    }
+
+    [Fact]
+    public async Task Outgoing_KeepsAtMostTheAckWindowUnacknowledged()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "big.bin");
+        var windowChunks = (int)(TransferFiles.AckWindow / TransferFiles.ChunkSize);
+        await File.WriteAllBytesAsync(path, new byte[(windowChunks + 2) * TransferFiles.ChunkSize]);
+
+        var sending = _files.SendFileAsync(path, CancellationToken.None);
+        var transferId = Next().FileOffer.TransferId;
+        await _files.HandleAsync(new SessionPayload { FileDecision = new FileDecision { TransferId = transferId, Accepted = true } }, CancellationToken.None);
+
+        for (var i = 0; i < windowChunks; i++)
+        {
+            Assert.Equal(SessionPayload.BodyOneofCase.FileChunk, Next().BodyCase);
+        }
+
+        Assert.False(_sent.TryTake(out _, TimeSpan.FromMilliseconds(100))); // the window is full: waits for the customer
+        await AckAsync(transferId, TransferFiles.ChunkSize); // one chunk stored: one more may go
+        Assert.Equal(SessionPayload.BodyOneofCase.FileChunk, Next().BodyCase);
+        Assert.False(_sent.TryTake(out _, TimeSpan.FromMilliseconds(100)));
+
+        await AckAsync(transferId, (windowChunks + 2) * TransferFiles.ChunkSize);
+        Assert.True(await sending.WaitAsync(Timeout));
+        Assert.Equal(SessionPayload.BodyOneofCase.FileChunk, Next().BodyCase);
+        Assert.Equal(SessionPayload.BodyOneofCase.FileComplete, Next().BodyCase);
+    }
+
+    private Task AckAsync(string transferId, long received) =>
+        _files.HandleAsync(new SessionPayload { FileAck = new FileAck { TransferId = transferId, Received = (ulong)received } }, CancellationToken.None);
 
     private async Task OfferAsync(string transferId, string name, long size)
     {

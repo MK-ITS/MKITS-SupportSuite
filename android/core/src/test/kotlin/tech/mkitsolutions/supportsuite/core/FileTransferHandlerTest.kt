@@ -19,6 +19,7 @@ import tech.mkitsolutions.supportsuite.core.files.OutgoingFile
 import tech.mkitsolutions.supportsuite.core.files.TransferFiles
 import tech.mkitsolutions.supportsuite.core.session.SessionContext
 import tech.mkitsolutions.supportsuite.protocol.v0.ClipboardText
+import tech.mkitsolutions.supportsuite.protocol.v0.FileAck
 import tech.mkitsolutions.supportsuite.protocol.v0.FileCancel
 import tech.mkitsolutions.supportsuite.protocol.v0.FileChunk
 import tech.mkitsolutions.supportsuite.protocol.v0.FileComplete
@@ -89,6 +90,56 @@ class FileTransferHandlerTest {
         assertEquals(listOf("report.pdf"), ui.received)
         assertContentEquals(content, ui.files.single().data.toByteArray())
         assertTrue(ui.files.single().committed == true)
+    }
+
+    @Test
+    fun storedChunks_areAcknowledged() = runBlocking {
+        offer("t1", "a.bin", 10)
+        chunk("t1", 0, ByteArray(4))
+        chunk("t1", 4, ByteArray(6))
+
+        assertEquals(listOf("t1" to 4L, "t1" to 10L), context.sent.filter { it.second.hasFileAck() }.map { it.second.fileAck.transferId to it.second.fileAck.received })
+    }
+
+    @Test
+    fun sendFile_keepsAtMostTheAckWindowUnacknowledged() = runBlocking {
+        context.recipients = listOf(viewer)
+        handler.onViewerReady(context, viewer)
+        val windowChunks = (TransferFiles.ACK_WINDOW / TransferFiles.CHUNK_SIZE).toInt()
+        val content = ByteArray((windowChunks + 2) * TransferFiles.CHUNK_SIZE)
+        val sending = async(Dispatchers.Default) { handler.sendFile(OutgoingFile("big.bin", content.size.toLong()) { ByteArrayInputStream(content) }) }
+        val transferId = waitFor { context.sent.firstOrNull { it.second.hasFileOffer() } }.second.fileOffer.transferId
+        accept(viewer)
+
+        waitUntil { chunks() >= windowChunks }
+        delay(100)
+        assertEquals(windowChunks, chunks()) // the window is full: waits for the supporter
+        assertFalse(sending.isCompleted)
+
+        ack(transferId, TransferFiles.CHUNK_SIZE.toLong()) // one chunk stored: one more may go
+        waitUntil { chunks() >= windowChunks + 1 }
+        delay(100)
+        assertEquals(windowChunks + 1, chunks())
+
+        ack(transferId, content.size.toLong())
+        assertTrue(sending.await())
+        assertEquals(windowChunks + 2, chunks())
+    }
+
+    @Test
+    fun sendFile_supporterStopsAcknowledging_timesOutAndCancels() = runBlocking {
+        handler = FileTransferHandler(ui, CoroutineScope(Dispatchers.Unconfined), decisionTimeoutMillis = 100, ackTimeoutMillis = 50)
+        context.recipients = listOf(viewer)
+        handler.onViewerReady(context, viewer)
+        val content = ByteArray((TransferFiles.ACK_WINDOW + TransferFiles.CHUNK_SIZE).toInt())
+        val sending = async(Dispatchers.Default) { handler.sendFile(OutgoingFile("big.bin", content.size.toLong()) { ByteArrayInputStream(content) }) }
+        waitFor { context.sent.firstOrNull { it.second.hasFileOffer() } }
+        accept(viewer)
+
+        assertFalse(sending.await())
+        assertEquals(listOf("big.bin" to "timeout"), ui.failed.toList())
+        assertEquals(listOf("timeout"), cancels().map { it.reason })
+        assertTrue(context.sent.none { it.second.hasFileComplete() })
     }
 
     @Test
@@ -277,6 +328,23 @@ class FileTransferHandlerTest {
 
     private suspend fun complete(id: String, sha: ByteArray) =
         handler.handle(context, viewer, SessionPayload.newBuilder().setFileComplete(FileComplete.newBuilder().setTransferId(id).setSha256(ByteString.copyFrom(sha))).build())
+
+    private fun chunks() = context.sent.count { it.second.hasFileChunk() }
+
+    private suspend fun ack(transferId: String, received: Long) =
+        handler.handle(context, viewer, SessionPayload.newBuilder().setFileAck(FileAck.newBuilder().setTransferId(transferId).setReceived(received)).build())
+
+    private suspend fun <T : Any> waitFor(probe: () -> T?): T {
+        repeat(500) {
+            probe()?.let { return it }
+            delay(10)
+        }
+        error("condition not reached")
+    }
+
+    private suspend fun waitUntil(condition: () -> Boolean) {
+        waitFor { if (condition()) Unit else null }
+    }
 
     private suspend fun accept(viewerId: String) {
         val transferId = context.sent.first { it.second.hasFileOffer() }.second.fileOffer.transferId

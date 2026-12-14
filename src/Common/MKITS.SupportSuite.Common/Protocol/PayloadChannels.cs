@@ -20,7 +20,8 @@ public static class PayloadChannels
                 or SessionPayload.BodyOneofCase.QualitySettings or SessionPayload.BodyOneofCase.FrameAck => Channel.Display,
             SessionPayload.BodyOneofCase.ClipboardText => Channel.Clipboard,
             SessionPayload.BodyOneofCase.FileOffer or SessionPayload.BodyOneofCase.FileDecision or SessionPayload.BodyOneofCase.FileChunk
-                or SessionPayload.BodyOneofCase.FileComplete or SessionPayload.BodyOneofCase.FileCancel => Channel.File,
+                or SessionPayload.BodyOneofCase.FileComplete or SessionPayload.BodyOneofCase.FileCancel
+                or SessionPayload.BodyOneofCase.FileAck => Channel.File,
             SessionPayload.BodyOneofCase.ChatMessage => Channel.Chat,
             SessionPayload.BodyOneofCase.ShellOpen or SessionPayload.BodyOneofCase.ShellData
                 or SessionPayload.BodyOneofCase.ShellResize or SessionPayload.BodyOneofCase.ShellExit => Channel.Shell,

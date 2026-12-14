@@ -11,6 +11,12 @@ object TransferFiles {
     /** Largest chunk on the wire. */
     const val CHUNK_SIZE = 64 * 1024
 
+    /** Most bytes a sender has on the way before the receiver acknowledged them (`FileAck`), far below the relay's 16 MiB queue limit. */
+    const val ACK_WINDOW = 2L * 1024 * 1024
+
+    /** A sender gives up (reason `timeout`) when no acknowledgment arrives for this long. */
+    const val ACK_TIMEOUT_MILLIS = 60_000L
+
     /** Largest file accepted or offered. */
     const val MAX_FILE_SIZE = 4L * 1024 * 1024 * 1024
 

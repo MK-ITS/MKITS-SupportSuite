@@ -39,7 +39,7 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   keys. Large images (4K screens, busy keyframes) are sent in parts instead of interrupting the connection.
 - Chat, file transfer both ways, clipboard, terminals (user and admin). A transfer that the other side cancels (also
   after accepting, e.g. disk full) or that a connection loss interrupts is reported as failed on both sides; partly
-  received files are deleted.
+  received files are deleted. File transfers adapt to the slower side's connection instead of overflowing the relay.
 
 ### Desktop viewer
 
