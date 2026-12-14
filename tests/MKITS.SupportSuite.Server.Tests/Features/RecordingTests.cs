@@ -98,20 +98,26 @@ public sealed class RecordingTests : IAsyncLifetime, IDisposable
         }
 
         await File.WriteAllTextAsync(folder, "in the way");
-        var created = await CreateSessionAsync();
-        var (agent, _, assigned) = await TestPeer.ConnectAgentAsync(_factory.Server, created.Code, RecordingSetup.Capability);
-        await using var _ = agent;
+        try
+        {
+            var created = await CreateSessionAsync();
+            var (agent, _, assigned) = await TestPeer.ConnectAgentAsync(_factory.Server, created.Code, RecordingSetup.Capability);
+            await using var _ = agent;
 
-        using var sealer = RecordingCrypto.Seal(assigned.SessionId, assigned.RecordingKey);
-        await SendAsync(agent, sealer, assigned.SessionId, "first", header: true);
-        await SendAsync(agent, sealer, assigned.SessionId, "second", header: false);
+            using var sealer = RecordingCrypto.Seal(assigned.SessionId, assigned.RecordingKey);
+            await SendAsync(agent, sealer, assigned.SessionId, "first", header: true);
+            await SendAsync(agent, sealer, assigned.SessionId, "second", header: false);
 
-        // The agent's connection is still up and the session goes on.
-        await agent.SendAsync(new Frame { Ping = new Ping { TimestampMs = 9 } });
-        Assert.Equal(9ul, (await agent.ExpectEventuallyAsync(Frame.BodyOneofCase.Pong)).Pong.TimestampMs);
-        await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
-        Assert.NotEqual(MKITS.SupportSuite.Server.Features.Sessions.SessionStatus.Ended, (await db.Sessions.SingleAsync(x => x.Id == created.SessionId)).Status);
-        File.Delete(folder);
+            // The agent's connection is still up and the session goes on.
+            await agent.SendAsync(new Frame { Ping = new Ping { TimestampMs = 9 } });
+            Assert.Equal(9ul, (await agent.ExpectEventuallyAsync(Frame.BodyOneofCase.Pong)).Pong.TimestampMs);
+            await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
+            Assert.NotEqual(MKITS.SupportSuite.Server.Features.Sessions.SessionStatus.Ended, (await db.Sessions.SingleAsync(x => x.Id == created.SessionId)).Status);
+        }
+        finally
+        {
+            File.Delete(folder);
+        }
     }
 
     [Theory]

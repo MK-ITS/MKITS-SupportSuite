@@ -74,6 +74,9 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
     /// <summary><c>true</c> the first time storing this session's recording failed (logged as an error once).</summary>
     public bool FirstRecordingFailure() => Interlocked.Exchange(ref _recordingFailureLogged, 1) == 0;
 
+    /// <summary>Storing this session's recording failed: further chunks are dropped without further work.</summary>
+    public bool RecordingFailed => Volatile.Read(ref _recordingFailureLogged) != 0;
+
     public Guid OwnerUserId { get; } = ownerUserId;
 
     public SemaphoreSlim Gate { get; } = new(1, 1);

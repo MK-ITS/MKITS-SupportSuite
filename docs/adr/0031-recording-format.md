@@ -41,7 +41,7 @@ supporter must not be able to suppress a required recording, and agents of diffe
   only while recording is active, with strictly increasing sequence numbers and within a per-session size limit.
 - **Storage:** one file per recording under `/data/recordings/`, the chunks as received (length-prefixed); the
   database row holds session, key id, size and expiry. Retention (default 30 days) deletes old recordings. If storing
-  fails (disk full, database unavailable) the recording ends there and is marked truncated – as at the size limit, the
+  fails (disk full, database unavailable) the recording ends there and – if it had started – is marked truncated; as at the size limit, the
   session is not ended (a required recording only guarantees that a capable agent records, not the server's disk).
 - **Policy:** per device group `Off`, `Optional` (the supporter decides when connecting) or `Required`; ad-hoc sessions
   follow a server setting with the same values. Agents announce `recording.v0` in `Hello.capabilities`: a session with

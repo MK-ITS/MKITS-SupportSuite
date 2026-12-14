@@ -841,6 +841,11 @@ public sealed partial class SessionHub : IDisposable
     /// </summary>
     private async Task StoreRecordingAsync(LiveSession live, PeerConnection from, RecordingData data, CancellationToken cancellationToken)
     {
+        if (live.RecordingFailed && ReferenceEquals(live.Agent, from))
+        {
+            return; // the recording ended with a storage error: the agent's further chunks are expected, not misbehavior
+        }
+
         RecordingAppendResult result;
         try
         {

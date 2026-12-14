@@ -114,9 +114,9 @@ public sealed class RecordingStore(
             await writer.File.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
             await writer.File.FlushAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Disk full: the recording ends here (readers stop at a partial chunk), it is marked as truncated.
+            // Disk full, read-only mount: the recording ends here (readers stop at a partial chunk), it is marked as truncated.
             writer.Failed = true;
             writer.Truncated = true;
             throw;
