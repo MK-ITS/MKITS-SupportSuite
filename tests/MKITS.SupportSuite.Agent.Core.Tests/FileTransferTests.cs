@@ -304,6 +304,7 @@ public sealed class FileTransferTests : IDisposable
         var acks = _context.Sent.Where(s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileAck).Select(s => s.Payload.FileAck).ToList();
         Assert.Equal([4UL, 10UL], acks.Select(a => a.Received));
         Assert.All(acks, a => Assert.Equal("t9", a.TransferId));
+        await CompleteAsync("t9", SHA256.HashData(new byte[10])); // closes the part file (Windows cannot delete open files)
     }
 
     [Fact]
