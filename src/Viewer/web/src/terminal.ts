@@ -12,7 +12,13 @@ interface OpenShell {
   panel: HTMLElement;
   exited: boolean;
   elevated: boolean;
+  /** Output bytes xterm.js has processed, and how many of them were acknowledged to the agent. */
+  processed: number;
+  acknowledged: number;
 }
+
+/** The agent sends at most 512 KiB of output ahead (ShellHandler.OutputWindow); acknowledge in steps well below that. */
+export const SHELL_ACK_STEP = 64 * 1024;
 
 /**
  * Remote shells in xterm.js (docs/protocol.md §5, channel SHELL). The agent decides which program runs; the viewer
@@ -72,16 +78,30 @@ export class RemoteTerminals {
     terminal.onData((data) => this.send(create(SessionPayloadSchema, { body: { case: "shellData", value: { shellId, data: this.encoder.encode(data) } } })));
     terminal.focus();
 
-    const shell: OpenShell = { terminal, fit, panel, exited: false, elevated };
+    const shell: OpenShell = { terminal, fit, panel, exited: false, elevated, processed: 0, acknowledged: 0 };
     this.shells.set(shellId, shell);
     this.send(create(SessionPayloadSchema, { body: { case: "shellOpen", value: { shellId, type: "", cols: terminal.cols, rows: terminal.rows, elevated } } }));
   }
 
   handle(payload: SessionPayload): void {
     switch (payload.body.case) {
-      case "shellData":
-        this.shells.get(payload.body.value.shellId)?.terminal.write(payload.body.value.data);
+      case "shellData": {
+        const shellId = payload.body.value.shellId;
+        const shell = this.shells.get(shellId);
+        if (!shell) {
+          break;
+        }
+        const length = payload.body.value.data.length;
+        // Acknowledged once xterm.js has processed it: a flood of output waits on the agent, not in this tab.
+        shell.terminal.write(payload.body.value.data, () => {
+          shell.processed += length;
+          if (shell.processed - shell.acknowledged >= SHELL_ACK_STEP) {
+            shell.acknowledged = shell.processed;
+            this.send(create(SessionPayloadSchema, { body: { case: "shellAck", value: { shellId, received: BigInt(shell.processed) } } }));
+          }
+        });
         break;
+      }
       case "shellExit": {
         const shell = this.shells.get(payload.body.value.shellId);
         if (shell && !shell.exited) {

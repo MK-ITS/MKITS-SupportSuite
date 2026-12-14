@@ -15,7 +15,7 @@ type FrameBody = NonNullable<MessageInitShape<typeof FrameSchema>["body"]>;
 
 /** Protocol major/minor this viewer speaks (src/Common/.../ProtocolVersion.cs). */
 export const PROTOCOL_MAJOR = 0;
-export const PROTOCOL_MINOR = 6;
+export const PROTOCOL_MINOR = 7;
 /** Largest serialized payload sent (one relay message of 1 MiB minus envelope) – mirrors FrameCodec.MaxPayloadSize. */
 export const MAX_PAYLOAD_SIZE = 1024 * 1024 - 16 * 1024;
 
@@ -76,6 +76,7 @@ export function channelFor(payload: SessionPayload): Channel {
     case "shellData":
     case "shellResize":
     case "shellExit":
+    case "shellAck":
       return Channel.SHELL;
     default:
       return Channel.UNSPECIFIED;

@@ -33,6 +33,9 @@ public sealed class ElevatedShellRouter(ISessionChannelHandler inner, ShellHandl
                 return Route(context, viewerId, payload, payload.ShellData.ShellId, closes: false, cancellationToken);
             case SessionPayload.BodyOneofCase.ShellResize:
                 return Route(context, viewerId, payload, payload.ShellResize.ShellId, closes: false, cancellationToken);
+            case SessionPayload.BodyOneofCase.ShellAck:
+                // Flow control: without its acknowledgments an elevated shell's output would stop after the window.
+                return Route(context, viewerId, payload, payload.ShellAck.ShellId, closes: false, cancellationToken);
             case SessionPayload.BodyOneofCase.ShellExit:
                 return Route(context, viewerId, payload, payload.ShellExit.ShellId, closes: true, cancellationToken);
             default:

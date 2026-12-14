@@ -25,8 +25,16 @@ class FakeTerminal {
   onData(handler: (data: string) => void): void {
     this.dataHandler = handler;
   }
-  write(data: string | Uint8Array): void {
+  /** Processed callbacks that have not run yet (xterm.js calls them once it parsed the data). */
+  pending: (() => void)[] = [];
+  write(data: string | Uint8Array, callback?: () => void): void {
     this.written.push(typeof data === "string" ? data : new TextDecoder().decode(data));
+    if (callback) {
+      this.pending.push(callback);
+    }
+  }
+  process(): void {
+    this.pending.splice(0).forEach((callback) => callback());
   }
   dispose(): void {
     this.disposed = true;
@@ -48,7 +56,7 @@ vi.mock("@xterm/addon-fit", () => ({
   },
 }));
 
-const { RemoteTerminals } = await import("../src/terminal");
+const { RemoteTerminals, SHELL_ACK_STEP } = await import("../src/terminal");
 
 describe("RemoteTerminals", () => {
   let sent: SessionPayload[];
@@ -92,6 +100,26 @@ describe("RemoteTerminals", () => {
     expect(terminals[0]!.written[0]).toBe("hello");
     expect(terminals[0]!.written.filter((w) => w.includes("Viewer_TerminalExited 3"))).toHaveLength(1);
     expect(terminals[1]!.written.some((w) => w.includes("Viewer_TerminalRefused"))).toBe(true);
+  });
+
+  it("acknowledges output once the terminal processed it, in steps", () => {
+    const remote = create_();
+    remote.open();
+    const output = (size: number) =>
+      remote.handle(create(SessionPayloadSchema, { body: { case: "shellData", value: { shellId: "sh1", data: new Uint8Array(size) } } }));
+    const acks = () => sent.flatMap((p) => (p.body.case === "shellAck" ? [p.body.value.received] : []));
+
+    output(SHELL_ACK_STEP);
+    expect(acks()).toEqual([]); // received, but not processed yet
+    terminals[0]!.process();
+    expect(acks()).toEqual([BigInt(SHELL_ACK_STEP)]);
+
+    output(100); // small output is acknowledged with a later step
+    terminals[0]!.process();
+    expect(acks()).toHaveLength(1);
+    output(SHELL_ACK_STEP);
+    terminals[0]!.process();
+    expect(acks()).toEqual([BigInt(SHELL_ACK_STEP), BigInt(2 * SHELL_ACK_STEP + 100)]);
   });
 
   it("asks for an elevated shell and explains a refusal", () => {

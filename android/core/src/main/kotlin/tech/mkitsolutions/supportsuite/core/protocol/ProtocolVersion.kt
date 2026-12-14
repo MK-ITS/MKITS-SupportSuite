@@ -6,7 +6,7 @@ package tech.mkitsolutions.supportsuite.core.protocol
 /** Protocol version this agent speaks (`src/Common/.../Protocol/ProtocolVersion.cs`, docs/protocol.md §2). */
 object ProtocolVersion {
     const val MAJOR = 0
-    const val MINOR = 6
+    const val MINOR = 7
 
     /** WebSocket sub-protocol of every connection. */
     const val SUB_PROTOCOL = "mkits.v0"

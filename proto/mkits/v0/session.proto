@@ -46,6 +46,7 @@ message SessionPayload {
     ShellResize shell_resize = 18;
     ShellExit shell_exit = 19;
     FileAck file_ack = 20;
+    ShellAck shell_ack = 21;
   }
 }
 
@@ -184,6 +185,13 @@ message ShellOpen {
 message ShellData {
   string shell_id = 1;
   bytes data = 2;
+}
+
+// Flow control (docs/protocol.md §5): the viewer reports how many output bytes its terminal has processed; the agent
+// stops reading the shell's output while 512 KiB are unacknowledged (the shell then waits, as over SSH).
+message ShellAck {
+  string shell_id = 1;
+  uint64 received = 2;
 }
 
 message ShellResize {
