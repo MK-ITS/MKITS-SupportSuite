@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import tech.mkitsolutions.supportsuite.core.crypto.E2EKeyPair
 import tech.mkitsolutions.supportsuite.core.crypto.E2ERole
 import tech.mkitsolutions.supportsuite.core.crypto.SessionCipher
@@ -54,6 +55,11 @@ data class AgentSessionOptions(
     val reconnectWindowMillis: Long = 55_000,
     /** First wait between reconnect attempts; doubled up to [MAX_RECONNECT_DELAY_MILLIS]. */
     val reconnectInitialDelayMillis: Long = 1_000,
+    /**
+     * A connection that delivers no frame for this long counts as lost (the server pings every 30 s): a dropped NAT
+     * mapping or a network switch often leave a dead TCP connection without any error, for many minutes.
+     */
+    val idleTimeoutMillis: Long = 90_000,
 )
 
 /** Why [AgentSession.run] returned: the server's end reason, or an error code (`ErrorCodes` of the server). */
@@ -294,7 +300,8 @@ class AgentSession(
     /** The session's result when it ended, `null` when the connection was lost. */
     private suspend fun receiveLoop(scope: CoroutineScope, socket: FrameConnection): AgentSessionResult? {
         while (true) {
-            val frame = socket.receive() ?: return null
+            // Nothing at all for idleTimeoutMillis (not even the server's ping): lost, reconnect.
+            val frame = withTimeoutOrNull(options.idleTimeoutMillis) { socket.receive() } ?: return null
             when (frame.bodyCase) {
                 Frame.BodyCase.SESSION_ASSIGNED -> {
                     if (sessionId != frame.sessionAssigned.sessionId) {

@@ -77,6 +77,29 @@ class AgentSessionReconnectTest {
     }
 
     @Test
+    fun silentConnection_countsAsLost_andIsResumed() = runBlocking {
+        withTimeout(10_000) {
+            val first = FakeConnection().also { connections.add(it) }
+            val ui = RecordingUi(grant = true)
+            val run = async { AgentSession(options.copy(idleTimeoutMillis = 200), connector, ui, emptyList()).run() }
+            authenticate(first, token = "token-1")
+            first.push(Frame.newBuilder().setSessionAssigned(SessionAssigned.newBuilder().setSessionId(sessionId)).build())
+
+            // The first connection stays open but silent (a dead NAT mapping): no disconnect, no frames.
+            val second = FakeConnection().also { connections.add(it) }
+            second.next() // hello
+            second.push(Frame.newBuilder().setHelloAck(HelloAck.getDefaultInstance()).build())
+            assertEquals("token-1", second.next().authenticate.resume.token)
+            assertTrue(first.closed)
+            second.push(Frame.newBuilder().setAuthResult(AuthResult.newBuilder().setOk(true).setResumeToken("token-2")).build())
+            second.push(Frame.newBuilder().setSessionState(SessionState.newBuilder().setStatus(SessionStatus.SESSION_STATUS_ENDED).setEndReason("ended_by_supporter")).build())
+
+            assertEquals("ended_by_supporter", run.await().endReason)
+            assertTrue(AgentStatus.RECONNECTING in ui.statuses)
+        }
+    }
+
+    @Test
     fun resumeRefused_endsWithTheServersError() = runBlocking {
         withTimeout(10_000) {
             val first = FakeConnection().also { connections.add(it) }

@@ -283,7 +283,7 @@ public sealed class DeviceAgent : IAsyncDisposable
         FrameSocket socket;
         try
         {
-            socket = new FrameSocket(await _connector.ConnectAsync(_options.AgentEndpoint, cancellationToken).ConfigureAwait(false));
+            socket = new FrameSocket(await _connector.ConnectAsync(_options.AgentEndpoint, cancellationToken).ConfigureAwait(false), FrameSocket.ClientIdleTimeout);
         }
         catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or HttpRequestException or IOException)
         {

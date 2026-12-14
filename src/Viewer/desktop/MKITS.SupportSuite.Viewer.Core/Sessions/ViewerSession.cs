@@ -210,7 +210,7 @@ public sealed class ViewerSession : IAsyncDisposable
         FrameSocket socket;
         try
         {
-            socket = new FrameSocket(await _connector.ConnectAsync(_launch.ViewerEndpoint, cancellationToken).ConfigureAwait(false));
+            socket = new FrameSocket(await _connector.ConnectAsync(_launch.ViewerEndpoint, cancellationToken).ConfigureAwait(false), FrameSocket.ClientIdleTimeout);
         }
         catch (Exception ex) when (ex is WebSocketException or HttpRequestException or IOException)
         {

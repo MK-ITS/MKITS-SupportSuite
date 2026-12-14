@@ -10,10 +10,18 @@ namespace MKITS.SupportSuite.Common.Transport;
 
 /// <summary>
 /// Sends and receives protocol frames over one WebSocket. Sending is serialized (WebSocket allows one
-/// concurrent send); receiving must happen on a single loop.
+/// concurrent send); receiving must happen on a single loop. With an <paramref name="idleTimeout"/>, a connection that
+/// delivers no frame for that long counts as lost: a dropped NAT mapping, a Wi-Fi switch or a sleeping router often
+/// leave a TCP connection that is dead without any error, for many minutes.
 /// </summary>
-public sealed class FrameSocket(WebSocket socket) : IAsyncDisposable
+public sealed class FrameSocket(WebSocket socket, TimeSpan? idleTimeout = null) : IAsyncDisposable
 {
+    /// <summary>
+    /// For clients: the server sends a <c>Ping</c> every 30 s (docs/protocol.md §1), so three missed pings mean the
+    /// connection is gone – the client then reconnects instead of waiting for TCP to notice.
+    /// </summary>
+    public static readonly TimeSpan ClientIdleTimeout = TimeSpan.FromSeconds(90);
+
     private readonly SemaphoreSlim _sendLock = new(1, 1);
 
     public bool IsOpen => socket.State == WebSocketState.Open;
@@ -32,10 +40,16 @@ public sealed class FrameSocket(WebSocket socket) : IAsyncDisposable
         }
     }
 
-    /// <summary>Next frame, or <c>null</c> if the connection closed or delivered something undecodable.</summary>
+    /// <summary>
+    /// Next frame, or <c>null</c> if the connection closed, delivered something undecodable or stayed silent longer
+    /// than the idle timeout.
+    /// </summary>
     public async Task<Frame?> ReceiveAsync(CancellationToken cancellationToken)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(FrameCodec.MaxMessageSize);
+        using var idle = idleTimeout.HasValue ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken) : null;
+        idle?.CancelAfter(idleTimeout.GetValueOrDefault()); // only set with a timeout
+        var receiveToken = idle?.Token ?? cancellationToken;
         try
         {
             var length = 0;
@@ -46,7 +60,7 @@ public sealed class FrameSocket(WebSocket socket) : IAsyncDisposable
                     return null;
                 }
 
-                var result = await socket.ReceiveAsync(buffer.AsMemory(length, FrameCodec.MaxMessageSize - length), cancellationToken).ConfigureAwait(false);
+                var result = await socket.ReceiveAsync(buffer.AsMemory(length, FrameCodec.MaxMessageSize - length), receiveToken).ConfigureAwait(false);
                 if (result.MessageType != WebSocketMessageType.Binary)
                 {
                     return null;
@@ -64,6 +78,11 @@ public sealed class FrameSocket(WebSocket socket) : IAsyncDisposable
         catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException)
         {
             return null; // connection lost
+        }
+        catch (OperationCanceledException) when (idle is not null && idle.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            socket.Abort(); // silent too long: lost, even if TCP has not noticed yet
+            return null;
         }
         finally
         {

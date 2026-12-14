@@ -2,11 +2,11 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { concat } from "../src/crypto";
 import { type Frame, FrameSchema, PeerRole, SessionStatus } from "../src/gen/mkits/v0/frame_pb";
 import { Channel, SessionPayloadSchema } from "../src/gen/mkits/v0/session_pb";
-import { channelFor, MAX_PAYLOAD_SIZE, payloadFits, type SocketLike, ViewerSession } from "../src/session";
+import { channelFor, IDLE_TIMEOUT_MS, MAX_PAYLOAD_SIZE, payloadFits, type SocketLike, ViewerSession } from "../src/session";
 
 const { subtle } = globalThis.crypto;
 const enc = new TextEncoder();
@@ -186,6 +186,33 @@ describe("ViewerSession", () => {
 
     expect(socket.sent.some((f) => f.body.case === "pong")).toBe(true);
     expect(errors).toEqual(["CONSENT_DENIED"]);
+  });
+
+  it("treats a silent connection as lost", () => {
+    vi.useFakeTimers();
+    try {
+      const socket = new FakeSocket();
+      let closed = 0;
+      let closeCalls = 0;
+      socket.close = () => void closeCalls++; // a dead connection never confirms the close
+      const session = new ViewerSession({ closed: () => closed++ }, () => socket);
+      session.connect("wss://example.test/ws/viewer", "t", SESSION_ID);
+      socket.open();
+
+      vi.advanceTimersByTime(IDLE_TIMEOUT_MS / 2);
+      socket.deliver({ body: { case: "ping", value: { timestampMs: 1n } } }); // still alive
+      vi.advanceTimersByTime(IDLE_TIMEOUT_MS - 1_000);
+      expect(closed).toBe(0);
+
+      vi.advanceTimersByTime(10_000); // three pings missed
+      expect(closed).toBe(1);
+      expect(closeCalls).toBe(1);
+      expect(session.ready).toBe(false);
+      vi.advanceTimersByTime(IDLE_TIMEOUT_MS);
+      expect(closed).toBe(1); // reported once
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not send payloads before the key exchange", async () => {
