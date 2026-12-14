@@ -63,12 +63,16 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
     public bool Recording { get; set; }
 
     private int _recordingRejectionLogged;
+    private int _recordingFailureLogged;
 
     /// <summary>
     /// <c>true</c> the first time only: the first rejected recording chunk is logged as a warning, later ones at debug
     /// level. Thread-safe without <c>Gate</c> – the agent's and the viewers' frames are handled concurrently.
     /// </summary>
     public bool FirstRecordingRejection() => Interlocked.Exchange(ref _recordingRejectionLogged, 1) == 0;
+
+    /// <summary><c>true</c> the first time storing this session's recording failed (logged as an error once).</summary>
+    public bool FirstRecordingFailure() => Interlocked.Exchange(ref _recordingFailureLogged, 1) == 0;
 
     public Guid OwnerUserId { get; } = ownerUserId;
 

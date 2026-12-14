@@ -841,8 +841,27 @@ public sealed partial class SessionHub : IDisposable
     /// </summary>
     private async Task StoreRecordingAsync(LiveSession live, PeerConnection from, RecordingData data, CancellationToken cancellationToken)
     {
-        if (!live.Recording || !ReferenceEquals(live.Agent, from) || data.SessionId != live.WireId
-            || await _recordings.AppendAsync(live.Id, data, cancellationToken).ConfigureAwait(false) == RecordingAppendResult.Rejected)
+        RecordingAppendResult result;
+        try
+        {
+            result = live.Recording && ReferenceEquals(live.Agent, from) && data.SessionId == live.WireId
+                ? await _recordings.AppendAsync(live.Id, data, cancellationToken).ConfigureAwait(false)
+                : RecordingAppendResult.Rejected;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.EntityFrameworkCore.DbUpdateException or System.Data.Common.DbException)
+        {
+            // Disk full, folder not writable, database unavailable: the session goes on (the recording ends here,
+            // as at the size limit) – an exception here would disconnect the agent, and it would fail again after
+            // every reconnect.
+            if (live.FirstRecordingFailure())
+            {
+                LogRecordingStoreFailed(_logger, ex, live.WireId);
+            }
+
+            return;
+        }
+
+        if (result == RecordingAppendResult.Rejected)
         {
             // Once per session as a warning: a misbehaving agent must not flood the log (security review F7).
             if (live.FirstRecordingRejection())
@@ -1029,6 +1048,9 @@ public sealed partial class SessionHub : IDisposable
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The recording of session {SessionId} could not be finalized (size and end are missing)")]
     private static partial void LogRecordingCompleteFailed(ILogger logger, Exception exception, string sessionId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The recording of session {SessionId} could not be stored; it ends here, the session goes on")]
+    private static partial void LogRecordingStoreFailed(ILogger logger, Exception exception, string sessionId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Recording chunk of session {SessionId} rejected (not recorded, wrong session or out of order)")]
     private static partial void LogRecordingChunkRejected(ILogger logger, string sessionId);

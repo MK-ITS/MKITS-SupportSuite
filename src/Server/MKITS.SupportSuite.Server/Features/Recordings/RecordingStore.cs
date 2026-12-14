@@ -86,6 +86,11 @@ public sealed class RecordingStore(
             return RecordingAppendResult.Rejected;
         }
 
+        if (writer.Failed)
+        {
+            return RecordingAppendResult.Truncated; // the file may end in a partial chunk: nothing is appended after it
+        }
+
         var bytes = data.ToByteArray();
         var used = _budgets.GetOrAdd(sessionId, _ => new SessionBudget());
         if (used.Bytes + 4 + bytes.Length > options.CurrentValue.MaxBytesPerSession)
@@ -103,9 +108,20 @@ public sealed class RecordingStore(
 
         var prefix = new byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(prefix, bytes.Length);
-        await writer.File.WriteAsync(prefix, cancellationToken).ConfigureAwait(false);
-        await writer.File.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
-        await writer.File.FlushAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await writer.File.WriteAsync(prefix, cancellationToken).ConfigureAwait(false);
+            await writer.File.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+            await writer.File.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (IOException)
+        {
+            // Disk full: the recording ends here (readers stop at a partial chunk), it is marked as truncated.
+            writer.Failed = true;
+            writer.Truncated = true;
+            throw;
+        }
+
         writer.Size += 4 + bytes.Length;
         used.Bytes += 4 + bytes.Length;
         writer.LastSequence = data.Sequence;
@@ -218,6 +234,9 @@ public sealed class RecordingStore(
         public ulong LastSequence { get; set; }
 
         public bool Truncated { get; set; }
+
+        /// <summary>Writing failed (disk full): nothing more is appended.</summary>
+        public bool Failed { get; set; }
     }
 }
 
