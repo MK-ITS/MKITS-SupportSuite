@@ -88,9 +88,12 @@ export class RemoteTerminals {
       case "shellData": {
         const shellId = payload.body.value.shellId;
         const shell = this.shells.get(shellId);
+        if (!shell) {
+          break;
+        }
         const length = payload.body.value.data.length;
         // Acknowledged once xterm.js has processed it: a flood of output waits on the agent, not in this tab.
-        shell?.terminal.write(payload.body.value.data, () => {
+        shell.terminal.write(payload.body.value.data, () => {
           shell.processed += length;
           if (shell.processed - shell.acknowledged >= SHELL_ACK_STEP) {
             shell.acknowledged = shell.processed;
