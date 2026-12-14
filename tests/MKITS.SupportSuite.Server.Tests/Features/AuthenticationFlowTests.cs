@@ -180,6 +180,18 @@ public sealed class AuthenticationFlowTests
         using var unknownSession = await client.GetAsync(new Uri($"/sessions/{Guid.NewGuid()}/app", UriKind.Relative));
         Assert.Equal("/sessions", HtmlForms.RedirectTarget(unknownSession));
 
+        // 7b. A fresh ticket for the open viewer page to reconnect without a reload.
+        using var reconnectTicket = await client.GetAsync(new Uri($"/sessions/{created.SessionId}/ticket", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.OK, reconnectTicket.StatusCode);
+        Assert.True(reconnectTicket.Headers.CacheControl?.NoStore);
+        using (var json = System.Text.Json.JsonDocument.Parse(await reconnectTicket.Content.ReadAsStringAsync()))
+        {
+            Assert.NotNull(factory.Services.GetRequiredService<ViewerTicketStore>().Redeem(json.RootElement.GetProperty("ticket").GetString()));
+        }
+
+        using var noTicket = await client.GetAsync(new Uri($"/sessions/{Guid.NewGuid()}/ticket", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.NotFound, noTicket.StatusCode);
+
         // 8. The desktop viewer download for supporters (operator-provided file in /data/agents).
         var viewerDirectory = Path.Combine(factory.DataDirectory, "agents", "windows-x64");
         Directory.CreateDirectory(viewerDirectory);

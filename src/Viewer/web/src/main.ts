@@ -7,6 +7,7 @@ import { type SessionPayload, SessionPayloadSchema, SpecialKeyKind } from "./gen
 import { RemoteDisplay } from "./display";
 import { FileTransfers } from "./files";
 import { VideoFrameAssembler } from "./frames";
+import { Reconnector, type TicketResult } from "./reconnect";
 import { RemoteTerminals } from "./terminal";
 import "@xterm/xterm/css/xterm.css";
 import { payloadFits, type SocketLike, ViewerSession } from "./session";
@@ -60,9 +61,16 @@ function start(): void {
     status.textContent = text;
   };
 
+  // Set when the server explained why it closed (consent denied, session ended …): then no reconnect.
+  // Every error the viewer can get is final for this page: the server refused (consent denied, session ended,
+  // not authorized, rate limited) and closes, or the agent's key exchange failed verification – reconnecting would
+  // ask the customer again or connect to an unverified agent.
+  let refused = false;
+  let reconnector: Reconnector | null = null; // created below
   const session = new ViewerSession(
     {
       status: (s, endReason) => {
+        reconnector?.connected();
         setStatus(t(`Viewer_Status_${SessionStatus[s]}`, SessionStatus[s]) + (endReason ? ` (${t(`Sessions_EndReason_${endReason}`, endReason)})` : ""));
         root.dataset.status = SessionStatus[s];
       },
@@ -75,13 +83,22 @@ function start(): void {
       payload: (payload) => onPayload(payload),
       // The agent reconnected (new keys) or the connection closed: transfers in progress are lost – say so.
       keysReset: () => files.reset(),
-      error: (errorCode) => setStatus(t(`Viewer_Error_${errorCode}`, errorCode)),
+      error: (errorCode) => {
+        refused = true;
+        setStatus(t(`Viewer_Error_${errorCode}`, errorCode));
+      },
       closed: () => {
-        if (root.dataset.status !== "ENDED") {
-          setStatus(t("Viewer_Closed"));
-        }
-        root.dataset.status = "CLOSED";
         files.reset();
+        terminals.lost();
+        if (root.dataset.status === "ENDED" || refused) {
+          reconnector?.stop();
+          root.dataset.status = "CLOSED";
+          return;
+        }
+        // Lost without an explanation (network switch, sleeping laptop): try again with a fresh ticket.
+        root.dataset.status = "RECONNECTING";
+        setStatus(t("Viewer_Reconnecting"));
+        reconnector?.lost();
       },
     },
     (url, protocol) => new WebSocket(url, protocol) as unknown as SocketLike,
@@ -308,7 +325,30 @@ function start(): void {
   wsUrl.protocol = wsUrl.protocol === "http:" ? "ws:" : "wss:";
   setStatus(t("Viewer_Connecting"));
   const deviceKey = root.dataset.deviceKey ? Uint8Array.from(atob(root.dataset.deviceKey), (c) => c.charCodeAt(0)) : undefined;
-  session.connect(wsUrl.toString(), root.dataset.ticket ?? "", root.dataset.sessionId ?? "", deviceKey);
+  const sessionId = root.dataset.sessionId ?? "";
+  // The page's ticket is used up after the first connection: a reconnect asks the server for a fresh one.
+  const fetchTicket = async (): Promise<TicketResult> => {
+    const response = await fetch(new URL("ticket", window.location.href), { credentials: "same-origin", cache: "no-store" });
+    if (response.redirected) {
+      return "gone"; // signed out meanwhile: the login page answered
+    }
+    if (response.ok) {
+      return { ticket: ((await response.json()) as { ticket: string }).ticket };
+    }
+    return response.status === 404 || response.status === 403 ? "gone" : "retry";
+  };
+  reconnector = new Reconnector(
+    fetchTicket,
+    (ticket) => {
+      setStatus(t("Viewer_Connecting"));
+      session.connect(wsUrl.toString(), ticket, sessionId, deviceKey);
+    },
+    () => {
+      root.dataset.status = "CLOSED";
+      setStatus(t("Viewer_Closed"));
+    },
+  );
+  session.connect(wsUrl.toString(), root.dataset.ticket ?? "", sessionId, deviceKey);
 }
 
 if (document.readyState === "loading") {

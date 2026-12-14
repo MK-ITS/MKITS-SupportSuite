@@ -117,6 +117,16 @@ export class RemoteTerminals {
     }
   }
 
+  /** The connection is gone: the agent closed this viewer's shells – mark them ended, keep their output readable. */
+  lost(): void {
+    for (const shell of this.shells.values()) {
+      if (!shell.exited) {
+        shell.exited = true;
+        shell.terminal.write(`\r\n\x1b[2m[${this.t("Viewer_TerminalLost")}]\x1b[0m\r\n`);
+      }
+    }
+  }
+
   private close(shellId: string): void {
     const shell = this.shells.get(shellId);
     if (!shell) {

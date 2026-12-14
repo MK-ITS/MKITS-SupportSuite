@@ -102,6 +102,16 @@ describe("RemoteTerminals", () => {
     expect(terminals[1]!.written.some((w) => w.includes("Viewer_TerminalRefused"))).toBe(true);
   });
 
+  it("marks open terminals as ended when the connection is lost", () => {
+    const remote = create_();
+    remote.open();
+
+    remote.lost();
+    remote.lost(); // reported once per terminal
+
+    expect(terminals[0]!.written.filter((w) => w.includes("Viewer_TerminalLost"))).toHaveLength(1);
+  });
+
   it("acknowledges output once the terminal processed it, in steps", () => {
     const remote = create_();
     remote.open();

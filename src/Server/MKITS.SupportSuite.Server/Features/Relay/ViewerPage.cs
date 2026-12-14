@@ -30,6 +30,12 @@ public static class ViewerPage
     public const string AppLinkPath = "/sessions/{sessionId:guid}/app";
 
     /// <summary>
+    /// A fresh one-time ticket as JSON, for the open viewer page to reconnect after a lost connection without a reload.
+    /// Same checks as the page; readable only by same-origin scripts (no CORS), so another site cannot obtain one.
+    /// </summary>
+    public const string TicketPath = "/sessions/{sessionId:guid}/ticket";
+
+    /// <summary>
     /// The default policy plus <c>style-src 'unsafe-inline'</c>: the terminal (xterm.js) creates &lt;style&gt; elements
     /// at runtime. Scripts stay strictly same-origin, so this does not allow script injection.
     /// </summary>
@@ -40,11 +46,11 @@ public static class ViewerPage
     /// <summary>Texts used by the viewer; keys are looked up in SharedResource (EN/DE).</summary>
     internal static readonly string[] TextKeys =
     [
-        "Viewer_Connecting", "Viewer_Closed", "Viewer_SecurityCode", "Viewer_Monitor", "Viewer_Primary", "Viewer_ChatYou",
+        "Viewer_Connecting", "Viewer_Closed", "Viewer_Reconnecting", "Viewer_SecurityCode", "Viewer_Monitor", "Viewer_Primary", "Viewer_ChatYou",
         "Viewer_ClipboardDenied", "Viewer_ClipboardTooLarge",
         "Viewer_FileOffered", "Viewer_FileAccept", "Viewer_FileDecline", "Viewer_FileDownload", "Viewer_FileFailed",
         "Viewer_FileOffering", "Viewer_FileSent", "Viewer_FileNotSent",
-        "Viewer_Terminal", "Viewer_TerminalClose", "Viewer_TerminalExited", "Viewer_TerminalRefused",
+        "Viewer_Terminal", "Viewer_TerminalClose", "Viewer_TerminalExited", "Viewer_TerminalLost", "Viewer_TerminalRefused",
         "Viewer_TerminalElevated", "Viewer_TerminalElevatedRefused",
         "Viewer_Status_WAITING_FOR_AGENT", "Viewer_Status_WAITING_FOR_VIEWER", "Viewer_Status_AWAITING_CONSENT",
         "Viewer_Status_ACTIVE", "Viewer_Status_SUSPENDED", "Viewer_Status_ENDED",
@@ -62,6 +68,7 @@ public static class ViewerPage
 
         endpoints.MapGet(Path, RenderAsync).RequireAuthorization(Policies.Supporter);
         endpoints.MapGet(AppLinkPath, OpenInAppAsync).RequireAuthorization(Policies.Supporter);
+        endpoints.MapGet(TicketPath, IssueTicketAsync).RequireAuthorization(Policies.Supporter);
         return endpoints;
     }
 
@@ -92,6 +99,25 @@ public static class ViewerPage
         context.Response.Headers.CacheControl = "no-store";
         context.Items[Infrastructure.Security.SecurityHeadersMiddleware.PolicyOverrideKey] = ContentSecurityPolicy;
         return Results.Content(Render(sessionId, ticket, displayName, localizer, deviceKey), "text/html; charset=utf-8");
+    }
+
+    private static async Task<IResult> IssueTicketAsync(
+        Guid sessionId,
+        HttpContext context,
+        SessionService sessions,
+        IAuthorizationService authorization)
+    {
+        if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+        {
+            return Results.Forbid();
+        }
+
+        var isAdmin = (await authorization.AuthorizeAsync(context.User, Policies.Admin).ConfigureAwait(false)).Succeeded;
+        var ticket = await sessions.IssueViewerTicketAsync(sessionId, userId, isAdmin, context.RequestAborted).ConfigureAwait(false);
+
+        // The answer carries a one-time ticket: never cache it. Not found: the session ended or is not this supporter's.
+        context.Response.Headers.CacheControl = "no-store";
+        return ticket is null ? Results.NotFound() : Results.Json(new TicketResponse(ticket));
     }
 
     /// <summary>
@@ -212,4 +238,6 @@ public static class ViewerPage
             """);
         return page.ToString();
     }
+
+    private sealed record TicketResponse(string Ticket);
 }
