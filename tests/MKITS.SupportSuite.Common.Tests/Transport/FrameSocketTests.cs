@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
@@ -28,9 +29,9 @@ public sealed class FrameSocketTests : IAsyncDisposable
         await peer.SendAsync(new Frame { Ping = new Ping { TimestampMs = 1 } }, CancellationToken.None);
         Assert.Equal(Frame.BodyOneofCase.Ping, (await socket.ReceiveAsync(CancellationToken.None))?.BodyCase); // alive
 
-        var started = DateTime.UtcNow;
+        var started = Stopwatch.StartNew();
         Assert.Null(await socket.ReceiveAsync(CancellationToken.None)); // then nothing: lost
-        Assert.InRange(DateTime.UtcNow - started, TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(10));
+        Assert.InRange(started.Elapsed, TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(10));
         Assert.False(socket.IsOpen);
     }
 
