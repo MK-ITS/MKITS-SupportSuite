@@ -6,6 +6,7 @@ using System.Threading.Channels;
 using Google.Protobuf;
 using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Common.Crypto;
+using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Core.Recording;
@@ -14,7 +15,8 @@ namespace MKITS.SupportSuite.Agent.Core.Recording;
 /// Records a session for the server (ADR-0031): entries are sealed to the server's recording key in the order they
 /// happen and sent by one background loop as <c>RecordingData</c>. Screen stills come from <c>stills</c> at most
 /// twice a second, only when the image changed (and every 10 s). When the connection is busy or gone, entries are
-/// dropped rather than blocking the session – the sequence numbers simply have gaps.
+/// dropped rather than blocking the session – the sequence numbers simply have gaps. An entry too large for one relay
+/// message is never sealed (the relay would close the agent's connection): it is dropped without using a sequence number.
 /// </summary>
 internal sealed class SessionRecorder : IAsyncDisposable
 {
@@ -82,6 +84,11 @@ internal sealed class SessionRecorder : IAsyncDisposable
             }
 
             entry.OffsetMs = (ulong)_timeProvider.GetElapsedTime(_started).TotalMilliseconds;
+            if (entry.CalculateSize() > FrameCodec.MaxPayloadSize)
+            {
+                return; // the margin covers the seal, the header and the envelope
+            }
+
             var (sequence, ciphertext) = _sealer.Seal(entry.ToByteArray());
             var data = new RecordingData { SessionId = _sessionId, Sequence = sequence, Ciphertext = ByteString.CopyFrom(ciphertext) };
             if (!_headerSent)

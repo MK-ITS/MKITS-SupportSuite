@@ -60,7 +60,7 @@ public sealed class FakeScreenSource : IScreenSource
         }
 
         var monitor = Monitors.Single(m => m.Id == monitorId);
-        if (ImageSize is { } size and > 0)
+        if ((ImageSizeForQuality?.Invoke(quality) ?? ImageSize) is { } size and > 0)
         {
             var image = new byte[size];
             image[0] = Content;
@@ -73,6 +73,9 @@ public sealed class FakeScreenSource : IScreenSource
 
     /// <summary>Size of the JPEG images returned by <see cref="Capture"/> (tiny by default).</summary>
     public int? ImageSize { get; set; }
+
+    /// <summary>Size of the JPEG images by quality (wins over <see cref="ImageSize"/>).</summary>
+    public Func<int, int>? ImageSizeForQuality { get; set; }
 
     /// <summary>Stream codecs to offer (none by default, like a JPEG-only source).</summary>
     public List<VideoCodec> Streams { get; } = [];
