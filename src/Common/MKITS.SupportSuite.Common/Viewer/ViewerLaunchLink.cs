@@ -57,6 +57,30 @@ public sealed class ViewerLaunchLink
     /// <summary>What the user sees when asked whether to trust the server: host, plus the port if it is not the default.</summary>
     public string ServerDisplayName => Server.IsDefaultPort ? Server.IdnHost : $"{Server.IdnHost}:{Server.Port.ToString(CultureInfo.InvariantCulture)}";
 
+    /// <summary>
+    /// The web interface's "Open in the desktop viewer" address for this session (<c>https://host/sessions/{id}/app</c>):
+    /// opened in the browser after a lost connection, it issues a fresh ticket (the link's ticket is used up) and starts
+    /// the desktop viewer again – the browser holds the supporter's sign-in, the desktop viewer does not.
+    /// </summary>
+    public Uri ReopenUri
+    {
+        get
+        {
+            var builder = new UriBuilder(Server)
+            {
+                Path = $"/sessions/{SessionId:D}/app",
+                Query = string.Empty,
+                Fragment = string.Empty,
+            };
+            if (Server.IsDefaultPort)
+            {
+                builder.Port = -1;
+            }
+
+            return builder.Uri;
+        }
+    }
+
     /// <summary>The viewer WebSocket: <c>wss://host/ws/viewer</c> (<c>ws://</c> only for loopback development servers).</summary>
     public Uri ViewerEndpoint
     {

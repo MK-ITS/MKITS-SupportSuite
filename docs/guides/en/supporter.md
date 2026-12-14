@@ -62,7 +62,8 @@ link.
 - The app offers screen, mouse and keyboard, monitors, picture quality, special keys, chat, files and clipboard.
   Terminals and the *1:1* view are only in the browser viewer for now.
 - Received files go to your *Downloads* folder after you accepted them.
-- If the connection drops, open the session again from the web UI (each link works once).
+- If the connection drops, click **Open again**: your browser opens the session's link in the web UI, which starts the
+  app with a fresh one-time link (each link works once) and closes the old window.
 
 ## 3. Installed devices (permanent access)
 

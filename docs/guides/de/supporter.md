@@ -65,7 +65,8 @@ Weboberfläche übergibt der App einen Einmal-Link.
 - Die App bietet Bildschirm, Maus und Tastatur, Monitore, Bildqualität, Sondertasten, Chat, Dateien und
   Zwischenablage. Terminals und die *1:1*-Ansicht gibt es vorerst nur im Browser-Viewer.
 - Empfangene Dateien landen nach Ihrer Zustimmung in Ihrem Ordner *Downloads*.
-- Bricht die Verbindung ab, öffnen Sie die Sitzung erneut aus der Weboberfläche (jeder Link gilt einmal).
+- Bricht die Verbindung ab, klicken Sie auf **Erneut öffnen**: Ihr Browser öffnet die Sitzung in der Weboberfläche, die
+  die App mit einem neuen Einmal-Link startet (jeder Link gilt einmal), und das alte Fenster schließt sich.
 
 ## 3. Installierte Geräte (dauerhafter Zugriff)
 

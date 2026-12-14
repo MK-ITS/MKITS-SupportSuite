@@ -39,6 +39,7 @@ Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Se
   <data name="Viewer_ChatSend" xml:space="preserve"><value>Senden</value></data>
   <data name="Viewer_ChatYou" xml:space="preserve"><value>Sie</value></data>
   <data name="Viewer_End" xml:space="preserve"><value>Sitzung beenden</value></data>
+  <data name="Viewer_Reopen" xml:space="preserve"><value>Erneut öffnen</value></data>
   <data name="Viewer_Status_WAITING_FOR_AGENT" xml:space="preserve"><value>Warte darauf, dass der Kunde den Client startet …</value></data>
   <data name="Viewer_Status_WAITING_FOR_VIEWER" xml:space="preserve"><value>Kunde verbunden.</value></data>
   <data name="Viewer_Status_AWAITING_CONSENT" xml:space="preserve"><value>Warte auf die Zustimmung des Kunden …</value></data>
@@ -56,7 +57,7 @@ Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Se
   <data name="Viewer_Error_IP_BLOCKED" xml:space="preserve"><value>Ihre Netzwerkadresse ist vom Server gesperrt.</value></data>
   <data name="Viewer_Error_PROTOCOL_MISMATCH" xml:space="preserve"><value>Diese Viewer-Version passt nicht zum Server. Bitte laden Sie sie erneut herunter.</value></data>
   <data name="Viewer_Error_CONNECTION_FAILED" xml:space="preserve"><value>Der Server ist nicht erreichbar.</value></data>
-  <data name="Viewer_Error_CONNECTION_LOST" xml:space="preserve"><value>Die Verbindung zum Server wurde unterbrochen. Öffnen Sie die Sitzung erneut in der Weboberfläche.</value></data>
+  <data name="Viewer_Error_CONNECTION_LOST" xml:space="preserve"><value>Die Verbindung zum Server wurde unterbrochen. Klicken Sie auf „Erneut öffnen“, um sich wieder zu verbinden (Ihr Browser öffnet die Sitzung).</value></data>
   <data name="Viewer_Error_Generic" xml:space="preserve"><value>Fehler: {0}</value></data>
   <data name="Sessions_EndReason_code_expired" xml:space="preserve"><value>Code abgelaufen</value></data>
   <data name="Sessions_EndReason_revoked" xml:space="preserve"><value>Code widerrufen</value></data>

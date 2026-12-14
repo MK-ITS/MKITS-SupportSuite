@@ -27,6 +27,7 @@ public sealed class ViewerLaunchLinkTests
         Assert.Equal(key, parsed.DeviceKey);
         Assert.Equal("support.example.com", parsed.ServerDisplayName);
         Assert.Equal(new Uri("wss://support.example.com/ws/viewer"), parsed.ViewerEndpoint);
+        Assert.Equal(new Uri("https://support.example.com/sessions/0192f0c4-1c2d-7a3b-8000-000000000001/app"), parsed.ReopenUri);
     }
 
     [Fact]
@@ -38,6 +39,7 @@ public sealed class ViewerLaunchLinkTests
         Assert.True(ViewerLaunchLink.TryParse(link, out var parsed));
         Assert.Null(parsed.DeviceKey);
         Assert.Equal("support.example.com:8443", parsed.ServerDisplayName);
+        Assert.Equal(new Uri("https://support.example.com:8443/sessions/0192f0c4-1c2d-7a3b-8000-000000000001/app"), parsed.ReopenUri);
         Assert.Equal(new Uri("wss://support.example.com:8443/ws/viewer"), parsed.ViewerEndpoint);
     }
 

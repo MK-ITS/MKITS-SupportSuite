@@ -39,6 +39,7 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_ChatSend" xml:space="preserve"><value>Send</value></data>
   <data name="Viewer_ChatYou" xml:space="preserve"><value>You</value></data>
   <data name="Viewer_End" xml:space="preserve"><value>End session</value></data>
+  <data name="Viewer_Reopen" xml:space="preserve"><value>Open again</value></data>
   <data name="Viewer_Status_WAITING_FOR_AGENT" xml:space="preserve"><value>Waiting for the customer to start the client …</value></data>
   <data name="Viewer_Status_WAITING_FOR_VIEWER" xml:space="preserve"><value>Customer connected.</value></data>
   <data name="Viewer_Status_AWAITING_CONSENT" xml:space="preserve"><value>Waiting for the customer to allow the connection …</value></data>
@@ -56,7 +57,7 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_Error_IP_BLOCKED" xml:space="preserve"><value>Your network address is blocked by the server.</value></data>
   <data name="Viewer_Error_PROTOCOL_MISMATCH" xml:space="preserve"><value>This viewer version does not match the server. Please download it again.</value></data>
   <data name="Viewer_Error_CONNECTION_FAILED" xml:space="preserve"><value>The server cannot be reached.</value></data>
-  <data name="Viewer_Error_CONNECTION_LOST" xml:space="preserve"><value>The connection to the server was lost. Open the session again in the web interface.</value></data>
+  <data name="Viewer_Error_CONNECTION_LOST" xml:space="preserve"><value>The connection to the server was lost. Click “Open again” to reconnect (your browser opens the session).</value></data>
   <data name="Viewer_Error_Generic" xml:space="preserve"><value>Error: {0}</value></data>
   <data name="Sessions_EndReason_code_expired" xml:space="preserve"><value>code expired</value></data>
   <data name="Sessions_EndReason_revoked" xml:space="preserve"><value>code revoked</value></data>
