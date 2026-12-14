@@ -24,7 +24,8 @@ public static class PayloadChannels
                 or SessionPayload.BodyOneofCase.FileAck => Channel.File,
             SessionPayload.BodyOneofCase.ChatMessage => Channel.Chat,
             SessionPayload.BodyOneofCase.ShellOpen or SessionPayload.BodyOneofCase.ShellData
-                or SessionPayload.BodyOneofCase.ShellResize or SessionPayload.BodyOneofCase.ShellExit => Channel.Shell,
+                or SessionPayload.BodyOneofCase.ShellResize or SessionPayload.BodyOneofCase.ShellExit
+                or SessionPayload.BodyOneofCase.ShellAck => Channel.Shell,
             _ => Channel.Unspecified,
         };
     }

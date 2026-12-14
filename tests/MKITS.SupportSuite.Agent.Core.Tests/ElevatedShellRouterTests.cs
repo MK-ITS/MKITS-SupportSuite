@@ -24,6 +24,8 @@ public sealed class ElevatedShellRouterTests
         await Send(router, new SessionPayload { ShellData = new ShellData { ShellId = "admin", Data = ByteString.CopyFromUtf8("whoami\r") } });
         await Send(router, new SessionPayload { ShellData = new ShellData { ShellId = "user", Data = ByteString.CopyFromUtf8("dir\r") } });
         await Send(router, new SessionPayload { ShellResize = new ShellResize { ShellId = "admin", Cols = 100, Rows = 30 } });
+        await Send(router, new SessionPayload { ShellAck = new ShellAck { ShellId = "admin", Received = 7 } });
+        await Send(router, new SessionPayload { ShellAck = new ShellAck { ShellId = "user", Received = 4 } });
         await Send(router, new SessionPayload { ChatMessage = new ChatMessage { Text = "hi" } });
         await Send(router, new SessionPayload { ShellExit = new ShellExit { ShellId = "admin" } });
         await Send(router, new SessionPayload { ShellData = new ShellData { ShellId = "admin", Data = ByteString.CopyFromUtf8("late\r") } });
@@ -32,7 +34,7 @@ public sealed class ElevatedShellRouterTests
         Assert.Equal((100, 30), (shell.Columns, shell.Rows));
         Assert.True(shell.Disposed);
         Assert.Equal(
-            ["ShellOpen:user", "ShellData:user", "ChatMessage:", "ShellData:admin"], // after the exit, "admin" is unknown again
+            ["ShellOpen:user", "ShellData:user", "ShellAck:user", "ChatMessage:", "ShellData:admin"], // after the exit, "admin" is unknown again
             _inner.Received.Select(p => $"{p.BodyCase}:{ShellId(p)}"));
     }
 
@@ -72,6 +74,7 @@ public sealed class ElevatedShellRouterTests
         SessionPayload.BodyOneofCase.ShellData => payload.ShellData.ShellId,
         SessionPayload.BodyOneofCase.ShellResize => payload.ShellResize.ShellId,
         SessionPayload.BodyOneofCase.ShellExit => payload.ShellExit.ShellId,
+        SessionPayload.BodyOneofCase.ShellAck => payload.ShellAck.ShellId,
         _ => string.Empty,
     };
 

@@ -40,6 +40,9 @@ public interface IShellHost
 /// <paramref name="elevatedHost"/> (ADR-0028); without one – or without a normal <paramref name="host"/> – such
 /// requests are refused (exit code -1). Administrator shells also need the viewer's
 /// <see cref="ViewerPermissions.ShellAdmin"/> permission (ADR-0029); a refused request is never downgraded.
+/// Flow control: output is read from the shell only while less than <see cref="OutputWindow"/> bytes are
+/// unacknowledged by the viewer (<c>ShellAck</c>) – a fast command does not flood a slow viewer (the relay would
+/// disconnect it); the shell waits instead, as over SSH.
 /// </summary>
 /// <param name="host">Shells with the rights of the logged-on user; <c>null</c> if this handler only serves elevated shells.</param>
 /// <param name="elevatedHost">Administrator/root shells; <c>null</c> if this agent cannot elevate (right now).</param>
@@ -52,6 +55,9 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
     internal const int MaxShellsPerViewer = 3;
     internal const int OutputChunkSize = 16 * 1024;
     internal const int MaxInputSize = 64 * 1024;
+
+    /// <summary>Most output bytes sent ahead of the viewer's acknowledgment.</summary>
+    internal const long OutputWindow = 512 * 1024;
 
     private readonly ConcurrentDictionary<string, RunningShell> _shells = new(StringComparer.Ordinal);
 
@@ -76,6 +82,13 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
                 if (_shells.TryGetValue(Key(viewerId, payload.ShellResize.ShellId), out var resized))
                 {
                     resized.Process.Resize(Clamp(payload.ShellResize.Cols, 20, 500), Clamp(payload.ShellResize.Rows, 5, 200));
+                }
+
+                break;
+            case SessionPayload.BodyOneofCase.ShellAck:
+                if (_shells.TryGetValue(Key(viewerId, payload.ShellAck.ShellId), out var acknowledged))
+                {
+                    acknowledged.Acknowledge(payload.ShellAck.Received);
                 }
 
                 break;
@@ -158,13 +171,21 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
         var token = shell.Stopping.Token;
         try
         {
-            int read;
-            while ((read = await shell.Process.Output.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
+            long sent = 0;
+            while (true)
             {
+                await shell.WaitForWindowAsync(sent, token).ConfigureAwait(false);
+                var read = await shell.Process.Output.ReadAsync(buffer, token).ConfigureAwait(false);
+                if (read <= 0)
+                {
+                    break;
+                }
+
                 await context.SendAsync(viewerId, new SessionPayload
                 {
                     ShellData = new ShellData { ShellId = shellId, Data = ByteString.CopyFrom(buffer, 0, read) },
                 }, token).ConfigureAwait(false);
+                sent += read;
             }
 
             var exitCode = await shell.Process.Exited.WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
@@ -197,6 +218,39 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
         public CancellationTokenSource Stopping { get; } = new();
 
         public Task? Pump { get; set; }
+
+        private long _acknowledged;
+        private TaskCompletionSource _progress = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>The viewer processed <paramref name="received"/> output bytes (acknowledgments only move forward).</summary>
+        public void Acknowledge(ulong received)
+        {
+            var value = (long)Math.Min(received, (ulong)long.MaxValue);
+            long current;
+            while (value > (current = Interlocked.Read(ref _acknowledged)))
+            {
+                if (Interlocked.CompareExchange(ref _acknowledged, value, current) == current)
+                {
+                    Interlocked.Exchange(ref _progress, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+                    return;
+                }
+            }
+        }
+
+        /// <summary>Waits until less than <see cref="OutputWindow"/> of <paramref name="sent"/> is unacknowledged (no timeout: the shell just waits).</summary>
+        public async Task WaitForWindowAsync(long sent, CancellationToken cancellationToken)
+        {
+            while (sent - Interlocked.Read(ref _acknowledged) >= OutputWindow)
+            {
+                var progress = Volatile.Read(ref _progress);
+                if (sent - Interlocked.Read(ref _acknowledged) < OutputWindow)
+                {
+                    break;
+                }
+
+                await progress.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
 
         public async ValueTask DisposeAsync()
         {

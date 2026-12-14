@@ -133,6 +133,41 @@ public sealed class ShellHandlerTests : IAsyncDisposable
 
     private Task Send(SessionPayload payload) => _handler.HandleAsync(_context, "v1", payload, CancellationToken.None);
 
+    [Fact]
+    public async Task Output_StopsAtTheWindow_UntilTheViewerAcknowledges()
+    {
+        await Send(new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s1", Type = "bash" } });
+        var chunk = new byte[ShellHandler.OutputChunkSize];
+        var windowChunks = (int)(ShellHandler.OutputWindow / chunk.Length);
+        for (var i = 0; i < windowChunks + 4; i++)
+        {
+            await Send(new SessionPayload { ShellData = new ShellData { ShellId = "s1", Data = ByteString.CopyFrom(chunk) } }); // echoed as output
+        }
+
+        await WaitForOutputChunksAsync(windowChunks);
+        await Task.Delay(100);
+        Assert.Equal(windowChunks, OutputChunks()); // a flood waits for the viewer
+
+        await Send(new SessionPayload { ShellAck = new ShellAck { ShellId = "s1", Received = (ulong)chunk.Length } });
+        await WaitForOutputChunksAsync(windowChunks + 1);
+        await Task.Delay(100);
+        Assert.Equal(windowChunks + 1, OutputChunks());
+
+        await Send(new SessionPayload { ShellAck = new ShellAck { ShellId = "s1", Received = (ulong)ShellHandler.OutputWindow * 2 } });
+        await WaitForOutputChunksAsync(windowChunks + 4);
+        Assert.Equal(windowChunks + 4, OutputChunks());
+    }
+
+    private int OutputChunks() => _context.Sent.Count(s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.ShellData);
+
+    private async Task WaitForOutputChunksAsync(int count)
+    {
+        for (var i = 0; i < 500 && OutputChunks() < count; i++)
+        {
+            await Task.Delay(10);
+        }
+    }
+
     private async Task<string> WaitForOutputAsync(string shellId)
     {
         for (var i = 0; i < 200; i++)
