@@ -93,8 +93,86 @@ public sealed class SessionEngineConsentTests
     private static Frame Joined(string viewerId) =>
         new() { ViewerJoined = new ViewerJoined { SessionId = SessionId, ViewerId = viewerId, DisplayName = "Sam", Permissions = { "view" } } };
 
+    [Fact]
+    public async Task ViewerLeavesWhileTheCustomerDecides_TheQuestionCloses_WithoutAnAnswer()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var client = new TcpClient();
+        var connecting = client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+        using var accepted = await listener.AcceptTcpClientAsync();
+        await connecting;
+        using var agentWebSocket = WebSocket.CreateFromStream(client.GetStream(), new WebSocketCreationOptions { IsServer = false });
+        using var serverWebSocket = WebSocket.CreateFromStream(accepted.GetStream(), new WebSocketCreationOptions { IsServer = true });
+        await using var agentSocket = new FrameSocket(agentWebSocket);
+        await using var server = new FrameSocket(serverWebSocket);
+        using var timeout = new CancellationTokenSource(Timeout);
+
+        var ui = new DialogUi();
+        using var engine = new SessionEngine(ui, [], "support.example.test", requireConsent: true);
+        engine.Attach(agentSocket);
+        await engine.HandleAsync(new Frame { SessionAssigned = new SessionAssigned { SessionId = SessionId, OperatorName = "Sam" } }, timeout.Token);
+        await engine.HandleAsync(new Frame { ConsentRequest = new ConsentRequest { SessionId = SessionId, ViewerId = "v1", SupporterDisplayName = "Sam" } }, timeout.Token);
+        await ui.Asked.Task.WaitAsync(timeout.Token);
+        Assert.True(CustomerQuestions.IsOpen); // supporters' input is paused while the dialog is open
+
+        // The supporter's connection dropped: the dialog closes (a closed dialog reports "deny") and nothing is answered.
+        await engine.HandleAsync(new Frame { ViewerLeft = new ViewerLeft { SessionId = SessionId, ViewerId = "v1" } }, timeout.Token);
+        await ui.Closed.Task.WaitAsync(timeout.Token);
+        for (var i = 0; i < 100 && CustomerQuestions.IsOpen; i++)
+        {
+            await Task.Delay(10, timeout.Token);
+        }
+
+        Assert.False(CustomerQuestions.IsOpen);
+
+        // The next frame the server sees is the answer to the reconnected supporter's question.
+        ui.AnswerNext = true;
+        await engine.HandleAsync(new Frame { ConsentRequest = new ConsentRequest { SessionId = SessionId, ViewerId = "v2", SupporterDisplayName = "Sam" } }, timeout.Token);
+        var first = await server.ReceiveAsync(timeout.Token);
+        Assert.Equal("v2", first?.ConsentResponse.ViewerId);
+        Assert.True(first!.ConsentResponse.Granted);
+    }
+
     private static Frame KeyExchangeFrom(string viewerId, E2EKeyPair key) =>
         new() { KeyExchange = new KeyExchange { SessionId = SessionId, ViewerId = viewerId, EphemeralPublicKey = ByteString.CopyFrom(key.PublicKey) } };
+
+    /// <summary>Like the real dialogs: stays open until answered, closes (reporting "deny") when its token is cancelled.</summary>
+    private sealed class DialogUi : IAgentUserInterface
+    {
+        public TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool AnswerNext { get; set; }
+
+        public async Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken)
+        {
+            if (AnswerNext)
+            {
+                return true;
+            }
+
+            Asked.TrySetResult();
+            var closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var registration = cancellationToken.Register(() => closed.TrySetResult(false));
+            var answer = await closed.Task;
+            Closed.TrySetResult();
+            return answer;
+        }
+
+        public void OnStatusChanged(AgentStatus status, string? detail)
+        {
+        }
+
+        public void OnSupportersChanged(IReadOnlyList<string> displayNames)
+        {
+        }
+
+        public void OnSecurityCode(string supporterDisplayName, string securityCode)
+        {
+        }
+    }
 
     private sealed class GrantingUi : IAgentUserInterface
     {

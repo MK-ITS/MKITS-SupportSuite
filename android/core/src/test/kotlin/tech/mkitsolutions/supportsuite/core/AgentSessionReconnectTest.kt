@@ -5,12 +5,16 @@ package tech.mkitsolutions.supportsuite.core
 
 import com.google.protobuf.ByteString
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import tech.mkitsolutions.supportsuite.core.crypto.E2EKeyPair
 import tech.mkitsolutions.supportsuite.core.session.AgentSession
 import tech.mkitsolutions.supportsuite.core.session.AgentSessionOptions
 import tech.mkitsolutions.supportsuite.core.session.AgentStatus
+import tech.mkitsolutions.supportsuite.core.session.AgentUserInterface
+import tech.mkitsolutions.supportsuite.core.session.ConsentPrompt
 import tech.mkitsolutions.supportsuite.protocol.v0.AuthResult
 import tech.mkitsolutions.supportsuite.protocol.v0.ConsentRequest
 import tech.mkitsolutions.supportsuite.protocol.v0.Error
@@ -22,12 +26,13 @@ import tech.mkitsolutions.supportsuite.protocol.v0.SessionAssigned
 import tech.mkitsolutions.supportsuite.protocol.v0.SessionState
 import tech.mkitsolutions.supportsuite.protocol.v0.SessionStatus
 import tech.mkitsolutions.supportsuite.protocol.v0.ViewerJoined
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import tech.mkitsolutions.supportsuite.protocol.v0.ViewerLeft
 import java.io.IOException
 import java.net.URI
 import java.util.concurrent.LinkedBlockingQueue
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.Test
 
 /** Reconnecting with the one-time resume token after a lost connection. */
 class AgentSessionReconnectTest {
@@ -73,6 +78,46 @@ class AgentSessionReconnectTest {
             assertEquals("ended_by_supporter", result.endReason)
             assertTrue(AgentStatus.RECONNECTING in ui.statuses)
             assertTrue(first.closed && second.closed && third.closed)
+        }
+    }
+
+    @Test
+    fun viewerLeavesWhileTheCustomerDecides_theQuestionClosesWithoutAnAnswer() = runBlocking {
+        withTimeout(10_000) {
+            val server = FakeConnection().also { connections.add(it) }
+            val asked = CompletableDeferred<Unit>()
+            val closed = CompletableDeferred<Unit>()
+            val ui = object : AgentUserInterface {
+                override fun onStatusChanged(status: AgentStatus, detail: String?) {}
+                override fun onSecurityCode(supporterName: String, code: String) {}
+                override fun onSupportersChanged(names: List<String>) {}
+                override suspend fun requestConsent(prompt: ConsentPrompt): Boolean {
+                    if (prompt.supporterName == "Again") {
+                        return true
+                    }
+                    asked.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        closed.complete(Unit) // the dialog disappears
+                    }
+                }
+            }
+            val run = async { AgentSession(options, connector, ui, emptyList()).run() }
+            authenticate(server, token = "token-1")
+            server.push(Frame.newBuilder().setSessionAssigned(SessionAssigned.newBuilder().setSessionId(sessionId)).build())
+            server.push(Frame.newBuilder().setConsentRequest(ConsentRequest.newBuilder().setSessionId(sessionId).setViewerId("v1").setSupporterDisplayName("Sam")).build())
+            asked.await()
+
+            // The supporter's connection dropped while the customer was deciding: the question closes unanswered.
+            server.push(Frame.newBuilder().setViewerLeft(ViewerLeft.newBuilder().setSessionId(sessionId).setViewerId("v1")).build())
+            closed.await()
+            server.push(Frame.newBuilder().setConsentRequest(ConsentRequest.newBuilder().setSessionId(sessionId).setViewerId("v2").setSupporterDisplayName("Again")).build())
+            val answer = server.next()
+            assertEquals("v2", answer.consentResponse.viewerId) // nothing was answered for v1 before it
+
+            server.push(Frame.newBuilder().setSessionState(SessionState.newBuilder().setStatus(SessionStatus.SESSION_STATUS_ENDED).setEndReason("ended_by_supporter")).build())
+            assertEquals("ended_by_supporter", run.await().endReason)
         }
     }
 

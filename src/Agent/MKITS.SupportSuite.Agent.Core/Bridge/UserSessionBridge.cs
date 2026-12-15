@@ -154,6 +154,12 @@ public sealed class UserSessionBridge(
             })).ConfigureAwait(false);
             return await answer.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
+        catch (OperationCanceledException)
+        {
+            // Nobody waits for the answer any more (the viewer left): close the dialog in the user's session too.
+            _ = SendAsync(BridgeProtocol.Build(BridgeMessageType.ConsentCancel, w => w.Write(id)));
+            throw;
+        }
         finally
         {
             _consents.TryRemove(id, out _);

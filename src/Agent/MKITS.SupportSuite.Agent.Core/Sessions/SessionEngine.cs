@@ -37,6 +37,10 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     /// server re-announces allowed viewers without asking again).
     /// </summary>
     private readonly ConcurrentDictionary<string, bool> _consented = new(StringComparer.Ordinal);
+
+    // Open consent questions per viewer: closed when that viewer leaves (or asks again), so no stale dialog stays on
+    // the customer's screen – an answer to it would mean nothing, and while it is open supporters' input is paused.
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _consentQuestions = new(StringComparer.Ordinal);
     private FrameSocket? _socket;
     private string? _sessionId;
     private string _operatorName = string.Empty;
@@ -116,6 +120,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
                 return true;
             case Frame.BodyOneofCase.ViewerLeft:
                 _consented.TryRemove(frame.ViewerLeft.ViewerId, out _);
+                CloseConsentQuestion(frame.ViewerLeft.ViewerId);
                 if (_viewers.TryRemove(frame.ViewerLeft.ViewerId, out var left))
                 {
                     _log.ViewerLeft(left.DisplayName);
@@ -212,6 +217,11 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     /// <summary>Keys are bound to a connection: after a connection loss the server announces the viewers again.</summary>
     public void ResetViewers()
     {
+        foreach (var viewerId in _consentQuestions.Keys.ToList())
+        {
+            CloseConsentQuestion(viewerId);
+        }
+
         foreach (var viewer in _viewers.Values)
         {
             NotifyViewerGone(viewer.Id);
@@ -253,17 +263,29 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
 
     private async Task AskConsentAsync(ConsentRequest request, CancellationToken cancellationToken)
     {
+        using var asking = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        CloseConsentQuestion(request.ViewerId); // asked again (e.g. after a resume): one dialog per viewer
+        _consentQuestions[request.ViewerId] = asking;
         bool granted;
         try
         {
             using var question = CustomerQuestions.Open(); // no supporter input while the customer decides
             granted = await _ui.RequestConsentAsync(
                 new ConsentPrompt(_serverHost, _operatorName, request.SupporterDisplayName, request.RequestedPermissions.ToList(), _recorder is not null),
-                cancellationToken).ConfigureAwait(false);
+                asking.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             return;
+        }
+        finally
+        {
+            _consentQuestions.TryRemove(KeyValuePair.Create(request.ViewerId, asking));
+        }
+
+        if (asking.IsCancellationRequested)
+        {
+            return; // closed because the viewer left (the dialog reports that as "deny"): nobody waits for an answer
         }
 
         _log.ConsentAnswered(request.SupporterDisplayName, granted ? "granted" : "declined");
@@ -287,6 +309,21 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
             catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or OperationCanceledException or ObjectDisposedException)
             {
                 // connection lost; the server asks again after a resume
+            }
+        }
+    }
+
+    private void CloseConsentQuestion(string viewerId)
+    {
+        if (_consentQuestions.TryRemove(viewerId, out var asking))
+        {
+            try
+            {
+                asking.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // answered just now
             }
         }
     }

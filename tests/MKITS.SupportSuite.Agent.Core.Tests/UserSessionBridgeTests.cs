@@ -85,6 +85,21 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Consent_WithdrawnByTheService_ClosesTheDialogInTheUserSession()
+    {
+        await StartSessionAsync();
+        _userUi.StaysOpen = true;
+        using var viewerLeft = new CancellationTokenSource();
+
+        var asking = _bridge.RequestConsentAsync(new ConsentPrompt("support.example.com", "ACME", "Sam", ViewAndControl), viewerLeft.Token);
+        await Eventually(() => !_userUi.Prompts.IsEmpty);
+        await viewerLeft.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => asking.WaitAsync(Timeout));
+        await Eventually(() => _userUi.Withdrawn == 1); // the dialog in the user's session closed, too
+    }
+
+    [Fact]
     public async Task EndSession_FromTheUser_RaisesTheEvent_AndIdleStopsTheProcess()
     {
         var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -281,6 +296,8 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
 
     private sealed class RecordingUi(bool answer) : IAgentUserInterface
     {
+        private int _withdrawn;
+
         public ConcurrentQueue<ConsentPrompt> Prompts { get; } = new();
 
         public ConcurrentQueue<AgentStatus> Statuses { get; } = new();
@@ -289,10 +306,27 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
 
         public (ConsentPolicy Policy, string Operator)? Assigned { get; private set; }
 
-        public Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken)
+        /// <summary>When set, the dialog stays open until it is closed through its token (counted in <see cref="Withdrawn"/>).</summary>
+        public bool StaysOpen { get; set; }
+
+        public int Withdrawn => Volatile.Read(ref _withdrawn);
+
+        public async Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken)
         {
             Prompts.Enqueue(prompt);
-            return Task.FromResult(answer);
+            if (!StaysOpen)
+            {
+                return answer;
+            }
+
+            var closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using (cancellationToken.Register(() => closed.TrySetResult(false)))
+            {
+                await closed.Task;
+            }
+
+            Interlocked.Increment(ref _withdrawn);
+            return false; // a closed dialog reports "deny"
         }
 
         public void OnStatusChanged(AgentStatus status, string? detail) => Statuses.Enqueue(status);

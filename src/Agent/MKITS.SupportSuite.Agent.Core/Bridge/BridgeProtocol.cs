@@ -17,6 +17,7 @@ public enum BridgeMessageType : byte
     ViewerReady = 5,
     ViewerGone = 6,
     ConsentRequest = 7,
+    ConsentCancel = 11, // the viewer left: close the open question
 
     // both directions
     Payload = 8,

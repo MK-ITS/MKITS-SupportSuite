@@ -63,6 +63,37 @@ received files follow the T14 rules and become visible only after the checksum; 
 background; the accessibility service reads no screen content apart from the focused text field, reacts to no events
 and does nothing outside a session; no logging of codes, tokens or payloads.
 
+### Follow-up review (13.3, 2026-12-15)
+
+Scope: everything merged after the Android review up to PR #142 – branding (#126), release candidates without the
+release key (#125), file transfer aborts and flow control (#134, #137), large video frames and the message limit
+(#135, #136), terminal flow control (#138), recording storage errors (#139), dead-connection detection (#140), the
+browser viewer's reconnect with `GET /sessions/{id}/ticket` (#141) and the desktop viewer's *Open again* (#142).
+Method as above, with the question of what a hostile peer (agent, viewer, other website) can do with the new paths.
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| F10 | Low | When a supporter's connection dropped while the customer was still deciding, the consent dialog stayed open. With the browser viewer now reconnecting by itself (#141), a flaky link could stack several stale dialogs on the customer's screen; while any of them was open, the reconnected supporter's input stayed paused (F9), and an answer to a stale one meant nothing. | **Fixed (PR #143):** the agents (C# and Android) close the question when its viewer leaves or asks again, and answer nothing; the Windows service also closes it in the user's session (bridge message `ConsentCancel`). |
+
+Checked without findings:
+
+- **Ticket endpoint:** same policy and per-session checks as the viewer page, `no-store`, ticket limit per user (F6). The
+  sign-in cookie is `SameSite=Strict`, so another website cannot even make the browser send it; without CORS a page
+  could not read the ticket anyway.
+- ***Open again*:** opens only `https://<server of the accepted link>/sessions/<GUID>/app`; all checks happen in the
+  browser's signed-in session. The desktop app still holds no credentials.
+- **Flow control** (`FileAck`, `ShellAck`): acknowledgments are matched per viewer and transfer/shell and only move
+  forward; a viewer that lies can only stall or flood its own transfer, and the relay's limits still apply.
+- **Video parts:** receivers accept at most 32 parts of 768 KiB per frame (24 MiB) and drop anything out of order or
+  oversized; senders never exceed the relay's 1 MiB message limit (a peer that does is disconnected).
+- **Branding:** the logo is read once at startup from `<data>/branding/` (plain file name, PNG/JPEG/WebP checked by
+  content, ≤ 512 KB, served with `nosniff`); the accent color is validated as `#RRGGBB` before it reaches CSS; texts are
+  HTML-encoded.
+- **Release candidates:** agents built without the release key have no trusted key and never apply updates
+  (`AgentUpdateClient.Enabled`).
+- **Recording storage errors:** the session goes on (as at the size limit) and one error is logged per session – an
+  agent cannot use it to flood the log.
+
 ## Verified areas
 
 | ASVS chapter | What was checked | Result |
