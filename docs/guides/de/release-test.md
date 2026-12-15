@@ -47,6 +47,14 @@ Passwörtern.
 - [ ] Beenden funktioniert von beiden Seiten; die Sitzungsliste zeigt die Sitzung als beendet.
 - [ ] Desktop-Viewer: auf *Sitzungen* herunterladen, einmal starten, danach öffnet *Desktop-Viewer* die Sitzung; beim
   ersten Mal fragt er, ob er dem Server vertrauen soll.
+- [ ] Verbindungsabbrüche beim Supporter: das Netz des Supporters für etwa zwei Minuten abschalten – der Browser-Viewer
+  zeigt *Verbindung unterbrochen – neuer Verbindungsversuch …* und verbindet sich selbst neu (der Kunde wird erneut
+  gefragt), offene Terminals sind als beendet markiert; der Desktop-Viewer bietet *Erneut öffnen*, das über den Browser
+  ein neues Fenster öffnet.
+- [ ] Eine große Datei (mehrere hundert MB) über eine langsame Leitung des Supporters (z. B. Handy-Hotspot) in beide
+  Richtungen: Sie kommt vollständig an, die Sitzung bleibt verbunden; Abbrechen oder Trennen mittendrin meldet die
+  Datei auf beiden Seiten als fehlgeschlagen.
+- [ ] Im *Terminal* trennt ein Befehl mit sehr viel Ausgabe (z. B. `Get-ChildItem C:\ -Recurse`) den Viewer nicht.
 
 ## 3. Adhoc-Sitzung – Linux
 

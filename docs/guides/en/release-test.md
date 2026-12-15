@@ -41,6 +41,13 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
 - [ ] Ending works from both sides; the session list shows the session as ended.
 - [ ] Desktop viewer: download it on *Sessions*, start it once, then *Desktop viewer* opens the session; the first time
   it asks whether to trust the server.
+- [ ] Connection losses on the supporter's side: turn off the supporter's network for about two minutes – the browser
+  viewer shows *Connection lost – reconnecting …* and connects again by itself (the customer is asked again), open
+  terminals are marked as ended; the desktop viewer offers *Open again*, which opens a new window via the browser.
+- [ ] A large file (several hundred MB) over a slow supporter link (e.g. a mobile hotspot) both ways: it arrives
+  completely, the session stays connected; cancelling or disconnecting midway reports the file as failed on both sides.
+- [ ] In the *Terminal*, a command with a lot of output (e.g. `Get-ChildItem C:\ -Recurse`) does not disconnect the
+  viewer.
 
 ## 3. Ad-hoc session – Linux
 

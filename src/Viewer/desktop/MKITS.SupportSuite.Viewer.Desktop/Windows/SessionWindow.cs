@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Threading.Channels;
@@ -60,6 +61,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private readonly ObservableCollection<string> _chatLines = [];
     private readonly TextBox _chatInput = new() { MaxLength = 4000, Watermark = Ui.Get("Viewer_Chat") };
     private readonly Button _end = new() { Content = Ui.Get("Viewer_End"), Background = Brushes.Firebrick, Foreground = Brushes.White };
+    private readonly Button _reopen = new() { Content = Ui.Get("Viewer_Reopen"), IsVisible = false };
     private readonly Button _clipboardSend = new() { Content = Ui.Get("Viewer_ClipboardSend") };
     private readonly Button _clipboardCopy = new() { Content = Ui.Get("Viewer_ClipboardCopy"), IsVisible = false };
     private readonly Button _fileSend = new() { Content = Ui.Get("Viewer_FileSend") };
@@ -109,6 +111,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         toolbar.Children.Add(_clipboardCopy);
         toolbar.Children.Add(_fileSend);
         toolbar.Children.Add(_end);
+        toolbar.Children.Add(_reopen);
 
         var send = new Button { Content = Ui.Get("Viewer_ChatSend"), IsDefault = false };
         var chatInputRow = new DockPanel { LastChildFill = true };
@@ -137,6 +140,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         _monitors.SelectionChanged += (_, _) => OnMonitorSelected();
         _quality.SelectionChanged += (_, _) => SendQuality();
         _end.Click += async (_, _) => await _session.EndAsync(_closing.Token);
+        _reopen.Click += async (_, _) => await ReopenAsync();
         send.Click += (_, _) => SendChat();
         _clipboardSend.Click += async (_, _) => await SendClipboardAsync();
         _clipboardCopy.Click += async (_, _) => await CopyRemoteClipboardAsync();
@@ -267,6 +271,35 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         _end.IsEnabled = false;
         _fileSend.IsEnabled = false;
         _clipboardSend.IsEnabled = false;
+
+        // Lost or unreachable (not ended, not refused): the link's ticket is used up – offer to open it anew.
+        _reopen.IsVisible = result.ErrorCode is ViewerErrors.ConnectionLost or ViewerErrors.ConnectionFailed;
+    }
+
+    /// <summary>
+    /// Opens the session's "Open in the desktop viewer" address in the browser, which holds the supporter's sign-in:
+    /// the server checks access again, issues a fresh ticket and starts a new viewer window; this one closes.
+    /// </summary>
+    private async Task ReopenAsync()
+    {
+        bool launched;
+        try
+        {
+            launched = await Launcher.LaunchUriAsync(_link.ReopenUri);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or PlatformNotSupportedException)
+        {
+            launched = false; // no default browser, launcher not available …
+        }
+
+        if (launched)
+        {
+            Close();
+            return;
+        }
+
+        // Keep the window: the supporter can open the address by hand.
+        _status.Text = Ui.Format("Viewer_ReopenFailed", _link.ReopenUri.AbsoluteUri);
     }
 
     /// <summary>
