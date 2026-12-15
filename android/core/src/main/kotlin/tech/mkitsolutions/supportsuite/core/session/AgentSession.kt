@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -93,6 +94,10 @@ class AgentSession(
      * reconnects of the same session (the server re-announces allowed viewers without asking again).
      */
     private val consented = ConcurrentHashMap.newKeySet<String>()
+
+    // Open consent questions per viewer: cancelled when that viewer leaves (or asks again), so no stale question stays
+    // on the customer's screen – while it is open, supporters' input is paused.
+    private val consentQuestions = ConcurrentHashMap<String, Job>()
 
     @Volatile
     private var connection: FrameConnection? = null
@@ -320,11 +325,18 @@ class AgentSession(
                 }
                 Frame.BodyCase.VIEWER_LEFT -> {
                     consented.remove(frame.viewerLeft.viewerId)
+                    consentQuestions.remove(frame.viewerLeft.viewerId)?.cancel()
                     viewers.remove(frame.viewerLeft.viewerId)?.let { gone(it) }
                     publishSupporters()
                 }
                 // Never block the receive loop while the question is open.
-                Frame.BodyCase.CONSENT_REQUEST -> scope.launch { askConsent(socket, frame.consentRequest) }
+                Frame.BodyCase.CONSENT_REQUEST -> {
+                    val viewerId = frame.consentRequest.viewerId
+                    consentQuestions.remove(viewerId)?.cancel() // asked again (e.g. after a resume): one question per viewer
+                    val question = scope.launch { askConsent(socket, frame.consentRequest) }
+                    consentQuestions[viewerId] = question
+                    question.invokeOnCompletion { consentQuestions.remove(viewerId, question) }
+                }
                 Frame.BodyCase.KEY_EXCHANGE -> onKeyExchange(socket, frame.keyExchange)
                 Frame.BodyCase.SESSION_DATA -> onSessionData(frame.sessionData)
                 Frame.BodyCase.PING -> socket.send(Frame.newBuilder().setPong(Pong.newBuilder().setTimestampMs(frame.ping.timestampMs)).build())
@@ -441,6 +453,11 @@ class AgentSession(
     }
 
     private fun resetViewers() {
+        for (question in consentQuestions.values) {
+            question.cancel()
+        }
+        consentQuestions.clear()
+
         for (viewer in viewers.values) {
             gone(viewer)
         }

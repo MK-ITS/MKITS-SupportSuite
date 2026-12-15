@@ -69,7 +69,7 @@ Handshake timeouts: `Hello` within 10 s after the upgrade, `Authenticate` within
 |---|---|---|
 | `SessionAssigned` | server → agent | agent bound to a session; includes consent policy and whether recording is active |
 | `ViewerJoined` / `ViewerLeft` | server → agent | supporter (display name, role) joined/left |
-| `ConsentRequest` | server → agent | ask the end user for one viewer (`viewer_id`); agent answers `ConsentResponse{viewer_id, granted}` |
+| `ConsentRequest` | server → agent | ask the end user for one viewer (`viewer_id`); agent answers `ConsentResponse{viewer_id, granted}`. A `ViewerLeft` for that viewer (or a new request for it) withdraws the question: the agent closes the dialog and answers nothing |
 | `SessionState` | server → peers | state changes (see [session-lifecycle.md](session-lifecycle.md)) |
 | `EndSession` | any → server | end with reason |
 | `KeyExchange` | agent ↔ viewer (relayed) | ephemeral ECDH public keys (see §6) – relayed as control because it precedes encryption |

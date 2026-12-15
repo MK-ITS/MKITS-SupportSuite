@@ -15,6 +15,7 @@ namespace MKITS.SupportSuite.Agent.Core.Bridge;
 /// </summary>
 public sealed class BridgeClient(Stream stream, IAgentUserInterface ui, IReadOnlyList<ISessionChannelHandler> handlers) : ISessionContext, IDisposable
 {
+    private readonly ConcurrentDictionary<int, CancellationTokenSource> _consentQuestions = new();
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly ConcurrentDictionary<string, byte> _readyViewers = new(StringComparer.Ordinal);
 
@@ -126,6 +127,20 @@ public sealed class BridgeClient(Stream stream, IAgentUserInterface ui, IReadOnl
                     Permissions: BridgeProtocol.ReadStrings(reader));
                 _ = AnswerConsentAsync(id, prompt, cancellationToken); // never block the read loop on a dialog
                 break;
+            case BridgeMessageType.ConsentCancel:
+                if (_consentQuestions.TryRemove(reader.ReadInt32(), out var asking))
+                {
+                    try
+                    {
+                        asking.Cancel(); // closes the dialog; no answer is sent
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // answered just now
+                    }
+                }
+
+                break;
             default:
                 break; // unknown messages are ignored (newer service)
         }
@@ -133,14 +148,25 @@ public sealed class BridgeClient(Stream stream, IAgentUserInterface ui, IReadOnl
 
     private async Task AnswerConsentAsync(int id, ConsentPrompt prompt, CancellationToken cancellationToken)
     {
+        using var asking = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _consentQuestions[id] = asking;
         bool granted;
         try
         {
-            granted = await ui.RequestConsentAsync(prompt, cancellationToken).ConfigureAwait(false);
+            granted = await ui.RequestConsentAsync(prompt, asking.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             granted = false;
+        }
+        finally
+        {
+            _consentQuestions.TryRemove(KeyValuePair.Create(id, asking));
+        }
+
+        if (asking.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return; // the service withdrew the question (the viewer left): nobody waits for an answer
         }
 
         await WriteAsync(BridgeProtocol.Build(BridgeMessageType.ConsentAnswer, w =>
