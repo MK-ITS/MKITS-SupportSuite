@@ -117,8 +117,8 @@ Decisions are recorded here and as individual files under [`docs/adr/`](docs/adr
 | ADR-0016 | Q17 | Public GitHub repository + GitHub Actions |
 | ADR-0017–0019 | – | Protobuf; E2E + recording; ad-hoc client config via file name |
 | ADR-0020 | – | Blazor Web App (static SSR + Interactive Server) for the UI; Visual Studio 2026 compatible |
-| – | Q18 | Scale: up to 50 concurrent sessions and 1000 permanent devices per server – SQLite and the single relay are sized for this (load test PR #127); confirmed by the owner 2026-12-16 |
-| ADR-0015 | Q21 | IP ban: 5 failures within 10 min → banned for 7 days, all values configurable (ADR-0015); confirmed 2026-12-16 |
+| – | Q18 | Scale: up to 50 concurrent sessions and 1000 permanent devices per server; confirmed by the owner 2026-12-16. The load test (PR #127) covers the 50 concurrent sessions; the 1000 devices are a capacity assumption, not a tested result |
+| – | Q21 | IP ban thresholds: 5 failures within 10 min → banned for 7 days, all values configurable (the e-mail notification is part of ADR-0015); confirmed by the owner 2026-12-16 |
 | ADR-0032 | Q22 | Native viewer for Windows and Linux (Avalonia), started from the browser; no macOS for now; confirmed 2026-12-16 |
 | ADR-0031 | Q23 | Recordings on the server volume, 30 days retention (configurable), watched by Admins only; confirmed 2026-12-16 – the legal basis (GDPR, works council) is the operator's |
 
