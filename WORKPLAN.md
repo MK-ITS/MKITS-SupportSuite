@@ -88,11 +88,7 @@ Answered questions are moved to section 4. Remaining questions use the **propose
 
 | ID | Question | Proposed default |
 |---|---|---|
-| Q18 | Expected scale: concurrent sessions, number of permanent devices? (relevant for SQLite and relay bandwidth) | ≤ 50 concurrent sessions, ≤ 1000 devices on one server |
 | Q20 | Branding: logo, colors, domain for test/production (e.g. `support.mk-itsolutions.tech`)? | Placeholder branding, configurable by the operator – implemented from the configuration and shown in the admin settings (ADR-0034) |
-| Q21 | IP ban details: count window? ban duration configurable? | 5 failures within 10 min → 7 days ban, all values configurable |
-| Q22 | Native viewer platforms (Windows only, or also Linux/macOS)? | Windows + Linux (Avalonia), after M1; started from the browser (ADR-0032) |
-| Q23 | Recording storage and retention (how long, who may watch)? Legal basis (GDPR / works council)? | Stored on server volume, 30 days retention, Admins only |
 
 ---
 
@@ -121,6 +117,10 @@ Decisions are recorded here and as individual files under [`docs/adr/`](docs/adr
 | ADR-0016 | Q17 | Public GitHub repository + GitHub Actions |
 | ADR-0017–0019 | – | Protobuf; E2E + recording; ad-hoc client config via file name |
 | ADR-0020 | – | Blazor Web App (static SSR + Interactive Server) for the UI; Visual Studio 2026 compatible |
+| – | Q18 | Scale: up to 50 concurrent sessions and 1000 permanent devices per server – SQLite and the single relay are sized for this (load test PR #127); confirmed by the owner 2026-12-16 |
+| ADR-0015 | Q21 | IP ban: 5 failures within 10 min → banned for 7 days, all values configurable (ADR-0015); confirmed 2026-12-16 |
+| ADR-0032 | Q22 | Native viewer for Windows and Linux (Avalonia), started from the browser; no macOS for now; confirmed 2026-12-16 |
+| ADR-0031 | Q23 | Recordings on the server volume, 30 days retention (configurable), watched by Admins only; confirmed 2026-12-16 – the legal basis (GDPR, works council) is the operator's |
 
 ---
 
@@ -133,7 +133,7 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 - [x] 0.1 Read `_system_prompt.md`, derive requirements
 - [x] 0.2 Create this work file
 - [x] 0.3 Answers to Q1–Q17
-- [ ] 0.4 Confirm Q18, Q20–Q23 (defaults apply meanwhile)
+- [~] 0.4 Confirm Q18, Q20–Q23 – Q18, Q21–Q23 confirmed by the owner (2026-12-16); Q20 open: the production domain (branding itself is configurable, ADR-0034)
 - [x] 0.5 Write ADR files under `docs/adr/`
 
 ### Phase 1 – Repository foundation
@@ -360,3 +360,4 @@ Milestones: **M1** = Windows ad-hoc support via browser (MVP) · **M2** = perman
 | 2026-12-14 | PR #140 merged. Error cases (PR #141): after a lost connection the browser viewer only said "reload the page". It now reconnects by itself – a fresh one-time ticket from `GET /sessions/{id}/ticket` (same checks as the page, no-store), waits of 1–15 s, gives up after 3 min or when the session is gone, never after an explained refusal (consent denied, session ended); open terminals are marked ended. Supporter guide EN/DE. |
 | 2026-12-14 | PR #141 merged. Error cases (PR #142): after a lost connection the desktop viewer only said "open the session again in the web interface". It now offers **Open again**: the browser (which holds the sign-in) opens `/sessions/{id}/app`, the server checks access and starts the app with a fresh one-time link; the old window closes. Texts EN/DE, supporter guide. |
 | 2026-12-15 | PR #142 merged. Phase 13.3 (PR #143): follow-up security review of PRs #121–#142 (`docs/security-review.md`). F10 (low): a consent question stayed open after its viewer left – with the reconnecting browser viewer stale dialogs could stack up and keep the supporter's input paused; agents (C#, Android, through the Windows bridge) now close it and answer nothing. |
+| 2026-12-16 | PR #143 merged. Phase 0.4 (PR #144): the owner confirmed Q18 (≤ 50 sessions / ≤ 1000 devices), Q21 (IP ban defaults), Q22 (desktop viewer for Windows and Linux) and Q23 (30 days, Admins only); Q20 keeps only the production domain open. |
