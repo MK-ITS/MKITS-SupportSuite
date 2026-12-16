@@ -71,6 +71,9 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
     /// </summary>
     internal const int MaxStillSize = VideoFrameParts.MaxPartSize;
 
+    /// <summary>How often the monitor layout is compared with what the viewers were told (hot-plug, resolution change).</summary>
+    internal static readonly TimeSpan MonitorCheckInterval = TimeSpan.FromSeconds(3);
+
     private readonly IScreenSource _source;
     private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<string, ViewerStream> _viewers = new(StringComparer.Ordinal);
@@ -79,6 +82,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
     private ISessionContext? _context;
     private Task? _loop;
     private int _stillQuality = RecordingQuality; // the recorder's still loop is the only caller of CaptureStill
+    private DateTimeOffset _nextMonitorCheck;
 
     public ScreenStreamer(IScreenSource source, TimeProvider? timeProvider = null)
     {
@@ -130,19 +134,8 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(context);
 
         var monitors = _source.GetMonitors();
-        var primary = monitors.FirstOrDefault(m => m.Primary) ?? (monitors.Count > 0 ? monitors[0] : null);
-        _viewers[viewerId] = new ViewerStream(primary?.Id ?? 0);
-
-        var list = new MonitorList();
-        list.Monitors.AddRange(monitors.Select(m => new WireMonitor
-        {
-            Id = m.Id,
-            Name = m.Name,
-            Width = (uint)m.Width,
-            Height = (uint)m.Height,
-            Primary = m.Primary,
-        }));
-        await context.SendAsync(viewerId, new SessionPayload { MonitorList = list }, cancellationToken).ConfigureAwait(false);
+        _viewers[viewerId] = new ViewerStream(Primary(monitors)?.Id ?? 0) { MonitorLayout = Layout(monitors) };
+        await context.SendAsync(viewerId, new SessionPayload { MonitorList = ToWire(monitors) }, cancellationToken).ConfigureAwait(false);
 
         lock (_loopLock)
         {
@@ -220,12 +213,72 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
         return Task.CompletedTask;
     }
 
+    private static MonitorDescriptor? Primary(IReadOnlyList<MonitorDescriptor> monitors) =>
+        monitors.FirstOrDefault(m => m.Primary) ?? (monitors.Count > 0 ? monitors[0] : null);
+
+    private static string Layout(IReadOnlyList<MonitorDescriptor> monitors) =>
+        string.Join(';', monitors.Select(m => FormattableString.Invariant($"{m.Id}:{m.Width}x{m.Height}:{m.Primary}")));
+
+    private static MonitorList ToWire(IReadOnlyList<MonitorDescriptor> monitors)
+    {
+        var list = new MonitorList();
+        list.Monitors.AddRange(monitors.Select(m => new WireMonitor
+        {
+            Id = m.Id,
+            Name = m.Name,
+            Width = (uint)m.Width,
+            Height = (uint)m.Height,
+            Primary = m.Primary,
+        }));
+        return list;
+    }
+
+    /// <summary>
+    /// A monitor was plugged in or out, or its resolution changed (also: the screen was locked when a viewer joined and
+    /// had no monitors yet). Viewers whose monitor is gone are switched to the primary one – otherwise they would look
+    /// at a frozen picture – and every viewer gets the new list.
+    /// </summary>
+    private async Task CheckMonitorsAsync(ISessionContext context, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (now < _nextMonitorCheck || _viewers.IsEmpty)
+        {
+            return;
+        }
+
+        _nextMonitorCheck = now + MonitorCheckInterval;
+        var monitors = _source.GetMonitors();
+        var layout = Layout(monitors);
+        var primary = Primary(monitors);
+        var list = ToWire(monitors);
+        foreach (var (viewerId, viewer) in _viewers)
+        {
+            if (viewer.MonitorLayout == layout)
+            {
+                continue; // this viewer knows the current layout
+            }
+
+            viewer.MonitorLayout = layout;
+            if (!monitors.Any(m => m.Id == viewer.MonitorId))
+            {
+                viewer.MonitorId = primary?.Id ?? 0;
+                if (viewer.Codec != VideoCodec.Jpeg)
+                {
+                    _source.ReleaseStream(viewerId); // a new encoder for the other monitor
+                }
+            }
+
+            viewer.ForceNextFrame(); // new size or monitor: the viewer needs a complete picture
+            await context.SendAsync(viewerId, new SessionPayload { MonitorList = list }, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>One streaming step for all viewers (the loop calls it on every tick; internal for tests).</summary>
     internal async Task TickAsync(ISessionContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
 
         var now = _timeProvider.GetUtcNow();
+        await CheckMonitorsAsync(context, now, cancellationToken).ConfigureAwait(false);
         var captured = new Dictionary<(uint Monitor, int Quality), EncodedFrame?>();
 
         foreach (var (viewerId, viewer) in _viewers)
@@ -354,6 +407,9 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
         private bool _force = true;
 
         public uint MonitorId { get; set; } = monitorId;
+
+        /// <summary>The monitor layout this viewer was last told about (<c>MonitorList</c>).</summary>
+        public string MonitorLayout { get; set; } = string.Empty;
 
         public uint Fps { get; set; } = DefaultFps;
 
