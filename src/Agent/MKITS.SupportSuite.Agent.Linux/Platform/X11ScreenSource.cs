@@ -53,8 +53,11 @@ internal sealed class X11ScreenSource(X11Display display, bool sharedMemory = tr
                 for (var i = 0; i < count && list != 0; i++)
                 {
                     var info = Marshal.PtrToStructure<X11Native.XRRMonitorInfo>(list + (i * Marshal.SizeOf<X11Native.XRRMonitorInfo>()));
+                    // The id is the monitor's name atom (e.g. "HDMI-1"): it stays the same when another monitor is
+                    // unplugged, unlike the position in the list.
+                    var id = info.Name is > 0 and <= uint.MaxValue ? (uint)info.Name : (uint)(i + 1);
                     monitors.Add(new MonitorDescriptor(
-                        (uint)(i + 1), (i + 1).ToString(CultureInfo.InvariantCulture), info.X, info.Y, info.Width, info.Height, info.Primary != 0));
+                        id, (i + 1).ToString(CultureInfo.InvariantCulture), info.X, info.Y, info.Width, info.Height, info.Primary != 0));
                 }
             }
             catch (DllNotFoundException)
