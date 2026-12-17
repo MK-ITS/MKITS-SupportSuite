@@ -35,9 +35,10 @@ public sealed class X11Tests(XvfbFixture xvfb)
         using var shared = new X11ScreenSource(display);
         using var plain = new X11ScreenSource(display, sharedMemory: false);
 
-        var viaShm = shared.Capture(1, 80, CancellationToken.None);
-        var again = shared.Capture(1, 80, CancellationToken.None); // the same segment, reused
-        var viaGetImage = plain.Capture(1, 80, CancellationToken.None);
+        var id = shared.GetMonitors()[0].Id; // the monitor's name atom, not a list position
+        var viaShm = shared.Capture(id, 80, CancellationToken.None);
+        var again = shared.Capture(id, 80, CancellationToken.None); // the same segment, reused
+        var viaGetImage = plain.Capture(id, 80, CancellationToken.None);
 
         Assert.True(shared.UsesSharedMemory); // Xvfb offers MIT-SHM to local clients
         Assert.False(plain.UsesSharedMemory);
@@ -51,7 +52,7 @@ public sealed class X11Tests(XvfbFixture xvfb)
     {
         using var screen = new X11ScreenSource(xvfb.RequireDisplay());
 
-        Assert.Null(screen.Capture(99, 60, CancellationToken.None));
+        Assert.Null(screen.Capture(uint.MaxValue - 1, 60, CancellationToken.None)); // no such name atom
     }
 
     [Fact]

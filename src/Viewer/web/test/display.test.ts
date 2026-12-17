@@ -2,7 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 import { describe, expect, it } from "vitest";
-import { buttonMask, contentBox, modifierBits, normalize, qualityFor } from "../src/display";
+import { buttonMask, contentBox, modifierBits, normalize, qualityFor, shownMonitor } from "../src/display";
 
 describe("display helpers", () => {
   it("normalizes canvas coordinates to 0..65535 and clamps", () => {
@@ -21,6 +21,15 @@ describe("display helpers", () => {
   it("maps modifiers and buttons", () => {
     expect(modifierBits({ shiftKey: true, ctrlKey: true, altKey: false, metaKey: true })).toBe(11);
     expect(buttonMask(1 | 2 | 64)).toBe(3);
+  });
+
+  it("keeps the shown monitor while it exists, otherwise falls back to the primary", () => {
+    const both = [{ id: 1, primary: true }, { id: 2, primary: false }];
+    expect(shownMonitor(both, 0)).toBe(1); // joining
+    expect(shownMonitor(both, 2)).toBe(2); // still there
+    expect(shownMonitor([{ id: 1, primary: true }], 2)).toBe(1); // unplugged
+    expect(shownMonitor([{ id: 3, primary: false }], 2)).toBe(3); // no primary reported
+    expect(shownMonitor([], 2)).toBe(0); // screen not available (locked)
   });
 
   it("maps quality presets and falls back to balanced", () => {

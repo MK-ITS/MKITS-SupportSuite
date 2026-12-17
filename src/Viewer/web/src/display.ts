@@ -49,6 +49,14 @@ export function buttonMask(browserButtons: number): number {
 export type QualityPreset = "speed" | "balanced" | "best";
 
 /** Frame rate and image quality of a preset; unknown values fall back to "balanced". */
+/** The monitor to show after a new list: the current one if it still exists, otherwise the primary (as the agent does). */
+export function shownMonitor(monitors: readonly { id: number; primary: boolean }[], current: number): number {
+  if (monitors.some((m) => m.id === current)) {
+    return current;
+  }
+  return (monitors.find((m) => m.primary) ?? monitors[0])?.id ?? 0;
+}
+
 export function qualityFor(preset: string): { maxFps: number; preferQuality: boolean } {
   switch (preset) {
     case "speed":
@@ -91,11 +99,13 @@ export class RemoteDisplay {
     this.attachInput();
   }
 
-  setMonitors(monitors: Monitor[]): void {
-    const primary = monitors.find((m) => m.primary) ?? monitors[0];
-    if (primary && this.monitorId === 0) {
-      this.monitorId = primary.id;
-    }
+  /**
+   * A new monitor list (on join, or after a monitor was plugged in or out). Keeps the shown monitor if it still exists –
+   * otherwise the agent switched to the primary one, and so does the viewer. Returns the monitor now shown.
+   */
+  setMonitors(monitors: Monitor[]): number {
+    this.monitorId = shownMonitor(monitors, this.monitorId);
+    return this.monitorId;
   }
 
   selectMonitor(id: number): void {

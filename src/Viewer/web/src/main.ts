@@ -186,12 +186,12 @@ function start(): void {
       }
       case "monitorList": {
         const list = payload.body.value.monitors;
-        display.setMonitors(list);
+        const shown = display.setMonitors(list);
         monitors.replaceChildren(...list.map((m) => {
           const option = document.createElement("option");
           option.value = String(m.id);
           option.textContent = `${t("Viewer_Monitor")} ${m.name}${m.primary ? ` (${t("Viewer_Primary")})` : ""} – ${m.width}×${m.height}`;
-          option.selected = m.primary;
+          option.selected = m.id === shown;
           return option;
         }));
         monitors.hidden = list.length < 2;

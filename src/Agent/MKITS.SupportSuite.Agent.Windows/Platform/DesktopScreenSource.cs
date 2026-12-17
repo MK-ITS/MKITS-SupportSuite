@@ -157,7 +157,7 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
         Screen.AllScreens
             .Select((screen, index) => new DesktopDisplay(
                 new MonitorDescriptor(
-                    (uint)(index + 1),
+                    StableId(screen.DeviceName, index),
                     (index + 1).ToString(CultureInfo.InvariantCulture), // the viewer shows "primary" itself (localized)
                     screen.Bounds.Left,
                     screen.Bounds.Top,
@@ -166,6 +166,26 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
                     screen.Primary),
                 screen.DeviceName))
             .ToList();
+
+    /// <summary>
+    /// The monitor's id from its device name (<c>\\.\DISPLAY3</c> → 3): unlike the position in the list it stays the same
+    /// when another monitor is unplugged, so a viewer never silently ends up watching a different screen.
+    /// </summary>
+    internal static uint StableId(string deviceName, int index)
+    {
+        var end = deviceName.Length;
+        var start = end;
+        while (start > 0 && char.IsAsciiDigit(deviceName[start - 1]))
+        {
+            start--;
+        }
+
+        return start < end
+            && uint.TryParse(deviceName.AsSpan(start, end - start), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+            && number > 0
+                ? number
+                : (uint)(index + 1);
+    }
 
     /// <summary>The current image of a monitor, from the first grabber that can deliver it (caller holds the lock).</summary>
     private FrameBuffer? Grab(uint monitorId)

@@ -119,6 +119,37 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task MonitorUnplugged_ViewerMovesToThePrimary_AndGetsTheNewList()
+    {
+        await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await _streamer.HandleAsync(_context, "v1", new SessionPayload { SelectMonitor = new SelectMonitor { MonitorId = 2 } }, CancellationToken.None);
+        await TickAsync();
+        Assert.Equal(2u, _context.Frames("v1")[^1].MonitorId);
+
+        _screen.Monitors.RemoveAll(m => m.Id == 2); // the right-hand monitor was unplugged
+        await TickAsync(ScreenStreamer.MonitorCheckInterval);
+
+        var lists = _context.Sent.Where(s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.MonitorList).ToList();
+        Assert.Equal(2, lists.Count); // on joining, and after the change
+        Assert.Single(lists[^1].Payload.MonitorList.Monitors);
+        Assert.Equal(1u, _context.Frames("v1")[^1].MonitorId); // not a frozen picture of a missing monitor
+    }
+
+    [Fact]
+    public async Task UnchangedMonitors_SendNoNewList()
+    {
+        await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+
+        for (var i = 0; i < 5; i++)
+        {
+            _screen.Content++;
+            await TickAsync(ScreenStreamer.MonitorCheckInterval);
+        }
+
+        Assert.Single(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.MonitorList);
+    }
+
+    [Fact]
     public async Task SelectMonitor_SwitchesMonitor_UnknownIsIgnored()
     {
         await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
