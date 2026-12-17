@@ -68,6 +68,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private readonly TextBlock _fileProgress = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly List<uint> _monitorIds = [];
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly HeldInput _held = new();
     private Bitmap? _frame;
     private uint _monitorId;
     private bool _streaming;
@@ -174,6 +175,11 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         };
         _stage.KeyDown += (_, e) => SendKey(e, down: true);
         _stage.KeyUp += (_, e) => SendKey(e, down: false);
+
+        // Releases that will never arrive: focus moved elsewhere, or the pointer capture was taken away.
+        _stage.LostFocus += (_, _) => ReleaseHeld(keys: true);
+        Deactivated += (_, _) => ReleaseHeld(keys: true);
+        _stage.PointerCaptureLost += (_, _) => ReleaseHeld(keys: false);
 
         Opened += async (_, _) => await RunAsync();
         Closed += (_, _) => Dispose();
@@ -479,6 +485,10 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         var box = InputMapping.ContentBox(_stage.Bounds.Width, _stage.Bounds.Height, image.Width, image.Height);
         var (x, y) = InputMapping.Normalize(position.X - box.Left, position.Y - box.Top, box.Width, box.Height);
         var buttons = e.GetCurrentPoint(_stage).Properties;
+        var mask = InputMapping.ButtonMask(
+            buttons.IsLeftButtonPressed, buttons.IsRightButtonPressed, buttons.IsMiddleButtonPressed,
+            buttons.IsXButton1Pressed, buttons.IsXButton2Pressed);
+        _held.Pointer(x, y, mask);
         return new SessionPayload
         {
             PointerEvent = new PointerEvent
@@ -486,9 +496,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
                 MonitorId = _monitorId,
                 X = x,
                 Y = y,
-                Buttons = InputMapping.ButtonMask(
-                    buttons.IsLeftButtonPressed, buttons.IsRightButtonPressed, buttons.IsMiddleButtonPressed,
-                    buttons.IsXButton1Pressed, buttons.IsXButton2Pressed),
+                Buttons = mask,
                 WheelX = wheelX,
                 WheelY = wheelY,
             },
@@ -531,6 +539,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             return;
         }
 
+        _held.Key(code, down);
         var modifiers = e.KeyModifiers;
         Send(new SessionPayload
         {
@@ -545,6 +554,25 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             },
         });
         e.Handled = true; // Tab, arrows, Alt+… go to the remote computer, not to this window
+    }
+
+    /// <summary>Sends a release for every button and, with <paramref name="keys"/>, every key still pressed (see <see cref="HeldInput"/>).</summary>
+    private void ReleaseHeld(bool keys)
+    {
+        var release = _held.Release(keys);
+        foreach (var code in release.Keys)
+        {
+            Send(new SessionPayload { KeyEvent = new KeyEvent { Code = code, Down = false } });
+        }
+
+        if (release.Pointer is { } position)
+        {
+            FlushMove(); // keep the order: the last move, then the release at that position
+            Send(new SessionPayload
+            {
+                PointerEvent = new PointerEvent { MonitorId = _monitorId, X = position.X, Y = position.Y },
+            });
+        }
     }
 
     private Button SpecialKeyButton(string label, SpecialKeyKind kind)

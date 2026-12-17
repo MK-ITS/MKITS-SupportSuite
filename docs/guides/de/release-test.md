@@ -55,6 +55,8 @@ Passwörtern.
   Richtungen: Sie kommt vollständig an, die Sitzung bleibt verbunden; Abbrechen oder Trennen mittendrin meldet die
   Datei auf beiden Seiten als fehlgeschlagen.
 - [ ] Im *Terminal* trennt ein Befehl mit sehr viel Ausgabe (z. B. `Get-ChildItem C:\ -Recurse`) den Viewer nicht.
+- [ ] Mit Alt+Tab vom Viewer wegwechseln (Browser- und Desktop-Viewer), zurückkehren und auf dem entfernten Computer in
+  einen Editor klicken: Der Klick ist ein normaler Klick (Alt bleibt nicht gedrückt).
 
 ## 3. Adhoc-Sitzung – Linux
 

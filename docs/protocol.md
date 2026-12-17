@@ -131,6 +131,8 @@ when the viewer closes it or leaves.
 
 **Keyboard:** `code` is the physical key (W3C `KeyboardEvent.code`, e.g. `KeyA`), `key` the produced character. The agent injects scan codes for `code` by default; text mode (unicode injection of `key`) is used when layouts differ.
 
+**Held keys and buttons:** a viewer that loses focus (another window or tab, Alt+Tab) or the pointer capture never sees the matching release, so it sends a release (`KeyEvent{down=false}`, `PointerEvent{buttons=0}`) for everything it reported as pressed. A lost pointer capture releases only the buttons, never a held modifier. The agent ignores releases of keys it does not hold, and releases everything a viewer holds when that viewer leaves.
+
 ## 6. End-to-end encryption
 
 > Reference implementation: [`Common/Crypto/SessionCrypto.cs`](../src/Common/MKITS.SupportSuite.Common/Crypto/SessionCrypto.cs) (used by agents and the desktop viewer; the browser viewer mirrors it with WebCrypto). The shared secret is the raw ECDH x-coordinate (= WebCrypto `deriveBits`). In the HKDF `info` and the security-code input, concatenations (`||`) are length-prefixed (4-byte big-endian length before each part). The AES-GCM nonce (`channel` u32 BE ‖ `sequence` u64 BE, 12 bytes) and associated data (UTF-8 `session_id` ‖ `channel` u32 BE ‖ `sequence` u64 BE) are plain fixed-width concatenations without prefixes. The security code is `uint32_be(SHA-256("mkits/v0/sas" || session_id || agent_pub || viewer_pub)[0..4]) mod 10^6`, shown as `123 456`.

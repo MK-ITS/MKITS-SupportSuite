@@ -48,6 +48,8 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
   completely, the session stays connected; cancelling or disconnecting midway reports the file as failed on both sides.
 - [ ] In the *Terminal*, a command with a lot of output (e.g. `Get-ChildItem C:\ -Recurse`) does not disconnect the
   viewer.
+- [ ] Switch away from the viewer with Alt+Tab (browser and desktop viewer), come back and click into an editor on the
+  remote computer: the click is a normal click (Alt is not stuck).
 
 ## 3. Ad-hoc session – Linux
 

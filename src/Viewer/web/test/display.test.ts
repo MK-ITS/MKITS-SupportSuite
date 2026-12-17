@@ -2,7 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 import { describe, expect, it } from "vitest";
-import { buttonMask, contentBox, modifierBits, normalize, qualityFor, shownMonitor } from "../src/display";
+import { buttonMask, contentBox, HeldInput, modifierBits, normalize, qualityFor, shownMonitor } from "../src/display";
 
 describe("display helpers", () => {
   it("normalizes canvas coordinates to 0..65535 and clamps", () => {
@@ -37,5 +37,35 @@ describe("display helpers", () => {
     expect(qualityFor("balanced")).toEqual({ maxFps: 15, preferQuality: false });
     expect(qualityFor("best")).toEqual({ maxFps: 30, preferQuality: true });
     expect(qualityFor("<script>")).toEqual(qualityFor("balanced"));
+  });
+});
+
+describe("HeldInput", () => {
+  it("returns the keys and the button still pressed, then forgets them", () => {
+    const held = new HeldInput();
+    held.key("AltLeft", true);
+    held.key("KeyA", true);
+    held.key("KeyA", false);
+    held.pointer(100, 200, 1);
+
+    expect(held.release(true)).toEqual({ keys: ["AltLeft"], pointer: { x: 100, y: 200 } });
+    expect(held.release(true)).toEqual({ keys: [], pointer: null });
+  });
+
+  it("keeps the keys when only the pointer was lost (Shift+click)", () => {
+    const held = new HeldInput();
+    held.key("ShiftLeft", true);
+    held.pointer(5, 6, 1);
+
+    expect(held.release(false)).toEqual({ keys: [], pointer: { x: 5, y: 6 } });
+    expect(held.release(true)).toEqual({ keys: ["ShiftLeft"], pointer: null });
+  });
+
+  it("has nothing to release after a normal click", () => {
+    const held = new HeldInput();
+    held.pointer(1, 1, 1);
+    held.pointer(1, 1, 0);
+
+    expect(held.release(false).pointer).toBeNull();
   });
 });

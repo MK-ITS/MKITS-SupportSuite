@@ -38,7 +38,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - Screen with H.264 (WebCodecs) or JPEG, monitor selection, picture quality, 1:1 view, mouse and keyboard, special
   keys. Large images (4K screens, busy keyframes) are sent in parts instead of interrupting the connection. Plugging a
   monitor in or out, or changing its resolution, updates the monitor list; a viewer of a removed monitor switches to the
-  primary one. A connection
+  primary one. Keys and mouse buttons held while the viewer loses focus (Alt+Tab, another browser tab) are released on
+  the remote computer instead of staying pressed. A connection
   that silently died (network switch, sleeping laptop) is reported within 90 s instead of showing a frozen picture, and
   the viewer reconnects by itself (fresh ticket, for up to three minutes).
 - Chat, file transfer both ways, clipboard, terminals (user and admin); a command with a flood of output waits for
@@ -50,7 +51,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 
 - **MKITS Viewer** for Windows and Linux (x86_64, arm64), started from the web UI with a one-time `mkits-viewer://`
   link (no separate login), trust prompt per server; screen, input, monitors, quality, special keys, chat, files and
-  clipboard. Downloads on the *Sessions* page and as release assets (ADR-0032).
+  clipboard (held keys and buttons are released when the window loses focus, as in the browser viewer). Downloads on
+  the *Sessions* page and as release assets (ADR-0032).
 
 ### Windows client and agent
 
