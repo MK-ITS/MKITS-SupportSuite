@@ -85,7 +85,7 @@ Handshake timeouts: `Hello` within 10 s after the upgrade, `Authenticate` within
 | 3 | `DISPLAY` | both | `MonitorList` (on joining, and again when monitors are plugged in or out or change resolution – a viewer whose monitor is gone is switched to the primary one), `SelectMonitor`, `QualitySettings`, `FrameAck` (flow control) |
 | 4 | `CLIPBOARD` | both | `ClipboardText` (UTF-8, at most what fits into one message); files via channel 5 |
 | 5 | `FILE` | both | `FileOffer`, `FileDecision{accepted}`, `FileChunk` (64 KiB), `FileComplete{sha256}`, `FileCancel`, `FileAck{received}` |
-| 6 | `CHAT` | both | `ChatMessage{author, text, timestamp}` |
+| 6 | `CHAT` | both | `ChatMessage{author, text, timestamp}`. The agent shows a viewer's message under the server's name for that viewer (`ViewerJoined.display_name`), not under `author`, and with the arrival time |
 | 7 | `SHELL` | both | `ShellOpen{type, cols, rows, elevated}`, `ShellData`, `ShellResize`, `ShellExit{code}`, `ShellAck{received}` – `elevated` asks for administrator/root rights (ADR-0028); refused with code -1 if the agent cannot elevate |
 
 **Routing rules (enforced by the relay):**

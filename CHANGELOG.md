@@ -42,7 +42,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   the remote computer instead of staying pressed, also after a fast drag. A connection
   that silently died (network switch, sleeping laptop) is reported within 90 s instead of showing a frozen picture, and
   the viewer reconnects by itself (fresh ticket, for up to three minutes).
-- Chat, file transfer both ways, clipboard, terminals (user and admin); a command with a flood of output waits for
+- Chat (the customer sees each supporter's account name, which a viewer cannot change), file transfer both ways,
+  clipboard, terminals (user and admin); a command with a flood of output waits for
   the supporter's browser instead of overflowing the relay. A transfer that the other side cancels (also
   after accepting, e.g. disk full) or that a connection loss interrupts is reported as failed on both sides; partly
   received files are deleted. File transfers adapt to the slower side's connection instead of overflowing the relay.

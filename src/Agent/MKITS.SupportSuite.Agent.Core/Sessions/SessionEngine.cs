@@ -79,6 +79,9 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     public ViewerPermissions PermissionsOf(string viewerId) =>
         _viewers.TryGetValue(viewerId, out var viewer) ? viewer.Permissions : ViewerPermissions.None;
 
+    /// <inheritdoc />
+    public string? DisplayNameOf(string viewerId) => _viewers.TryGetValue(viewerId, out var viewer) ? viewer.DisplayName : null;
+
     /// <summary>The connection frames are sent on (replaced after a reconnect).</summary>
     public void Attach(FrameSocket socket) => _socket = socket;
 

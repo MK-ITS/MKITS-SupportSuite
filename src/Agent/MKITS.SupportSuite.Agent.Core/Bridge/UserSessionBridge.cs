@@ -189,7 +189,11 @@ public sealed class UserSessionBridge(
     public Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)
     {
         _context = context;
-        return SendAsync(BridgeProtocol.Build(BridgeMessageType.ViewerReady, w => w.Write(viewerId)));
+        return SendAsync(BridgeProtocol.Build(BridgeMessageType.ViewerReady, w =>
+        {
+            w.Write(viewerId);
+            w.Write(context.DisplayNameOf(viewerId) ?? string.Empty); // the chat shows this name, not the one a viewer claims
+        }));
     }
 
     public void OnViewerGone(string viewerId) =>

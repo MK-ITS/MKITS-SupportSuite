@@ -17,10 +17,14 @@ public sealed class BridgeClient(Stream stream, IAgentUserInterface ui, IReadOnl
 {
     private readonly ConcurrentDictionary<int, CancellationTokenSource> _consentQuestions = new();
     private readonly SemaphoreSlim _writeLock = new(1, 1);
-    private readonly ConcurrentDictionary<string, byte> _readyViewers = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _readyViewers = new(StringComparer.Ordinal); // id → server's name
 
     /// <inheritdoc />
     public IReadOnlyCollection<string> ReadyViewerIds => _readyViewers.Keys.ToList();
+
+    /// <inheritdoc />
+    public string? DisplayNameOf(string viewerId) =>
+        _readyViewers.TryGetValue(viewerId, out var name) && name.Length > 0 ? name : null;
 
     /// <summary>Runs until the service closes the connection (session over) or the token is cancelled.</summary>
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -94,7 +98,9 @@ public sealed class BridgeClient(Stream stream, IAgentUserInterface ui, IReadOnl
                 break;
             case BridgeMessageType.ViewerReady:
                 var ready = BridgeProtocol.ReadString(reader);
-                _readyViewers[ready] = 0;
+
+                // The name was added later: a service from before sends none.
+                _readyViewers[ready] = reader.BaseStream.Position < reader.BaseStream.Length ? BridgeProtocol.ReadString(reader) : string.Empty;
                 foreach (var handler in handlers)
                 {
                     await handler.OnViewerReadyAsync(this, ready, cancellationToken).ConfigureAwait(false);

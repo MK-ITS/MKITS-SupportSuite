@@ -84,4 +84,10 @@ public interface ISessionContext
     /// that do not know the permissions, have none.
     /// </summary>
     Common.Protocol.ViewerPermissions PermissionsOf(string viewerId) => Common.Protocol.ViewerPermissions.None;
+
+    /// <summary>
+    /// The viewer's name as the server reported it (<c>ViewerJoined.display_name</c>, from the supporter's account), or
+    /// <c>null</c> if unknown. Names a viewer puts into its own payloads are claims; this one is not.
+    /// </summary>
+    string? DisplayNameOf(string viewerId) => null;
 }

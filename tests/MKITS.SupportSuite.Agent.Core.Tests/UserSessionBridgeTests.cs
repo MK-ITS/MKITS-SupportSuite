@@ -48,9 +48,12 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     public async Task Session_ForwardsUserChannels_BothWays_AndKeepsVideoInTheService()
     {
         await StartSessionAsync();
+        _context.DisplayNames["v1"] = "Sam Supporter";
 
         await _bridge.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
         await Eventually(() => _client!.ReadyViewerIds.Contains("v1"));
+        Assert.Equal("Sam Supporter", _client!.DisplayNameOf("v1")); // the chat in the user session shows the server's name
+        Assert.Null(_client.DisplayNameOf("v2"));
 
         // video stays in the service
         await _bridge.HandleAsync(_context, "v1", new SessionPayload { VideoFrame = new VideoFrame() }, CancellationToken.None);

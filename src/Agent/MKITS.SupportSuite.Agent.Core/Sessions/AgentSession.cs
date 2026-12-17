@@ -138,6 +138,9 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
     public Common.Protocol.ViewerPermissions PermissionsOf(string viewerId) => _engine.PermissionsOf(viewerId);
 
     /// <inheritdoc />
+    public string? DisplayNameOf(string viewerId) => _engine.DisplayNameOf(viewerId);
+
+    /// <inheritdoc />
     public Task SendAsync(string? viewerId, SessionPayload payload, CancellationToken cancellationToken) =>
         _engine.SendAsync(viewerId, payload, cancellationToken);
 

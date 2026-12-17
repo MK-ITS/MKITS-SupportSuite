@@ -12,6 +12,12 @@ interface SessionContext {
 
     /** The ready viewers that may receive [payload] (keys exchanged, permission for its channel). */
     fun recipientsOf(payload: SessionPayload): List<String> = emptyList()
+
+    /**
+     * The viewer's name as the server reported it (`ViewerJoined.display_name`, from the supporter's account), or `null`
+     * if unknown. Names a viewer puts into its own payloads are claims; this one is not.
+     */
+    fun displayNameOf(viewerId: String): String? = null
 }
 
 /** A feature (chat, later screen, input, files): gets the decrypted payloads of its channels. */
