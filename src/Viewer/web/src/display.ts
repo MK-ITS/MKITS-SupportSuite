@@ -87,7 +87,7 @@ export class HeldInput {
     }
   }
 
-  pointer(x: number, y: number, buttons: number): void {
+  mouse(x: number, y: number, buttons: number): void {
     this.x = x;
     this.y = y;
     this.buttons = buttons;
@@ -97,8 +97,8 @@ export class HeldInput {
    * The keys still pressed (only with `keys`; a lost pointer capture must not release a Shift held for Shift+click) and,
    * if a button is pressed, the position to release it at. Clears what it returns.
    */
-  release(keys: boolean): { keys: string[]; pointer: { x: number; y: number } | null } {
-    const result = { keys: keys ? [...this.keys] : [], pointer: this.buttons !== 0 ? { x: this.x, y: this.y } : null };
+  release(keys: boolean): { keys: string[]; releaseAt: { x: number; y: number } | null } {
+    const result = { keys: keys ? [...this.keys] : [], releaseAt: this.buttons !== 0 ? { x: this.x, y: this.y } : null };
     if (keys) {
       this.keys.clear();
     }
@@ -217,7 +217,7 @@ export class RemoteDisplay {
       const box = contentBox(rect.width, rect.height, canvas.width, canvas.height);
       const { x, y } = normalize(e.clientX - rect.left - box.left, e.clientY - rect.top - box.top, box.width, box.height);
       const buttons = buttonMask(e.buttons);
-      this.held.pointer(x, y, buttons);
+      this.held.mouse(x, y, buttons);
       return create(SessionPayloadSchema, {
         body: { case: "pointerEvent", value: { monitorId: this.monitorId, x, y, buttons, wheelX, wheelY } },
       });
@@ -241,15 +241,18 @@ export class RemoteDisplay {
     canvas.addEventListener("pointerdown", (e) => {
       canvas.focus();
       canvas.setPointerCapture(e.pointerId);
+      this.flushMove(performance.now()); // a queued move must not arrive after this press or release
       this.send(pointer(e));
       e.preventDefault();
     });
     canvas.addEventListener("pointerup", (e) => {
+      this.flushMove(performance.now()); // a queued move with the button still down would otherwise press it again
       this.send(pointer(e));
       e.preventDefault();
     });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     canvas.addEventListener("wheel", (e) => {
+      this.flushMove(performance.now());
       const notches = (delta: number) => (delta === 0 ? 0 : -Math.sign(delta) * Math.max(1, Math.round(Math.abs(delta) / 100)));
       this.send(pointer(e as unknown as PointerEvent, notches(e.deltaY), -notches(e.deltaX)));
       e.preventDefault();
@@ -282,16 +285,16 @@ export class RemoteDisplay {
 
   /** Sends a release for every button and, with `keys`, every key still pressed (see {@link HeldInput}). */
   private releaseHeld(keys: boolean): void {
-    const { keys: codes, pointer } = this.held.release(keys);
+    const { keys: codes, releaseAt } = this.held.release(keys);
     for (const code of codes) {
       this.send(create(SessionPayloadSchema, {
         body: { case: "keyEvent", value: { code, key: "", down: false, modifiers: 0, textMode: false } },
       }));
     }
-    if (pointer) {
-      this.flushMove(performance.now()); // keep the order: the last move, then the release at that position
+    this.flushMove(performance.now()); // a queued move goes out first, never after the release
+    if (releaseAt) {
       this.send(create(SessionPayloadSchema, {
-        body: { case: "pointerEvent", value: { monitorId: this.monitorId, x: pointer.x, y: pointer.y, buttons: 0, wheelX: 0, wheelY: 0 } },
+        body: { case: "pointerEvent", value: { monitorId: this.monitorId, x: releaseAt.x, y: releaseAt.y, buttons: 0, wheelX: 0, wheelY: 0 } },
       }));
     }
   }

@@ -29,7 +29,7 @@ public sealed class HeldInput
         }
     }
 
-    public void Pointer(uint x, uint y, uint buttons)
+    public void Mouse(uint x, uint y, uint buttons)
     {
         _x = x;
         _y = y;
@@ -56,5 +56,5 @@ public sealed class HeldInput
 
 /// <summary>What <see cref="HeldInput.Release"/> found still pressed.</summary>
 /// <param name="Keys">Key codes to send a release for.</param>
-/// <param name="Pointer">Where to send a pointer event without buttons, or <c>null</c> if no button is pressed.</param>
-public sealed record HeldRelease(IReadOnlyList<string> Keys, (uint X, uint Y)? Pointer);
+/// <param name="ReleaseAt">Where to send a pointer event without buttons, or <c>null</c> if no button is pressed.</param>
+public sealed record HeldRelease(IReadOnlyList<string> Keys, (uint X, uint Y)? ReleaseAt);

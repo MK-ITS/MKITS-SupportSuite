@@ -46,26 +46,26 @@ describe("HeldInput", () => {
     held.key("AltLeft", true);
     held.key("KeyA", true);
     held.key("KeyA", false);
-    held.pointer(100, 200, 1);
+    held.mouse(100, 200, 1);
 
-    expect(held.release(true)).toEqual({ keys: ["AltLeft"], pointer: { x: 100, y: 200 } });
-    expect(held.release(true)).toEqual({ keys: [], pointer: null });
+    expect(held.release(true)).toEqual({ keys: ["AltLeft"], releaseAt: { x: 100, y: 200 } });
+    expect(held.release(true)).toEqual({ keys: [], releaseAt: null });
   });
 
   it("keeps the keys when only the pointer was lost (Shift+click)", () => {
     const held = new HeldInput();
     held.key("ShiftLeft", true);
-    held.pointer(5, 6, 1);
+    held.mouse(5, 6, 1);
 
-    expect(held.release(false)).toEqual({ keys: [], pointer: { x: 5, y: 6 } });
-    expect(held.release(true)).toEqual({ keys: ["ShiftLeft"], pointer: null });
+    expect(held.release(false)).toEqual({ keys: [], releaseAt: { x: 5, y: 6 } });
+    expect(held.release(true)).toEqual({ keys: ["ShiftLeft"], releaseAt: null });
   });
 
   it("has nothing to release after a normal click", () => {
     const held = new HeldInput();
-    held.pointer(1, 1, 1);
-    held.pointer(1, 1, 0);
+    held.mouse(1, 1, 1);
+    held.mouse(1, 1, 0);
 
-    expect(held.release(false).pointer).toBeNull();
+    expect(held.release(false).releaseAt).toBeNull();
   });
 });

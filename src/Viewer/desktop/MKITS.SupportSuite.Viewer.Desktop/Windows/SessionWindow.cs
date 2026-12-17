@@ -158,17 +158,20 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         _stage.PointerPressed += (_, e) =>
         {
             _stage.Focus();
+            FlushMove(); // a queued move must not arrive after this press or release
             SendPointer(e, 0, 0);
             e.Handled = true;
         };
         _stage.PointerReleased += (_, e) =>
         {
+            FlushMove(); // a queued move with the button still down would otherwise press it again
             SendPointer(e, 0, 0);
             e.Handled = true;
         };
         _stage.PointerMoved += (_, e) => QueueMove(e);
         _stage.PointerWheelChanged += (_, e) =>
         {
+            FlushMove();
             // Avalonia: Delta.Y > 0 scrolls up (as the protocol), Delta.X > 0 scrolls left (the protocol: right).
             SendPointer(e, InputMapping.WheelNotches(-e.Delta.X), InputMapping.WheelNotches(e.Delta.Y));
             e.Handled = true;
@@ -488,7 +491,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         var mask = InputMapping.ButtonMask(
             buttons.IsLeftButtonPressed, buttons.IsRightButtonPressed, buttons.IsMiddleButtonPressed,
             buttons.IsXButton1Pressed, buttons.IsXButton2Pressed);
-        _held.Pointer(x, y, mask);
+        _held.Mouse(x, y, mask);
         return new SessionPayload
         {
             PointerEvent = new PointerEvent
@@ -565,9 +568,9 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             Send(new SessionPayload { KeyEvent = new KeyEvent { Code = code, Down = false } });
         }
 
-        if (release.Pointer is { } position)
+        FlushMove(); // a queued move goes out first, never after the release
+        if (release.ReleaseAt is { } position)
         {
-            FlushMove(); // keep the order: the last move, then the release at that position
             Send(new SessionPayload
             {
                 PointerEvent = new PointerEvent { MonitorId = _monitorId, X = position.X, Y = position.Y },

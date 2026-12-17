@@ -14,15 +14,15 @@ public sealed class HeldInputTests
         held.Key("AltLeft", down: true);
         held.Key("KeyA", down: true);
         held.Key("KeyA", down: false);
-        held.Pointer(100, 200, 1);
+        held.Mouse(100, 200, 1);
 
         var release = held.Release(keys: true);
 
         Assert.Equal("AltLeft", Assert.Single(release.Keys));
-        Assert.Equal<(uint, uint)?>((100u, 200u), release.Pointer);
+        Assert.Equal<(uint, uint)?>((100u, 200u), release.ReleaseAt);
         var again = held.Release(keys: true);
         Assert.Empty(again.Keys);
-        Assert.Null(again.Pointer);
+        Assert.Null(again.ReleaseAt);
     }
 
     [Fact]
@@ -30,12 +30,12 @@ public sealed class HeldInputTests
     {
         var held = new HeldInput();
         held.Key("ShiftLeft", down: true);
-        held.Pointer(5, 6, 1);
+        held.Mouse(5, 6, 1);
 
         var pointerOnly = held.Release(keys: false);
 
         Assert.Empty(pointerOnly.Keys);
-        Assert.Equal<(uint, uint)?>((5u, 6u), pointerOnly.Pointer);
+        Assert.Equal<(uint, uint)?>((5u, 6u), pointerOnly.ReleaseAt);
         Assert.Equal("ShiftLeft", Assert.Single(held.Release(keys: true).Keys));
     }
 
@@ -43,9 +43,9 @@ public sealed class HeldInputTests
     public void Release_AfterANormalClick_HasNoPointer()
     {
         var held = new HeldInput();
-        held.Pointer(1, 1, 1);
-        held.Pointer(1, 1, 0);
+        held.Mouse(1, 1, 1);
+        held.Mouse(1, 1, 0);
 
-        Assert.Null(held.Release(keys: false).Pointer);
+        Assert.Null(held.Release(keys: false).ReleaseAt);
     }
 }

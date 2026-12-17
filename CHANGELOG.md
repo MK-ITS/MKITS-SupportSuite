@@ -39,7 +39,7 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   keys. Large images (4K screens, busy keyframes) are sent in parts instead of interrupting the connection. Plugging a
   monitor in or out, or changing its resolution, updates the monitor list; a viewer of a removed monitor switches to the
   primary one. Keys and mouse buttons held while the viewer loses focus (Alt+Tab, another browser tab) are released on
-  the remote computer instead of staying pressed. A connection
+  the remote computer instead of staying pressed, also after a fast drag. A connection
   that silently died (network switch, sleeping laptop) is reported within 90 s instead of showing a frozen picture, and
   the viewer reconnects by itself (fresh ticket, for up to three minutes).
 - Chat, file transfer both ways, clipboard, terminals (user and admin); a command with a flood of output waits for
