@@ -14,7 +14,9 @@ class ChatHandler(private val onMessage: (author: String, text: String) -> Unit)
     override suspend fun handle(context: SessionContext, viewerId: String, payload: SessionPayload) {
         this.context = context
         if (payload.bodyCase == SessionPayload.BodyCase.CHAT_MESSAGE) {
-            onMessage(payload.chatMessage.author.take(MAX_AUTHOR), payload.chatMessage.text.take(MAX_TEXT))
+            // The server's name for this viewer: a viewer could otherwise sign as another supporter or as the app itself.
+            val author = context.displayNameOf(viewerId) ?: payload.chatMessage.author
+            onMessage(author.take(MAX_AUTHOR), payload.chatMessage.text.take(MAX_TEXT))
         }
     }
 

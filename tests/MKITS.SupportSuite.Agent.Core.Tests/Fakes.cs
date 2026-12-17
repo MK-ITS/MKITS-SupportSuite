@@ -21,6 +21,11 @@ public sealed class RecordingContext : ISessionContext
 
     public MKITS.SupportSuite.Common.Protocol.ViewerPermissions PermissionsOf(string viewerId) => Permissions;
 
+    /// <summary>Server-reported viewer names (<see cref="ISessionContext.DisplayNameOf"/>); empty = unknown.</summary>
+    public Dictionary<string, string> DisplayNames { get; } = new(StringComparer.Ordinal);
+
+    public string? DisplayNameOf(string viewerId) => DisplayNames.GetValueOrDefault(viewerId);
+
     /// <summary>Runs after each payload was recorded (lets a test react, e.g. answer while a file is streamed).</summary>
     public Func<string?, SessionPayload, Task>? AfterSend { get; set; }
 

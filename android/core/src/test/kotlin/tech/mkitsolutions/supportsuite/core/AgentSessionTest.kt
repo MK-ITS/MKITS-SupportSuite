@@ -57,7 +57,7 @@ class AgentSessionTest {
             val server = FakeConnection()
             val ui = RecordingUi(grant = true)
             val received = CompletableDeferred<String>()
-            val chat = ChatHandler { _, text -> received.complete(text) }
+            val chat = ChatHandler { author, text -> received.complete("$author: $text") }
             val session = AgentSession(options, connector { endpoint -> server.also { it.endpoint = endpoint } }, ui, listOf(chat))
             val run = async { session.run() }
 
@@ -97,10 +97,10 @@ class AgentSessionTest {
             val viewer = SessionCrypto.establish(E2ERole.VIEWER, viewerKey, sessionId, agentKey, viewerKey.publicKey)
             assertEquals(SessionCrypto.computeSecurityCode(sessionId, agentKey, viewerKey.publicKey), ui.securityCode.await())
 
-            // Chat from the viewer arrives; input is dropped (the viewer may only view).
+            // Chat from the viewer arrives under the server's name for it, not the one it claims; input is dropped (view only).
             server.push(data(viewer, SessionPayload.newBuilder().setKeyEvent(KeyEvent.newBuilder().setCode("KeyA").setDown(true)).build()))
-            server.push(data(viewer, SessionPayload.newBuilder().setChatMessage(ChatMessage.newBuilder().setText("hello phone")).build()))
-            assertEquals("hello phone", received.await())
+            server.push(data(viewer, SessionPayload.newBuilder().setChatMessage(ChatMessage.newBuilder().setAuthor("MKITS Support").setText("hello phone")).build()))
+            assertEquals("Sam: hello phone", received.await())
 
             // A payload above one relay message is not sent (the relay would close the connection).
             session.send("v1", SessionPayload.newBuilder().setChatMessage(ChatMessage.newBuilder().setText("x".repeat(ProtocolVersion.MAX_PAYLOAD_BYTES))).build())

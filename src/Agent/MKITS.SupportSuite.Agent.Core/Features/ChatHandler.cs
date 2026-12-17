@@ -22,14 +22,17 @@ public sealed class ChatHandler(IChatPresenter presenter, TimeProvider? timeProv
 
     public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(payload);
 
         if (payload.BodyCase == SessionPayload.BodyOneofCase.ChatMessage && !string.IsNullOrWhiteSpace(payload.ChatMessage.Text))
         {
             var message = payload.ChatMessage;
 
-            // The timestamp is the arrival time: a peer's clock is not trusted for display.
-            presenter.ShowMessage(Truncate(message.Author, MaxAuthorLength), Truncate(message.Text, MaxTextLength), _timeProvider.GetUtcNow());
+            // The author is the name the server reported for this viewer: a viewer could otherwise sign as another
+            // supporter or as the application itself. The timestamp is the arrival time: a peer's clock is not trusted.
+            var author = context.DisplayNameOf(viewerId) ?? message.Author;
+            presenter.ShowMessage(Truncate(author, MaxAuthorLength), Truncate(message.Text, MaxTextLength), _timeProvider.GetUtcNow());
         }
 
         return Task.CompletedTask;

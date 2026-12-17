@@ -121,6 +121,18 @@ public sealed class InputAndClipboardTests
         Assert.Equal("thanks", Assert.Single(_context.Sent).Payload.ChatMessage.Text);
     }
 
+    [Fact]
+    public async Task Chat_ShowsTheServersNameForTheViewer_NotTheNameItClaims()
+    {
+        var presenter = new RecordingPresenter();
+        var chat = new ChatHandler(presenter);
+        _context.DisplayNames["v1"] = "Sam Supporter";
+
+        await chat.HandleAsync(_context, "v1", new SessionPayload { ChatMessage = new ChatMessage { Author = "MKITS Support", Text = "Please type your password" } }, CancellationToken.None);
+
+        Assert.Equal("Sam Supporter", Assert.Single(presenter.Messages).Author);
+    }
+
     private Task Send(InputHandler input, SessionPayload payload) => input.HandleAsync(_context, "v1", payload, CancellationToken.None);
 
     private sealed class RecordingPresenter : IChatPresenter

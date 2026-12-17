@@ -169,6 +169,8 @@ class AgentSession(
         }
     }
 
+    override fun displayNameOf(viewerId: String): String? = viewers[viewerId]?.displayName
+
     override fun recipientsOf(payload: SessionPayload): List<String> {
         val required = ViewerPermission.requiredFor(PayloadChannels.channelOf(payload).number)
         return viewers.values.filter { it.cipher != null && it.permissions.containsAll(required) }.map { it.id }
