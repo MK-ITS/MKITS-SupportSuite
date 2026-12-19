@@ -11,7 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup Label="Common">
-    <PackageVersion Include="Google.Protobuf" Version="3.37.0" />
+    <PackageVersion Include="Google.Protobuf" Version="3.37.1" />
     <PackageVersion Include="Grpc.Tools" Version="2.86.0" />
   </ItemGroup>
 
