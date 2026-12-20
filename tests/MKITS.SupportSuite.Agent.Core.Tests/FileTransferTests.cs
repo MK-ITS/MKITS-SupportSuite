@@ -42,6 +42,8 @@ public sealed class FileTransferTests : IDisposable
     [InlineData("", "file")]
     [InlineData("...", "file")]
     [InlineData("tab\there", "tab_here")]
+    [InlineData("invoice\u202Efdp.exe", "invoice_fdp.exe")] // right-to-left override: would show as "invoiceexe.pdf"
+    [InlineData("a\u2066b\u200Fc", "a_b_c")]
     public void SanitizeFileName_RemovesDangerousParts(string input, string expected)
     {
         Assert.Equal(expected, FileTransferHandler.SanitizeFileName(input));

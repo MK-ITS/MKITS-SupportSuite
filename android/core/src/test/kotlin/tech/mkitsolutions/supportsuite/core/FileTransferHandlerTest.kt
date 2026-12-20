@@ -58,6 +58,7 @@ class FileTransferHandlerTest {
         assertEquals("evil.exe", TransferFiles.sanitizeFileName("C:\\Windows\\evil.exe"))
         assertEquals("a_b_.txt", TransferFiles.sanitizeFileName("a<b>.txt"))
         assertEquals("x_y", TransferFiles.sanitizeFileName("x\u0001y"))
+        assertEquals("invoice_fdp.exe", TransferFiles.sanitizeFileName("invoice\u202Efdp.exe")) // would show as "invoiceexe.pdf"
         assertEquals("_con.txt", TransferFiles.sanitizeFileName("con.txt"))
         assertEquals("file", TransferFiles.sanitizeFileName("..."))
         assertEquals("file", TransferFiles.sanitizeFileName(null))

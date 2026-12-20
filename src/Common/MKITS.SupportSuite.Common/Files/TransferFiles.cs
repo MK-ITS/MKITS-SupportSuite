@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Globalization;
 using System.Text;
 
 namespace MKITS.SupportSuite.Common.Files;
@@ -48,7 +49,9 @@ public static class TransferFiles
         var builder = new StringBuilder(candidate.Length);
         foreach (var c in candidate)
         {
-            builder.Append(char.IsControl(c) || c is '<' or '>' or ':' or '"' or '|' or '?' or '*' ? '_' : c);
+            // Format characters include the bidirectional overrides: "invoice\u202Efdp.exe" would show as "invoiceexe.pdf".
+            builder.Append(char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format
+                || c is '<' or '>' or ':' or '"' or '|' or '?' or '*' ? '_' : c);
         }
 
         var result = builder.ToString().Trim().TrimEnd('.', ' ');

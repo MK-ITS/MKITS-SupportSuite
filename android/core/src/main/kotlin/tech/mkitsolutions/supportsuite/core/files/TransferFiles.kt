@@ -30,14 +30,17 @@ object TransferFiles {
     )
 
     /**
-     * Makes a received name safe: no directories, no characters invalid on Windows or Linux, no reserved device names,
+     * Makes a received name safe: no directories, no characters invalid on Windows or Linux, no control or format
+     * characters (bidirectional overrides could disguise the extension), no reserved device names,
      * no trailing dots/spaces, at most 200 characters. Never returns an empty name.
      */
     fun sanitizeFileName(name: String?): String {
         val candidate = name.orEmpty().replace('\\', '/').substringAfterLast('/')
         val cleaned = buildString(candidate.length) {
             for (c in candidate) {
-                append(if (Character.isISOControl(c) || c in "<>:\"|?*") '_' else c)
+                // Format characters include the bidirectional overrides: "invoice\u202Efdp.exe" would show as "invoiceexe.pdf".
+                val format = Character.getType(c) == Character.FORMAT.toInt()
+                append(if (Character.isISOControl(c) || format || c in "<>:\"|?*") '_' else c)
             }
         }
 
