@@ -2,7 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 import { expect, test } from "@playwright/test";
-import { admin, saveState, submitFormOf, totp } from "./support";
+import { admin, freshTotp, submitFormOf } from "./support";
 
 test("first-run setup creates the admin, who must set up two-factor authentication", async ({ page }) => {
   const token = process.env.E2E_SETUP_TOKEN;
@@ -29,9 +29,8 @@ test("first-run setup creates the admin, who must set up two-factor authenticati
   await page.waitForURL(/\/account\/manage\/two-factor/);
   const key = (await page.locator("code.shared-key").innerText()).trim();
   expect(key).toMatch(/^[a-z2-7 ]+$/i);
-  await page.locator("#code").fill(totp(key));
+  await page.locator("#code").fill(await freshTotp(key)); // also stores the key for the later specs
   await submitFormOf(page, "code");
 
   await expect(page.locator("ul.recovery-codes li")).toHaveCount(10);
-  saveState({ totpKey: key });
 });

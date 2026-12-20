@@ -55,7 +55,7 @@
 
 - **Accounts:** ASP.NET Core Identity on SQLite. Roles: `User`, `Admin` (`Guest` = unauthenticated, not stored).
 - **First run:** if no Admin exists, the server prints a one-time **setup token** to the log; `/setup` requires it to create the first Admin (prevents takeover of fresh installs).
-- **TOTP (RFC 6238):** 30-s steps, ±1 step tolerance, 10 single-use recovery codes (hashed). Mandatory for Admins; a setting can make it mandatory for Users.
+- **TOTP (RFC 6238):** 30-s steps, ±2 steps tolerance (ASP.NET Core Identity), every code accepted only once per user (`SingleUseAuthenticatorTokenProvider`, RFC 6238 §5.2), 10 single-use recovery codes (hashed). Mandatory for Admins; a setting can make it mandatory for Users.
 - **Failed attempts** of all kinds (password, TOTP, session code, enrollment token, viewer ticket, device signature) feed the IP ban service with a `kind` tag.
 
 ## 5. IP ban service

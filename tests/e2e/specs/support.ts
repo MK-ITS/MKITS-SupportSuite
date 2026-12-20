@@ -17,16 +17,39 @@ export const admin = {
 // Outside test-results/ (Playwright empties that folder at the start of a run); git-ignored.
 const stateFile = join(import.meta.dirname, "..", ".e2e-state.json");
 
-export function saveState(state: { totpKey: string }): void {
+interface State {
+  totpKey: string;
+  /** The last 30-second step a code was used for: the server accepts every code only once. */
+  lastStep?: number;
+}
+
+export function saveState(state: State): void {
   writeFileSync(stateFile, JSON.stringify(state));
 }
 
-export function loadState(): { totpKey: string } {
+export function loadState(): State {
   if (!existsSync(stateFile)) {
     throw new Error("Run the setup spec first (it creates the admin).");
   }
 
-  return JSON.parse(readFileSync(stateFile, "utf8")) as { totpKey: string };
+  return JSON.parse(readFileSync(stateFile, "utf8")) as State;
+}
+
+/**
+ * A TOTP code that was not used yet: the server accepts each code only once, so after a sign-in in the same 30-second
+ * step this waits for the next one (at most 30 s). Remembers the step in the state file.
+ */
+export async function freshTotp(key: string): Promise<string> {
+  const state = existsSync(stateFile) ? loadState() : { totpKey: key };
+  const lastStep = state.totpKey === key ? (state.lastStep ?? -1) : -1;
+  let step = Math.floor(Date.now() / 30_000);
+  if (step <= lastStep) {
+    await new Promise((resolve) => setTimeout(resolve, (lastStep + 1) * 30_000 - Date.now() + 250));
+    step = Math.floor(Date.now() / 30_000);
+  }
+
+  saveState({ totpKey: key, lastStep: step });
+  return totp(key, step * 30_000);
 }
 
 /** RFC 6238 TOTP (SHA-1, 6 digits, 30 s) from the Base32 key the server shows. */
@@ -96,7 +119,7 @@ export async function signInAsAdmin(page: Page): Promise<void> {
   await page.locator("#password").fill(admin.password);
   await submitFormOf(page, "password");
   await page.waitForURL(/\/account\/login-2fa/);
-  await page.locator("#code").fill(totp(loadState().totpKey));
+  await page.locator("#code").fill(await freshTotp(loadState().totpKey));
   await submitFormOf(page, "code");
   await expect(page).not.toHaveURL(/\/account\/login/);
 }
