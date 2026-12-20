@@ -44,6 +44,8 @@ public sealed class FileTransferTests : IDisposable
     [InlineData("tab\there", "tab_here")]
     [InlineData("invoice\u202Efdp.exe", "invoice_fdp.exe")] // right-to-left override: would show as "invoiceexe.pdf"
     [InlineData("a\u2066b\u200Fc", "a_b_c")]
+    [InlineData("a\U000E0001b.txt", "a_b.txt")] // a format character outside the BMP (two UTF-16 units)
+    [InlineData("\U0001F600.txt", "\U0001F600.txt")] // an emoji stays
     public void SanitizeFileName_RemovesDangerousParts(string input, string expected)
     {
         Assert.Equal(expected, FileTransferHandler.SanitizeFileName(input));

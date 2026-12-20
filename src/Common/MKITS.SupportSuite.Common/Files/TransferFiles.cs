@@ -47,11 +47,19 @@ public static class TransferFiles
         candidate = candidate[(candidate.LastIndexOf('/') + 1)..];
 
         var builder = new StringBuilder(candidate.Length);
-        foreach (var c in candidate)
+        // By code point, so format characters outside the BMP (U+E0001…) are found too; a lone surrogate becomes U+FFFD.
+        foreach (var rune in candidate.EnumerateRunes())
         {
             // Format characters include the bidirectional overrides: "invoice\u202Efdp.exe" would show as "invoiceexe.pdf".
-            builder.Append(char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format
-                || c is '<' or '>' or ':' or '"' or '|' or '?' or '*' ? '_' : c);
+            if (Rune.IsControl(rune) || Rune.GetUnicodeCategory(rune) == UnicodeCategory.Format
+                || rune.Value is '<' or '>' or ':' or '"' or '|' or '?' or '*')
+            {
+                builder.Append('_');
+            }
+            else
+            {
+                builder.Append(rune.ToString());
+            }
         }
 
         var result = builder.ToString().Trim().TrimEnd('.', ' ');
