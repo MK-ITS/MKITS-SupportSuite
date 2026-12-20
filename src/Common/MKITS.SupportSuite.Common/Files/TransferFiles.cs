@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Globalization;
 using System.Text;
 
 namespace MKITS.SupportSuite.Common.Files;
@@ -46,9 +47,19 @@ public static class TransferFiles
         candidate = candidate[(candidate.LastIndexOf('/') + 1)..];
 
         var builder = new StringBuilder(candidate.Length);
-        foreach (var c in candidate)
+        // By code point, so format characters outside the BMP (U+E0001…) are found too; a lone surrogate becomes U+FFFD.
+        foreach (var rune in candidate.EnumerateRunes())
         {
-            builder.Append(char.IsControl(c) || c is '<' or '>' or ':' or '"' or '|' or '?' or '*' ? '_' : c);
+            // Format characters include the bidirectional overrides: "invoice\u202Efdp.exe" would show as "invoiceexe.pdf".
+            if (Rune.IsControl(rune) || Rune.GetUnicodeCategory(rune) == UnicodeCategory.Format
+                || rune.Value is '<' or '>' or ':' or '"' or '|' or '?' or '*')
+            {
+                builder.Append('_');
+            }
+            else
+            {
+                builder.Append(rune.ToString());
+            }
         }
 
         var result = builder.ToString().Trim().TrimEnd('.', ' ');

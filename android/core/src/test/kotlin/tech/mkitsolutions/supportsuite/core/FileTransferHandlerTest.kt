@@ -58,6 +58,9 @@ class FileTransferHandlerTest {
         assertEquals("evil.exe", TransferFiles.sanitizeFileName("C:\\Windows\\evil.exe"))
         assertEquals("a_b_.txt", TransferFiles.sanitizeFileName("a<b>.txt"))
         assertEquals("x_y", TransferFiles.sanitizeFileName("x\u0001y"))
+        assertEquals("invoice_fdp.exe", TransferFiles.sanitizeFileName("invoice\u202Efdp.exe")) // would show as "invoiceexe.pdf"
+        assertEquals("a_b.txt", TransferFiles.sanitizeFileName("a\uDB40\uDC01b.txt")) // U+E0001, outside the BMP
+        assertEquals("\uD83D\uDE00.txt", TransferFiles.sanitizeFileName("\uD83D\uDE00.txt")) // an emoji stays
         assertEquals("_con.txt", TransferFiles.sanitizeFileName("con.txt"))
         assertEquals("file", TransferFiles.sanitizeFileName("..."))
         assertEquals("file", TransferFiles.sanitizeFileName(null))

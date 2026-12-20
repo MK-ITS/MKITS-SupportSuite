@@ -229,5 +229,8 @@ describe("FileTransfers", () => {
     expect(safeName("C:\\Users\\x\\evil.exe")).toBe("evil.exe");
     expect(safeName("a<b>.txt")).toBe("a_b_.txt");
     expect(safeName("...")).toBe("file");
+    expect(safeName("invoice\u202Efdp.exe")).toBe("invoice_fdp.exe");
+    expect(safeName("a\u0085b")).toBe("a_b");
+    expect(safeName("a\u{E0001}b.txt")).toBe("a_b.txt"); // outside the BMP
   });
 });

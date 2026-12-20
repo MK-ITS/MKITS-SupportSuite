@@ -240,11 +240,13 @@ async function waitForWindow(state: Upload, offset: number): Promise<void> {
   }
 }
 
-/** File name for the browser download: no path parts, no control characters, never empty. */
+/**
+ * File name for the browser download: no path parts, no control or format characters (a bidirectional override would
+ * show "invoice\u202Efdp.exe" as "invoiceexe.pdf"), never empty.
+ */
 export function safeName(name: string): string {
   const base = name.replaceAll("\\", "/").split("/").pop() ?? "";
-  // eslint-disable-next-line no-control-regex
-  const cleaned = base.replace(/[\u0000-\u001f<>:"|?*]/g, "_").trim().replace(/[. ]+$/, "");
+  const cleaned = base.replace(/[\p{Cc}\p{Cf}<>:"|?*]/gu, "_").trim().replace(/[. ]+$/, "");
   return cleaned.length > 0 ? cleaned.slice(0, 200) : "file";
 }
 
