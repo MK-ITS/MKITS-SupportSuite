@@ -17,7 +17,7 @@ public sealed class MkitsUser : IdentityUser<Guid>
     /// <summary>Preferred UI culture (<c>en</c> or <c>de</c>); <c>null</c> = browser language.</summary>
     public string? UiCulture { get; set; }
 
-    /// <summary>Disabled users cannot log in; their active sessions are ended.</summary>
+    /// <summary>Disabled users cannot log in and are removed from the live sessions they are connected to.</summary>
     public bool IsDisabled { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }

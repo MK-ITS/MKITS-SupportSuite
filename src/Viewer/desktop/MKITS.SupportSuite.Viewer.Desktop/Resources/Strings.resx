@@ -55,6 +55,7 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_Error_KEY_EXCHANGE_FAILED" xml:space="preserve"><value>The encrypted connection could not be established.</value></data>
   <data name="Viewer_Error_DEVICE_SIGNATURE_INVALID" xml:space="preserve"><value>The device could not prove its identity. The connection was not established.</value></data>
   <data name="Viewer_Error_NOT_AUTHORIZED" xml:space="preserve"><value>Not authorized.</value></data>
+  <data name="Viewer_Error_ACCESS_REVOKED" xml:space="preserve"><value>Your access to this session was withdrawn by an administrator.</value></data>
   <data name="Viewer_Error_IP_BLOCKED" xml:space="preserve"><value>Your network address is blocked by the server.</value></data>
   <data name="Viewer_Error_PROTOCOL_MISMATCH" xml:space="preserve"><value>This viewer version does not match the server. Please download it again.</value></data>
   <data name="Viewer_Error_CONNECTION_FAILED" xml:space="preserve"><value>The server cannot be reached.</value></data>

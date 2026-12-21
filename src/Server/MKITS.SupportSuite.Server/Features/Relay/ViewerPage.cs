@@ -56,6 +56,7 @@ public static class ViewerPage
         "Viewer_Status_ACTIVE", "Viewer_Status_SUSPENDED", "Viewer_Status_ENDED",
         "Viewer_Error_CONSENT_DENIED", "Viewer_Error_SESSION_ENDED", "Viewer_Error_AUTH_FAILED", "Viewer_Error_RATE_LIMITED",
         "Viewer_Error_KEY_EXCHANGE_FAILED", "Viewer_Error_DEVICE_SIGNATURE_INVALID", "Viewer_Error_NOT_AUTHORIZED",
+        "Viewer_Error_ACCESS_REVOKED",
         "Sessions_EndReason_code_expired", "Sessions_EndReason_revoked", "Sessions_EndReason_ended_by_supporter",
         "Sessions_EndReason_ended_by_customer", "Sessions_EndReason_consent_denied", "Sessions_EndReason_consent_timeout",
         "Sessions_EndReason_no_viewer", "Sessions_EndReason_connection_lost", "Sessions_EndReason_max_duration",

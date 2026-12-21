@@ -238,6 +238,93 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task ReducedGroupPermission_RemovesTheViewer_AndTellsTheDevice()
+    {
+        var (groupId, device, viewer, sessionId) = await ActiveSessionAsync();
+        await using var deviceHandle = device;
+        await using var viewerHandle = viewer;
+
+        Assert.Null(await Devices.SetPermissionAsync(_supporterId, groupId, _supporterId, DevicePermissions.View)); // control taken away
+
+        await viewer.ExpectErrorAndCloseAsync(ErrorCodes.AccessRevoked);
+        await device.ExpectEventuallyAsync(Frame.BodyOneofCase.ViewerLeft);
+        for (var i = 0; i < 100 && await DbStatusAsync(sessionId) != SessionStatus.WaitingForViewer; i++)
+        {
+            await Task.Delay(50);
+        }
+
+        Assert.Equal(SessionStatus.WaitingForViewer, await DbStatusAsync(sessionId)); // the session goes on
+    }
+
+    [Fact]
+    public async Task DisablingTheSupporter_RemovesTheViewer()
+    {
+        var (_, device, viewer, _) = await ActiveSessionAsync();
+        await using var deviceHandle = device;
+        await using var viewerHandle = viewer;
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+        var admin = new MkitsUser { Id = Guid.NewGuid(), UserName = "boss", Email = "boss@example.test", DisplayName = "Boss" };
+        Assert.True((await users.CreateAsync(admin, "a long test passphrase")).Succeeded);
+        Assert.True((await users.AddToRoleAsync(admin, Roles.Admin)).Succeeded);
+        var administration = scope.ServiceProvider.GetRequiredService<UserAdministration>();
+
+        Assert.True((await administration.SetDisabledAsync(admin.Id, _supporterId, disabled: true)).Succeeded);
+
+        await viewer.ExpectErrorAndCloseAsync(ErrorCodes.AccessRevoked);
+        await device.ExpectEventuallyAsync(Frame.BodyOneofCase.ViewerLeft);
+    }
+
+    [Fact]
+    public async Task TicketIssuedBeforeTheRevocation_IsRefusedAtJoin()
+    {
+        var groupId = await CreateGroupAsync(DeviceConsentPolicy.Notify);
+        Assert.Null(await Devices.SetPermissionAsync(_supporterId, groupId, _supporterId, DevicePermissions.All));
+        var deviceId = await EnrollAsync(groupId);
+        var (device, _) = await ConnectDeviceAsync(deviceId);
+        await using var deviceHandle = device;
+        var (sessionId, _) = await Launcher.OpenAsync(_supporterId, isAdmin: false, deviceId);
+        await device.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionAssigned);
+        var ticket = await TicketAsync(sessionId!.Value); // with all permissions
+
+        Assert.Null(await Devices.SetPermissionAsync(_supporterId, groupId, _supporterId, DevicePermissions.View));
+
+        await using var viewer = await TestPeer.ConnectAsync(_factory.Server, "/ws/viewer");
+        await viewer.HelloAsync(PeerRole.Viewer);
+        await viewer.SendAsync(new Frame { Authenticate = new Authenticate { ViewerTicket = new ViewerTicket { Ticket = ticket } } });
+        await viewer.ExpectErrorAndCloseAsync(ErrorCodes.AccessRevoked);
+    }
+
+    [Fact]
+    public async Task UnrelatedPermissionChange_KeepsTheViewer()
+    {
+        var (groupId, device, viewer, _) = await ActiveSessionAsync();
+        await using var deviceHandle = device;
+        await using var viewerHandle = viewer;
+
+        Assert.Null(await Devices.SetPermissionAsync(_supporterId, groupId, _supporterId, DevicePermissions.All)); // unchanged
+        await Hub.RecheckViewersAsync();
+
+        await viewer.SendAsync(new Frame { Ping = new Ping { TimestampMs = 1 } });
+        await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.Pong); // still connected
+    }
+
+    /// <summary>A device in a Notify group with a session the supporter (all permissions) joined.</summary>
+    private async Task<(Guid GroupId, TestPeer Device, TestPeer Viewer, Guid SessionId)> ActiveSessionAsync()
+    {
+        var groupId = await CreateGroupAsync(DeviceConsentPolicy.Notify);
+        Assert.Null(await Devices.SetPermissionAsync(_supporterId, groupId, _supporterId, DevicePermissions.All));
+        var deviceId = await EnrollAsync(groupId);
+        var (device, _) = await ConnectDeviceAsync(deviceId);
+        var (sessionId, _) = await Launcher.OpenAsync(_supporterId, isAdmin: false, deviceId);
+        await device.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionAssigned);
+        var (viewer, _) = await TestPeer.ConnectViewerAsync(_factory.Server, await TicketAsync(sessionId!.Value));
+        await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Active);
+        return (groupId, device, viewer, sessionId.Value);
+    }
+
+    [Fact]
     public async Task Launcher_WithoutPermission_OrOffline_Refuses()
     {
         var groupId = await CreateGroupAsync(DeviceConsentPolicy.Ask);

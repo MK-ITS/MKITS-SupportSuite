@@ -33,7 +33,8 @@ public sealed record AdminActionResult(bool Succeeded, IReadOnlyList<string> Err
 /// (no self-disable/-demotion, the last active Admin is protected).
 /// </summary>
 /// <remarks>Error values are resource keys (prefix <c>Admin_Error_</c>) or already localized Identity error texts.</remarks>
-public sealed class UserAdministration(UserManager<MkitsUser> userManager, IAuditLog auditLog, ClientConnectionInfo client, TimeProvider timeProvider)
+public sealed class UserAdministration(
+    UserManager<MkitsUser> userManager, IAuditLog auditLog, ClientConnectionInfo client, TimeProvider timeProvider, AccessChanges accessChanges)
 {
     public const string ErrorSelf = "Admin_Error_Self";
     public const string ErrorLastAdmin = "Admin_Error_LastAdmin";
@@ -139,7 +140,9 @@ public sealed class UserAdministration(UserManager<MkitsUser> userManager, IAudi
             return FromIdentity(result);
         }
 
-        // Invalidates cookies and interactive circuits of the user.
+        // Removes the user from live sessions (right after the commit, not after the audit write, which may fail) and
+        // invalidates cookies and interactive circuits.
+        accessChanges.Notify();
         await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
         await AuditAsync(disabled ? AuditEventTypes.UserDisabled : AuditEventTypes.UserChanged, actorId, userId, ("disabled", disabled ? "true" : "false")).ConfigureAwait(false);
         return AdminActionResult.Ok();
@@ -194,6 +197,7 @@ public sealed class UserAdministration(UserManager<MkitsUser> userManager, IAudi
 
         var others = currentRoles.Where(r => r != role).ToList();
         var result = others.Count == 0 ? IdentityResult.Success : await userManager.RemoveFromRolesAsync(user, others).ConfigureAwait(false);
+        accessChanges.Notify(); // a former Admin keeps only what the groups grant – also if removing failed halfway
         if (!result.Succeeded)
         {
             return FromIdentity(result);
