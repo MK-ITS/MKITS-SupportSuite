@@ -14,7 +14,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 
 - Docker image (`ghcr.io/mk-its/mkits-supportsuite-server`) with SQLite, first-run setup with a one-time token,
   nginx example with TLS, rate limits and WebSocket settings.
-- Users and roles (Admin, Supporter), ASP.NET Core Identity, TOTP two-factor authentication (mandatory for Admins),
+- Users and roles (Admin, Supporter), ASP.NET Core Identity, TOTP two-factor authentication (mandatory for Admins; every
+  code works only once),
   recovery codes, IP bans after failed attempts, in-app rate limits.
 - Ad-hoc sessions with single-use 8-digit codes (10 minutes), customer portal with client download, several supporters
   per session.

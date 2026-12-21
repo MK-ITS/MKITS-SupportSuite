@@ -50,7 +50,9 @@ public static class IdentitySetup
             .AddEntityFrameworkStores<MkitsDbContext>()
             .AddSignInManager<MkitsSignInManager>()
             .AddErrorDescriber<LocalizedIdentityErrorDescriber>()
-            .AddDefaultTokenProviders();
+            .AddDefaultTokenProviders()
+            .AddTokenProvider<SingleUseAuthenticatorTokenProvider>(TokenOptions.DefaultAuthenticatorProvider); // each code once
+        services.AddSingleton<UsedAuthenticatorCodes>();
 
         // Changes to a user (disable, password, 2FA reset) invalidate existing cookies within a minute.
         services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.FromMinutes(1));
