@@ -216,6 +216,7 @@ Umgebungsvariablen (`Abschnitt__Schlüssel`) haben Vorrang vor Einstellungen aus
 | `Mkits__Retention__AuditLogDays` | `365` | 🔜 | Aufbewahrung Audit-Log |
 | `Mkits__Recording__AdHoc` | `Off` | ✅ | Ad-hoc-Sitzungen: `Off`, `Optional` (der Supporter wählt beim Erstellen des Codes *Sitzung aufzeichnen*) oder `Required` (jede Sitzung; ADR-0031). Installierte Geräte folgen der Einstellung *Aufzeichnung* ihrer Gruppe |
 | `Mkits__Recording__RetentionDays` | `30` | ✅ | Aufzeichnungen werden nach so vielen Tagen gelöscht |
+| `Mkits__History__RetentionDays` | `90` | ✅ | Audit-Einträge, beendete Sitzungen und abgelaufene oder aufgehobene IP-Sperren werden nach so vielen Tagen gelöscht (`0` = unbegrenzt aufbewahren; die Löschung selbst bleibt im Audit-Log, die Integritätsprüfung besteht weiter – ADR-0035). Wer länger aufbewahren muss, exportiert das Audit-Log vorher |
 | `Mkits__Recording__MaxBytesPerSession` | `2147483648` | ✅ | Größenlimit einer Aufzeichnung; der Rest wird verworfen (im Audit-Log als `recording.truncated`) |
 | `Mkits__Retention__FailedAttemptDays` | `30` | 🔜 | Aufbewahrung Fehlversuche |
 | `Mkits__Branding__OrganizationName` | – | ✅ | Name Ihrer Organisation in der Kopfzeile, im Seitentitel und im Portal („Fernwartung durch …“); ADR-0034 |

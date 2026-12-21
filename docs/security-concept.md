@@ -47,7 +47,7 @@
 | T13 | Privilege escalation through the agent | Windows: helper pipe ACL SYSTEM + the customer's SID only, single connection, client PID and server image verified (ADR-0021); UI process unprivileged; no remote command reaches the service without an authenticated, consented session; shell `elevated` requires the session to run elevated (ad-hoc: administrator mode after the customer's UAC consent) and the permission `shell_admin`, checked by the agent; a refused request is never downgraded (ADR-0028/0029) |
 | T14 | Path traversal / malicious files in transfers | receiver sanitizes names (no paths, reserved names, control and format characters such as bidirectional overrides, length), writes to the user's download folder, never executes; size limits; SHA-256 verification |
 | T15 | Denial of service | nginx connection/request limits, server message size limits, per-IP connection caps, video backpressure, bounded queues |
-| T16 | Audit log tampering | append-only table, each entry contains `SHA-256(previous_hash ‖ entry)`; integrity check in the admin UI; export for external archiving |
+| T16 | Audit log tampering | append-only table, each entry contains `SHA-256(previous_hash ‖ entry)`; integrity check in the admin UI; export for external archiving; retention deletes old entries only together with an `audit.purged` entry that anchors the remaining chain (ADR-0035) |
 | T17 | Secrets in logs | structured logging with explicit fields; codes, tickets, tokens, passwords and keys are never logged; IPs are logged (needed for bans) with configurable retention |
 | T18 | Supply chain | central package versions, Dependabot, CodeQL, `NU190x` vulnerability audit fails the build, reproducible Docker build, license check |
 

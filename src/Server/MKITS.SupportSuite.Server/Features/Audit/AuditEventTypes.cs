@@ -52,4 +52,7 @@ public static class AuditEventTypes
     public const string RecordingTruncated = "recording.truncated";
     public const string RecordingDeleted = "recording.deleted";
     public const string RecordingViewed = "recording.viewed";
+
+    /// <summary>Entries older than the retention period were deleted; names the hash the remaining chain starts from.</summary>
+    public const string AuditPurged = "audit.purged";
 }

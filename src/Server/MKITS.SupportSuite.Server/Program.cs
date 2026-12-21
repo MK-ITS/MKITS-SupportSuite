@@ -24,7 +24,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddMkitsInfrastructure();
 builder.Services
     .AddMkitsDatabase()
-    .AddMkitsAudit()
+    .AddMkitsAudit(builder.Configuration)
     .AddMkitsIpBans(builder.Configuration)
     .AddMkitsRateLimits(builder.Configuration)
     .AddMkitsMetrics(builder.Configuration)

@@ -216,6 +216,7 @@ Environment variables (`Section__Key`) override settings from the admin UI. ✅ 
 | `Mkits__Retention__AuditLogDays` | `365` | 🔜 | audit log retention |
 | `Mkits__Recording__AdHoc` | `Off` | ✅ | ad-hoc sessions: `Off`, `Optional` (the supporter ticks *Record this session* when creating the code) or `Required` (every session; ADR-0031). Installed devices follow their group's *Recording* setting |
 | `Mkits__Recording__RetentionDays` | `30` | ✅ | recordings are deleted after this many days |
+| `Mkits__History__RetentionDays` | `90` | ✅ | audit entries, ended sessions and expired or lifted IP bans are deleted after this many days (`0` = keep forever; the deletion itself stays in the audit log, the integrity check still passes – ADR-0035). Export the audit log first if you must keep it longer |
 | `Mkits__Recording__MaxBytesPerSession` | `2147483648` | ✅ | size limit of one recording; the rest is dropped (audited as `recording.truncated`) |
 | `Mkits__Retention__FailedAttemptDays` | `30` | 🔜 | failed-attempt records |
 | `Mkits__Branding__OrganizationName` | – | ✅ | your organization's name in the header, page titles and on the portal ("Remote support by …"); ADR-0034 |
