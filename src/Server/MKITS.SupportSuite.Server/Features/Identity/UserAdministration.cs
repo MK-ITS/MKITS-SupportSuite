@@ -43,6 +43,12 @@ public sealed class UserAdministration(UserManager<MkitsUser> userManager, IAudi
     private const string PasswordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
     private const int GeneratedPasswordLength = 20;
 
+    /// <summary>
+    /// Serializes the changes the last-Admin rule depends on (disable, role). Without it, two Admins disabling or demoting
+    /// each other at the same moment would both pass the check and leave no Admin; the server is a single instance.
+    /// </summary>
+    private static readonly SemaphoreSlim AdminChanges = new(1, 1);
+
     public async Task<IReadOnlyList<UserSummary>> ListAsync(CancellationToken cancellationToken = default)
     {
         var users = await userManager.Users.AsNoTracking().OrderBy(u => u.UserName).ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -102,6 +108,19 @@ public sealed class UserAdministration(UserManager<MkitsUser> userManager, IAudi
             return AdminActionResult.Fail(ErrorSelf);
         }
 
+        await AdminChanges.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await SetDisabledCoreAsync(actorId, userId, disabled).ConfigureAwait(false);
+        }
+        finally
+        {
+            AdminChanges.Release();
+        }
+    }
+
+    private async Task<AdminActionResult> SetDisabledCoreAsync(Guid actorId, Guid userId, bool disabled)
+    {
         var user = await userManager.FindByIdAsync(userId.ToString()).ConfigureAwait(false);
         if (user is null)
         {
@@ -138,6 +157,19 @@ public sealed class UserAdministration(UserManager<MkitsUser> userManager, IAudi
             return AdminActionResult.Fail(ErrorSelf);
         }
 
+        await AdminChanges.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await SetRoleCoreAsync(actorId, userId, role).ConfigureAwait(false);
+        }
+        finally
+        {
+            AdminChanges.Release();
+        }
+    }
+
+    private async Task<AdminActionResult> SetRoleCoreAsync(Guid actorId, Guid userId, string role)
+    {
         var user = await userManager.FindByIdAsync(userId.ToString()).ConfigureAwait(false);
         if (user is null)
         {
@@ -149,9 +181,19 @@ public sealed class UserAdministration(UserManager<MkitsUser> userManager, IAudi
             return AdminActionResult.Fail(ErrorLastAdmin);
         }
 
+        // The new role first: if that fails, the user keeps the old one instead of ending up with none.
         var currentRoles = await userManager.GetRolesAsync(user).ConfigureAwait(false);
-        await userManager.RemoveFromRolesAsync(user, currentRoles).ConfigureAwait(false);
-        var result = await userManager.AddToRoleAsync(user, role).ConfigureAwait(false);
+        if (!currentRoles.Contains(role))
+        {
+            var added = await userManager.AddToRoleAsync(user, role).ConfigureAwait(false);
+            if (!added.Succeeded)
+            {
+                return FromIdentity(added);
+            }
+        }
+
+        var others = currentRoles.Where(r => r != role).ToList();
+        var result = others.Count == 0 ? IdentityResult.Success : await userManager.RemoveFromRolesAsync(user, others).ConfigureAwait(false);
         if (!result.Succeeded)
         {
             return FromIdentity(result);

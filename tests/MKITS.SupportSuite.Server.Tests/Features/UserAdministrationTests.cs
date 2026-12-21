@@ -75,6 +75,39 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task TwoAdmins_DisablingEachOtherAtOnce_OneAdminStays()
+    {
+        var other = await CreateUserAsync("peer", Roles.Admin);
+        await using var scopeA = _factory.Services.CreateAsyncScope();
+        await using var scopeB = _factory.Services.CreateAsyncScope();
+        var adminA = scopeA.ServiceProvider.GetRequiredService<UserAdministration>();
+        var adminB = scopeB.ServiceProvider.GetRequiredService<UserAdministration>();
+
+        var results = await Task.WhenAll(
+            Task.Run(() => adminA.SetDisabledAsync(_adminId, other.Id, true)),
+            Task.Run(() => adminB.SetDisabledAsync(other.Id, _adminId, true)));
+
+        Assert.Single(results, r => r.Succeeded);
+        Assert.Single(results, r => r.Errors.SequenceEqual(new[] { UserAdministration.ErrorLastAdmin }));
+        await using var check = _factory.Services.CreateAsyncScope();
+        var users = check.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+        Assert.Single(await users.GetUsersInRoleAsync(Roles.Admin), a => !a.IsDisabled);
+    }
+
+    [Fact]
+    public async Task SetRole_ChangesTheRole_AndKeepsExactlyOne()
+    {
+        var anna = await CreateUserAsync("anna3", Roles.User);
+
+        Assert.True((await _admin.SetRoleAsync(_adminId, anna.Id, Roles.Admin)).Succeeded);
+        Assert.True((await _admin.SetRoleAsync(_adminId, anna.Id, Roles.Admin)).Succeeded); // unchanged role: still fine
+
+        await using var check = _factory.Services.CreateAsyncScope();
+        var users = check.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+        Assert.Equal(Roles.Admin, Assert.Single(await users.GetRolesAsync((await users.FindByIdAsync(anna.Id.ToString()))!)));
+    }
+
+    [Fact]
     public async Task Disable_BlocksSignIn()
     {
         var anna = await CreateUserAsync("anna2", Roles.User);
