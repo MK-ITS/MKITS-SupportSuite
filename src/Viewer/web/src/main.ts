@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 import { create } from "@bufbuild/protobuf";
+import { appendBounded, clip, MAX_CHAT_AUTHOR, MAX_CHAT_TEXT } from "./chat";
 import { SessionStatus } from "./gen/mkits/v0/frame_pb";
 import { type SessionPayload, SessionPayloadSchema, SpecialKeyKind } from "./gen/mkits/v0/session_pb";
 import { RemoteDisplay } from "./display";
@@ -141,7 +142,7 @@ function start(): void {
       decline.addEventListener("click", () => answer(false));
       withdrawn.addEventListener("abort", () => answer(false)); // too late: the buttons no longer do anything
       item.append(accept, decline);
-      chatLog.append(item);
+      appendBounded(chatLog, item);
       item.scrollIntoView({ block: "end" });
     }),
     received: (name, data) => {
@@ -152,7 +153,7 @@ function start(): void {
       link.textContent = t("Viewer_FileDownload").replace("{0}", name);
       const item = document.createElement("li");
       item.append(link);
-      chatLog.append(item);
+      appendBounded(chatLog, item);
       link.click();
       // Release the (possibly large) blob once the browser had time to start the download.
       setTimeout(() => {
@@ -165,7 +166,7 @@ function start(): void {
       if (!item) {
         item = document.createElement("li");
         progressItems.set(name, item);
-        chatLog.append(item);
+        appendBounded(chatLog, item);
       }
       item.textContent = `${name}: ${Math.floor((done / Math.max(1, total)) * 100)} %`;
       if (done >= total) {
@@ -225,9 +226,9 @@ function start(): void {
   const addChat = (author: string, text: string) => {
     const item = document.createElement("li");
     const name = document.createElement("strong");
-    name.textContent = `${author}: `;
-    item.append(name, document.createTextNode(text)); // text nodes only – never innerHTML with remote content
-    chatLog.append(item);
+    name.textContent = `${clip(author, MAX_CHAT_AUTHOR)}: `;
+    item.append(name, document.createTextNode(clip(text, MAX_CHAT_TEXT))); // text nodes only – never innerHTML with remote content
+    appendBounded(chatLog, item);
     item.scrollIntoView({ block: "end" });
   };
 
