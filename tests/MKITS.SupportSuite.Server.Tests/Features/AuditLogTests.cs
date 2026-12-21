@@ -82,6 +82,59 @@ public sealed class AuditLogTests : IDisposable
     }
 
     [Fact]
+    public async Task PurgeBeforeAsync_DeletesOldEntries_RecordsIt_AndTheChainStaysValid()
+    {
+        await WriteSampleEntriesAsync(); // ids 1–3
+        _time.Advance(TimeSpan.FromDays(100));
+        var cutoff = _time.GetUtcNow();
+        await _auditLog.WriteAsync(new AuditEntry(AuditEventTypes.ServerStarted, AuditActorType.System)); // id 4, kept
+
+        Assert.Equal(3, await _auditLog.PurgeBeforeAsync(cutoff));
+
+        await using var db = _database.CreateDbContext();
+        var left = await db.AuditEvents.OrderBy(e => e.Id).ToListAsync();
+        Assert.Equal(new long[] { 4, 5 }, left.Select(e => e.Id));
+        Assert.Equal(AuditEventTypes.AuditPurged, left[1].EventType);
+        Assert.Contains("\"count\":\"3\"", left[1].Details, StringComparison.Ordinal);
+        var result = await _auditLog.VerifyAsync();
+        Assert.True(result.IsValid);
+        Assert.Equal(2, result.CheckedEntries);
+
+        Assert.Equal(0, await _auditLog.PurgeBeforeAsync(cutoff)); // nothing older left: no new record
+        Assert.Equal(2, await db.AuditEvents.CountAsync());
+    }
+
+    [Fact]
+    public async Task PurgeBeforeAsync_Twice_TheNewestRecordAnchorsTheChain()
+    {
+        await WriteSampleEntriesAsync();
+        _time.Advance(TimeSpan.FromDays(1));
+        await _auditLog.PurgeBeforeAsync(_time.GetUtcNow()); // deletes 1–3, writes 4
+        await _auditLog.WriteAsync(new AuditEntry(AuditEventTypes.ServerStarted, AuditActorType.System)); // 5
+        _time.Advance(TimeSpan.FromDays(1));
+        await _auditLog.WriteAsync(new AuditEntry(AuditEventTypes.ServerStarted, AuditActorType.System)); // 6
+
+        Assert.Equal(2, await _auditLog.PurgeBeforeAsync(_time.GetUtcNow().AddHours(-1))); // deletes 4 and 5, writes 7
+
+        Assert.True((await _auditLog.VerifyAsync()).IsValid);
+    }
+
+    [Fact]
+    public async Task VerifyAsync_OldEntriesDeletedWithoutARecord_IsDetected()
+    {
+        await WriteSampleEntriesAsync();
+        await using (var db = _database.CreateDbContext())
+        {
+            await db.Database.ExecuteSqlRawAsync("DELETE FROM AuditEvents WHERE Id = 1");
+        }
+
+        var result = await _auditLog.VerifyAsync();
+
+        Assert.False(result.IsValid);
+        Assert.Equal(2, result.FirstInvalidId);
+    }
+
+    [Fact]
     public async Task VerifyAsync_TimestampsWithSubMillisecondTicks_StayValid()
     {
         // Real clocks produce arbitrary ticks; storage must be lossless or the hash chain breaks.

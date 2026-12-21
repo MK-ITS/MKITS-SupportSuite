@@ -26,6 +26,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - Relay with end-to-end encryption (ECDH P-256, HKDF, AES-256-GCM), security code for comparison, per-channel
   permission checks.
 - Tamper-evident audit log with CSV export, health endpoints, Prometheus metrics (`/metrics`).
+- History retention: audit entries, ended sessions and expired IP bans are deleted after 90 days
+  (`Mkits__History__RetentionDays`, `0` = keep forever); the deletion is recorded in the audit log, whose integrity
+  check still passes (ADR-0035).
 - Branding: organization name, logo, accent color and a text for customers on the portal (`Mkits__Branding__*`,
   ADR-0034).
 - Session recording: per device group (*Off*, *Optional*, *Required*) and for ad-hoc sessions, recorded by the agent
