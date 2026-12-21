@@ -24,7 +24,11 @@ public sealed class HistoryRetentionTests : IDisposable
         _auditLog = new AuditLog(_database, _time);
         var user = new MkitsUser
         {
-            Id = Guid.NewGuid(), UserName = "owner", NormalizedUserName = "OWNER", DisplayName = "Owner", SecurityStamp = Guid.NewGuid().ToString(),
+            Id = Guid.NewGuid(),
+            UserName = "owner",
+            NormalizedUserName = "OWNER",
+            DisplayName = "Owner",
+            SecurityStamp = Guid.NewGuid().ToString(),
         };
         using var db = _database.CreateDbContext();
         db.Users.Add(user);
@@ -93,14 +97,24 @@ public sealed class HistoryRetentionTests : IDisposable
         await using var db = _database.CreateDbContext();
         var session = new SupportSession
         {
-            Id = Guid.NewGuid(), Kind = SessionKind.AdHoc, Status = status, OwnerUserId = _owner, CreatedAt = _time.GetUtcNow(), EndedAt = endedAt,
+            Id = Guid.NewGuid(),
+            Kind = SessionKind.AdHoc,
+            Status = status,
+            OwnerUserId = _owner,
+            CreatedAt = _time.GetUtcNow(),
+            EndedAt = endedAt,
         };
         db.Sessions.Add(session);
         if (withRecording)
         {
             db.Recordings.Add(new Recording
             {
-                Id = Guid.NewGuid(), SessionId = session.Id, FileName = "r.bin", KeyId = "k", CreatedAt = _time.GetUtcNow(), ExpiresAt = _time.GetUtcNow().AddDays(365),
+                Id = Guid.NewGuid(),
+                SessionId = session.Id,
+                FileName = "r.bin",
+                KeyId = "k",
+                CreatedAt = _time.GetUtcNow(),
+                ExpiresAt = _time.GetUtcNow().AddDays(365),
             });
         }
 
@@ -111,7 +125,15 @@ public sealed class HistoryRetentionTests : IDisposable
     private async Task<Guid> AddBanAsync(DateTimeOffset? expiresAt, DateTimeOffset? liftedAt)
     {
         await using var db = _database.CreateDbContext();
-        var ban = new IpBan { Id = Guid.NewGuid(), Network = "203.0.113.7/32", Reason = "test", CreatedAt = _time.GetUtcNow(), ExpiresAt = expiresAt, LiftedAt = liftedAt };
+        var ban = new IpBan
+        {
+            Id = Guid.NewGuid(),
+            Network = "203.0.113.7/32",
+            Reason = "test",
+            CreatedAt = _time.GetUtcNow(),
+            ExpiresAt = expiresAt,
+            LiftedAt = liftedAt,
+        };
         db.IpBans.Add(ban);
         await db.SaveChangesAsync();
         return ban.Id;
