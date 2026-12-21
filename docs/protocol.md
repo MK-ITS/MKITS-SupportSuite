@@ -80,7 +80,7 @@ Handshake timeouts: `Hello` within 10 s after the upgrade, `Authenticate` within
 
 | Id | Channel | Direction | Content |
 |---|---|---|---|
-| 1 | `VIDEO` | agent → viewer | `VideoFrame{monitor_id, codec, keyframe, timestamp_us, width, height, data, frame_sequence, part, part_count}` – H.264 Annex B, fallback JPEG; large frames in parts |
+| 1 | `VIDEO` | agent → viewer | `VideoFrame{monitor_id, codec, keyframe, timestamp_us, width, height, data, frame_sequence, part, part_count}` – H.264 Annex B, fallback JPEG; large frames in parts. Viewers read a JPEG's size from its header and drop frames larger than 16384 px on a side or 64 megapixels before decoding |
 | 2 | `INPUT` | viewer → agent | `PointerEvent{monitor_id, x, y (0..65535), buttons, wheel}`, `KeyEvent{code, key, down, modifiers}`, `SpecialKey{CTRL_ALT_DEL, WIN, …}` |
 | 3 | `DISPLAY` | both | `MonitorList` (on joining, and again when monitors are plugged in or out or change resolution – a viewer whose monitor is gone is switched to the primary one), `SelectMonitor`, `QualitySettings`, `FrameAck` (flow control) |
 | 4 | `CLIPBOARD` | both | `ClipboardText` (UTF-8, at most what fits into one message); files via channel 5 |

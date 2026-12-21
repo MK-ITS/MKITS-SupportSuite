@@ -9,6 +9,7 @@ import {
   type VideoFrame,
   VideoCodec,
 } from "./gen/mkits/v0/session_pb";
+import { acceptableJpeg } from "./jpeg";
 import { browserDecoderFactory, type DecoderFactory, H264Stream, supportsH264 } from "./video";
 
 /**
@@ -171,7 +172,8 @@ export class RemoteDisplay {
       if (frame.codec === VideoCodec.H264 && this.decoders) {
         this.h264 ??= new H264Stream(this.decoders, (decoded) => this.drawDecoded(decoded), () => this.sendQuality());
         this.h264.decode(frame.data, frame.keyframe, Number(frame.timestampUs), gap);
-      } else if (frame.codec === VideoCodec.JPEG) {
+      } else if (frame.codec === VideoCodec.JPEG && acceptableJpeg(frame.data)) {
+        // The size is checked before decoding: a small frame can declare a huge image (see jpeg.ts).
         const bitmap = await createImageBitmap(new Blob([frame.data as BlobPart], { type: "image/jpeg" }));
         if (this.canvas.width !== bitmap.width || this.canvas.height !== bitmap.height) {
           this.canvas.width = bitmap.width;
