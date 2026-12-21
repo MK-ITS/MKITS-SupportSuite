@@ -386,6 +386,21 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
         await WaitUntilAsync(() => Hub.GetLiveStatus(sessionId!.Value) == SessionStatus.WaitingForViewer);
     }
 
+    [Fact]
+    public async Task SecondConnection_OfTheSameDevice_ClosesTheFirstWithSuperseded()
+    {
+        var deviceId = await EnrollAsync(await CreateGroupAsync(DeviceConsentPolicy.Silent));
+        var (first, _) = await ConnectDeviceAsync(deviceId);
+        await using var firstHandle = first;
+
+        var (second, auth) = await ConnectDeviceAsync(deviceId);
+        await using var secondHandle = second;
+
+        Assert.True(auth?.AuthResult?.Ok);
+        await first.ExpectErrorAndCloseAsync(ErrorCodes.Superseded); // told why, so it does not reconnect at once
+        Assert.True(Hub.IsDeviceOnline(deviceId));
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private async Task<Guid> CreateGroupAsync(DeviceConsentPolicy policy) =>

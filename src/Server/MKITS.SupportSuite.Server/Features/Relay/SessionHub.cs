@@ -147,8 +147,12 @@ public sealed partial class SessionHub : IDisposable
 
         if (previous is not null)
         {
+            // Told why, so it does not reconnect at once: with two machines of the same identity (a cloned VM) they
+            // would otherwise push each other out every second. Its frames are no longer routed (removed above).
             _deviceByPeer.TryRemove(previous.Connection.Id, out _);
-            previous.Connection.Abort();
+            LogDeviceSuperseded(_logger, facts.Id, agent.RemoteAddress?.ToString(), previous.Connection.RemoteAddress?.ToString());
+            previous.Connection.Send(ErrorFrame(ErrorCodes.Superseded, "this device connected again"));
+            previous.Connection.Complete();
         }
 
         return true;
@@ -1167,6 +1171,9 @@ public sealed partial class SessionHub : IDisposable
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Another recording chunk of session {SessionId} rejected")]
     private static partial void LogRecordingChunkRejectedAgain(ILogger logger, string sessionId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Device {DeviceId} connected again from {Address}; its connection from {PreviousAddress} was closed. If this repeats, two machines share the device's identity (cloned?) – remove one and enroll it anew")]
+    private static partial void LogDeviceSuperseded(ILogger logger, Guid deviceId, string? address, string? previousAddress);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Supporters' access to live sessions could not be checked again after an access change")]
     private static partial void LogRecheckFailed(ILogger logger, Exception exception);

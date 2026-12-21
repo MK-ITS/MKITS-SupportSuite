@@ -18,6 +18,12 @@ public static class ErrorCodes
     public const string MessageTooLarge = "MESSAGE_TOO_LARGE";
     public const string Internal = "INTERNAL";
 
+    /// <summary>
+    /// A permanent device connected again while its older connection was still open; the older one is closed with this
+    /// code. Normal after a network change, but two machines with the same identity (a cloned VM) would take turns.
+    /// </summary>
+    public const string Superseded = "SUPERSEDED";
+
     /// <summary>An Admin withdrew the supporter's access (disabled, role or group permission changed) during the session.</summary>
     public const string AccessRevoked = "ACCESS_REVOKED";
 

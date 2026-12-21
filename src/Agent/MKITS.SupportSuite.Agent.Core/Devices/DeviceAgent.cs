@@ -110,11 +110,22 @@ public sealed class DeviceAgent : IAsyncDisposable
                 {
                     case null:
                         delay = _options.MinReconnectDelay;
-                        await ServeAsync(cancellationToken).ConfigureAwait(false);
+                        var closedWith = await ServeAsync(cancellationToken).ConfigureAwait(false);
 
                         // Keys are bound to the connection. If the session survives (short loss), the server sends
                         // SessionAssigned again after the reconnect and announces the viewers again.
                         _engine.EndSession();
+                        if (closedWith == ErrorCodes.Superseded)
+                        {
+                            // Another connection with this identity took over – after a network change that was us, and
+                            // waiting costs nothing; on a cloned machine, reconnecting at once would push the twin out
+                            // every second.
+                            _log.Superseded(_options.RejectedRetryInterval);
+                            _ui.OnStatusChanged(AgentStatus.Ended, closedWith);
+                            await Task.Delay(_options.RejectedRetryInterval, _timeProvider, cancellationToken).ConfigureAwait(false);
+                            continue;
+                        }
+
                         _ui.OnStatusChanged(AgentStatus.Reconnecting, null);
                         _log.Reconnecting(delay);
                         break;
@@ -315,17 +326,18 @@ public sealed class DeviceAgent : IAsyncDisposable
         return (socket, ack.HelloAck, null);
     }
 
-    /// <summary>Idle presence and sessions on one connection, until it is lost.</summary>
-    private async Task ServeAsync(CancellationToken cancellationToken)
+    /// <summary>Idle presence and sessions on one connection, until it is lost. Returns the last error code the server sent.</summary>
+    private async Task<string?> ServeAsync(CancellationToken cancellationToken)
     {
         var socket = _socket!;
         var engine = _engine!;
+        string? lastError = null;
         while (!cancellationToken.IsCancellationRequested)
         {
             var frame = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
             if (frame is null)
             {
-                return; // connection lost or closed by the server
+                return lastError; // connection lost or closed by the server
             }
 
             string? ended = null;
@@ -347,11 +359,14 @@ public sealed class DeviceAgent : IAsyncDisposable
                     break;
                 case Frame.BodyOneofCase.Error:
                     // e.g. NOT_AUTHORIZED when an Admin disabled the device; the server closes the connection next.
+                    lastError = frame.Error.Code;
                     _ui.OnStatusChanged(AgentStatus.Ended, frame.Error.Code);
                     break;
                 default:
                     break;
             }
         }
+
+        return lastError;
     }
 }

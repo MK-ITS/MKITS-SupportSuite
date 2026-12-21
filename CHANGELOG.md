@@ -26,6 +26,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - Relay with end-to-end encryption (ECDH P-256, HKDF, AES-256-GCM), security code for comparison, per-channel
   permission checks.
 - Tamper-evident audit log with CSV export, health endpoints, Prometheus metrics (`/metrics`).
+- A permanent device that connects again closes its older connection with `SUPERSEDED`; that agent waits five minutes
+  instead of reconnecting at once, so a cloned machine no longer pushes its twin out every second (admin guide 5.3).
 - History retention: audit entries, ended sessions and expired IP bans are deleted after 90 days
   (`Mkits__History__RetentionDays`, `0` = keep forever); the deletion is recorded in the audit log, whose integrity
   check still passes (ADR-0035).
