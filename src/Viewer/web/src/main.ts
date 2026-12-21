@@ -121,7 +121,7 @@ function start(): void {
   const formatSize = (bytes: number) => (bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
   const progressItems = new Map<string, HTMLLIElement>();
   const files = new FileTransfers((payload) => session.send(payload), {
-    confirm: (name, size) => new Promise<boolean>((resolve) => {
+    confirm: (name, size, withdrawn) => new Promise<boolean>((resolve) => {
       const item = document.createElement("li");
       item.className = "file-offer";
       item.append(document.createTextNode(t("Viewer_FileOffered").replace("{0}", name).replace("{1}", formatSize(size)) + " "));
@@ -139,6 +139,7 @@ function start(): void {
       };
       accept.addEventListener("click", () => answer(true));
       decline.addEventListener("click", () => answer(false));
+      withdrawn.addEventListener("abort", () => answer(false)); // too late: the buttons no longer do anything
       item.append(accept, decline);
       chatLog.append(item);
       item.scrollIntoView({ block: "end" });
