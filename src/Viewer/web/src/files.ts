@@ -8,6 +8,8 @@ import { Sha256 } from "./sha256";
 export const CHUNK_SIZE = 64 * 1024;
 /** Received files are assembled in memory before download – keep that bounded. */
 export const MAX_RECEIVE_SIZE = 2 * 1024 * 1024 * 1024;
+/** Open questions and running downloads together, as in the desktop viewer: a flood of offers must not flood the chat. */
+export const MAX_CONCURRENT_INCOMING = 3;
 const DECISION_TIMEOUT_MS = 2 * 60 * 1000;
 /** Most bytes sent ahead of the customer's acknowledgment (`FileAck`) – mirrors TransferFiles.AckWindow. */
 export const ACK_WINDOW = 2 * 1024 * 1024;
@@ -23,8 +25,8 @@ interface Upload {
 
 /** What the page shows; implemented in main.ts. */
 export interface FileUi {
-  /** The customer offers a file; resolve true to accept. */
-  confirm(name: string, size: number): Promise<boolean>;
+  /** The customer offers a file; resolve true to accept. `withdrawn` aborts when the answer no longer counts (timeout, reset). */
+  confirm(name: string, size: number, withdrawn: AbortSignal): Promise<boolean>;
   /** A received file is complete and verified. */
   received(name: string, data: Blob): void;
   progress(name: string, done: number, total: number): void;
@@ -53,6 +55,8 @@ export interface UploadSource {
  */
 export class FileTransfers {
   private readonly incoming = new Map<string, Incoming>();
+  /** Offers waiting for the supporter's answer, with the signal that withdraws the question. */
+  private readonly asking = new Map<string, AbortController>();
   private readonly decisions = new Map<string, (accepted: boolean) => void>();
   /** Uploads in progress; a reason once cancelled. */
   private readonly uploads = new Map<string, Upload>();
@@ -120,6 +124,10 @@ export class FileTransfers {
    */
   reset(reason = "connection"): void {
     this.generation++;
+    for (const question of this.asking.values()) {
+      question.abort(); // questions on screen belong to the old keys: withdrawn, and no longer take a place
+    }
+    this.asking.clear();
     for (const [transferId, transfer] of this.incoming) {
       this.incoming.delete(transferId);
       this.ui.failed(transfer.name, reason);
@@ -189,9 +197,33 @@ export class FileTransfers {
   private async onOffer(offer: FileOffer): Promise<void> {
     const size = Number(offer.size);
     const name = safeName(offer.name);
-    const acceptable = offer.transferId.length > 0 && offer.transferId.length <= 64 && size <= MAX_RECEIVE_SIZE && !this.incoming.has(offer.transferId);
+    const acceptable = offer.transferId.length > 0 && offer.transferId.length <= 64 && size <= MAX_RECEIVE_SIZE
+      && !this.incoming.has(offer.transferId) && !this.asking.has(offer.transferId)
+      && this.incoming.size + this.asking.size < MAX_CONCURRENT_INCOMING;
     const generation = this.generation;
-    const accepted = acceptable && (await this.ui.confirm(name, size));
+    let accepted = false;
+    if (acceptable) {
+      const question = new AbortController();
+      this.asking.set(offer.transferId, question);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        // The customer's side waits as long and then gives up without a word: a later "accept" would wait forever.
+        const answer = await Promise.race([
+          this.ui.confirm(name, size, question.signal),
+          new Promise<"timeout">((resolve) => (timer = setTimeout(() => resolve("timeout"), DECISION_TIMEOUT_MS))),
+        ]);
+        if (answer === "timeout") {
+          question.abort();
+          this.ui.failed(name, "timeout");
+        }
+        accepted = answer === true;
+      } finally {
+        clearTimeout(timer);
+        if (generation === this.generation) {
+          this.asking.delete(offer.transferId);
+        }
+      }
+    }
     if (generation !== this.generation) {
       // The keys were reset while the supporter was deciding: the agent no longer waits for this answer.
       this.ui.failed(name, "connection");

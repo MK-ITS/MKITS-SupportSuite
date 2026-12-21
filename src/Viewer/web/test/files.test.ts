@@ -3,7 +3,7 @@
 
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
-import { ACK_TIMEOUT_MS, ACK_WINDOW, CHUNK_SIZE, FileTransfers, type FileUi, safeName } from "../src/files";
+import { ACK_TIMEOUT_MS, ACK_WINDOW, CHUNK_SIZE, FileTransfers, type FileUi, MAX_CONCURRENT_INCOMING, safeName } from "../src/files";
 import { type SessionPayload, SessionPayloadSchema } from "../src/gen/mkits/v0/session_pb";
 
 const sha = async (data: Uint8Array) => new Uint8Array(await crypto.subtle.digest("SHA-256", data as BufferSource));
@@ -54,6 +54,67 @@ describe("FileTransfers", () => {
 
     expect(events).toEqual(["failed a.bin checksum", "failed b.bin invalid_chunk"]);
     expect(sent.some((p) => p.body.case === "fileCancel")).toBe(true);
+  });
+
+  it("declines offers beyond the limit without asking, also a repeated id", async () => {
+    const sent: SessionPayload[] = [];
+    const questions: string[] = [];
+    const answers: ((accepted: boolean) => void)[] = [];
+    const signals: AbortSignal[] = [];
+    const ui: FileUi = {
+      confirm: (name, _size, withdrawn) => {
+        questions.push(name);
+        signals.push(withdrawn);
+        return new Promise<boolean>((resolve) => answers.push(resolve));
+      },
+      received: () => undefined,
+      progress: () => undefined,
+      failed: () => undefined,
+    };
+    const transfers = new FileTransfers(async (p) => void sent.push(p), ui);
+    const offer = (id: string) => transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: id, name: `${id}.bin`, size: 1n } } }));
+    const declined = (id: string) => sent.some((p) => p.body.case === "fileDecision" && p.body.value.transferId === id && !p.body.value.accepted);
+
+    const open = Array.from({ length: MAX_CONCURRENT_INCOMING }, (_, i) => offer(`o${i}`)); // still waiting for answers
+    await offer("o0"); // the same id again
+    await offer("flood");
+
+    expect(questions).toEqual(Array.from({ length: MAX_CONCURRENT_INCOMING }, (_, i) => `o${i}.bin`));
+    expect(declined("o0") && declined("flood")).toBe(true);
+
+    answers[0]!(false); // one question answered: room for the next offer
+    await open[0];
+    void offer("next");
+    expect(questions.at(-1)).toBe("next.bin");
+
+    transfers.reset(); // questions left on screen after a reconnect are withdrawn and no longer take a place
+    expect(signals[1]!.aborted && signals.at(-1)!.aborted).toBe(true);
+    void offer("fresh");
+    expect(questions.at(-1)).toBe("fresh.bin");
+  });
+
+  it("declines an offer the supporter leaves unanswered, as the customer's side gives up", async () => {
+    vi.useFakeTimers();
+    try {
+      const sent: SessionPayload[] = [];
+      const events: string[] = [];
+      const ui: FileUi = {
+        confirm: () => new Promise<boolean>(() => undefined), // never answered
+        received: () => undefined,
+        progress: () => undefined,
+        failed: (name, reason) => events.push(`failed ${name} ${reason}`),
+      };
+      const transfers = new FileTransfers(async (p) => void sent.push(p), ui);
+
+      const offered = transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "t", name: "x.bin", size: 1n } } }));
+      await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
+      await offered;
+
+      expect(events).toEqual(["failed x.bin timeout"]);
+      expect(sent[0]?.body.case === "fileDecision" && sent[0].body.value.accepted).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("declines without storing when the supporter says no", async () => {
