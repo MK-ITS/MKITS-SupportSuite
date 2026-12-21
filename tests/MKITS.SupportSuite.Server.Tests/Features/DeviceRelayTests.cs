@@ -277,6 +277,26 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task TicketIssuedBeforeTheRevocation_IsRefusedAtJoin()
+    {
+        var groupId = await CreateGroupAsync(DeviceConsentPolicy.Notify);
+        Assert.Null(await Devices.SetPermissionAsync(_supporterId, groupId, _supporterId, DevicePermissions.All));
+        var deviceId = await EnrollAsync(groupId);
+        var (device, _) = await ConnectDeviceAsync(deviceId);
+        await using var deviceHandle = device;
+        var (sessionId, _) = await Launcher.OpenAsync(_supporterId, isAdmin: false, deviceId);
+        await device.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionAssigned);
+        var ticket = await TicketAsync(sessionId!.Value); // with all permissions
+
+        Assert.Null(await Devices.SetPermissionAsync(_supporterId, groupId, _supporterId, DevicePermissions.View));
+
+        await using var viewer = await TestPeer.ConnectAsync(_factory.Server, "/ws/viewer");
+        await viewer.HelloAsync(PeerRole.Viewer);
+        await viewer.SendAsync(new Frame { Authenticate = new Authenticate { ViewerTicket = new ViewerTicket { Ticket = ticket } } });
+        await viewer.ExpectErrorAndCloseAsync(ErrorCodes.AccessRevoked);
+    }
+
+    [Fact]
     public async Task UnrelatedPermissionChange_KeepsTheViewer()
     {
         var (groupId, device, viewer, _) = await ActiveSessionAsync();

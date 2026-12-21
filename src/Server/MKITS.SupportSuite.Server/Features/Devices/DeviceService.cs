@@ -234,9 +234,9 @@ public sealed class DeviceService(
         }
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        accessChanges?.Notify(); // right after the commit: supporters in a session on the group's devices are checked again
         await AuditAsync(AuditEventTypes.GroupPermissionChanged, actorId, "group", groupId,
             new() { ["user"] = userId.ToString(), ["permissions"] = permissions.ToString() }, cancellationToken).ConfigureAwait(false);
-        accessChanges?.Notify(); // supporters already in a session on the group's devices are checked again
         return null;
     }
 

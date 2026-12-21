@@ -341,6 +341,16 @@ public sealed partial class SessionHub : IDisposable
                 return false;
             }
 
+            // The ticket holds the permissions of the moment it was issued (and the role from the cookie). Checked again
+            // here, inside the gate: an access change committed before this check is seen; one committed after it is
+            // followed by a recheck that waits for the gate and then finds this viewer (RecheckViewersAsync).
+            var current = await _sessionService.GetViewerPermissionsAsync(grant.SessionId, grant.UserId, cancellationToken).ConfigureAwait(false);
+            if ((current & grant.Permissions) != grant.Permissions)
+            {
+                viewer.Send(ErrorFrame(ErrorCodes.AccessRevoked, "access withdrawn"));
+                return false;
+            }
+
             var peer = new ViewerPeer(viewer, grant.UserId, displayName, grant.Permissions);
             live.Viewers[viewer.Id] = peer;
             _sessionByPeer[viewer.Id] = live;

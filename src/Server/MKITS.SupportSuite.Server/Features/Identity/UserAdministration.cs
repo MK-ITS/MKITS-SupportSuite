@@ -140,10 +140,11 @@ public sealed class UserAdministration(
             return FromIdentity(result);
         }
 
-        // Invalidates cookies and interactive circuits of the user, and removes them from live sessions.
+        // Removes the user from live sessions (right after the commit, not after the audit write, which may fail) and
+        // invalidates cookies and interactive circuits.
+        accessChanges.Notify();
         await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
         await AuditAsync(disabled ? AuditEventTypes.UserDisabled : AuditEventTypes.UserChanged, actorId, userId, ("disabled", disabled ? "true" : "false")).ConfigureAwait(false);
-        accessChanges.Notify();
         return AdminActionResult.Ok();
     }
 
@@ -196,6 +197,7 @@ public sealed class UserAdministration(
 
         var others = currentRoles.Where(r => r != role).ToList();
         var result = others.Count == 0 ? IdentityResult.Success : await userManager.RemoveFromRolesAsync(user, others).ConfigureAwait(false);
+        accessChanges.Notify(); // a former Admin keeps only what the groups grant – also if removing failed halfway
         if (!result.Succeeded)
         {
             return FromIdentity(result);
@@ -203,7 +205,6 @@ public sealed class UserAdministration(
 
         await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
         await AuditAsync(AuditEventTypes.UserChanged, actorId, userId, ("role", role)).ConfigureAwait(false);
-        accessChanges.Notify(); // a former Admin keeps only what the groups grant
         return AdminActionResult.Ok();
     }
 
