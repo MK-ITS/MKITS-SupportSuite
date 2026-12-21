@@ -150,6 +150,33 @@ public sealed class DeviceAgentEndToEndTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task ClonedMachine_TheOlderConnectionWaits_InsteadOfPushingTheTwinOut()
+    {
+        var groupId = (await Devices.CreateGroupAsync(_supporterId, "Customer C", null, DeviceConsentPolicy.Silent, false)).Id!.Value;
+        var token = (await Devices.CreateTokenAsync(_supporterId, groupId, null, TimeSpan.FromDays(1), 1))!;
+        var store = new MemoryIdentityStore(); // both "machines" share it, as a cloned VM would
+
+        var firstUi = new RecordingUi(true);
+        await using var first = new DeviceAgent(Options(token.Token), new TestServerConnector(_factory.Server), store, firstUi, []);
+        var firstRun = first.RunAsync(_stop.Token);
+        await firstUi.WaitForStatusAsync(AgentStatus.Idle);
+
+        var twinUi = new RecordingUi(true);
+        await using var twin = new DeviceAgent(Options(null), new TestServerConnector(_factory.Server), store, twinUi, []);
+        var twinRun = twin.RunAsync(_stop.Token);
+        await twinUi.WaitForStatusAsync(AgentStatus.Idle);
+
+        await firstUi.WaitForStatusAsync(AgentStatus.Ended); // SUPERSEDED: waits RejectedRetryInterval (an hour here)
+        await Task.Delay(TimeSpan.FromSeconds(1)); // ten MinReconnectDelays: before the fix, the two took turns
+        Assert.Equal(1, firstUi.Statuses.Count(s => s == AgentStatus.Idle));
+        Assert.Equal(1, twinUi.Statuses.Count(s => s == AgentStatus.Idle));
+        Assert.True(Hub.IsDeviceOnline(store.Saved!.Value.DeviceId));
+
+        await _stop.CancelAsync();
+        await Task.WhenAll(firstRun, twinRun).WaitAsync(Timeout);
+    }
+
+    [Fact]
     public async Task NotEnrolled_WithoutToken_Stops()
     {
         await using var agent = new DeviceAgent(Options(null), new TestServerConnector(_factory.Server), new MemoryIdentityStore(), new RecordingUi(true), []);
@@ -172,6 +199,7 @@ public sealed class DeviceAgentEndToEndTests : IAsyncLifetime, IDisposable
         Machine = new MachineInfo { MachineName = "SERVER-01", OsName = "Windows Server", OsVersion = "2025" },
         Platform = "windows",
         MinReconnectDelay = TimeSpan.FromMilliseconds(100),
+        RejectedRetryInterval = TimeSpan.FromHours(1),
     };
 
     /// <summary>Keeps the identity in memory (as exported bytes, like a real store).</summary>

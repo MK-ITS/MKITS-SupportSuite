@@ -23,6 +23,9 @@ internal static partial class AgentLogMessages
     [LoggerMessage(Level = LogLevel.Information, Message = "Connection lost; reconnecting in {Delay}")]
     public static partial void Reconnecting(this ILogger logger, TimeSpan delay);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Another connection of this device took over (is the machine cloned?); reconnecting in {Delay}")]
+    public static partial void Superseded(this ILogger logger, TimeSpan delay);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Enrolled as device {DeviceId}")]
     public static partial void Enrolled(this ILogger logger, Guid deviceId);
 
