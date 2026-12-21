@@ -182,8 +182,12 @@ export class RemoteDisplay {
         this.context.drawImage(bitmap, 0, 0);
         bitmap.close();
       }
-      this.send(create(SessionPayloadSchema, { body: { case: "frameAck", value: { frameSequence: frame.frameSequence } } }));
-    }).catch(() => undefined);
+    }).catch(() => undefined) // a frame that cannot be decoded is dropped …
+      .then(() => {
+        // … but always acknowledged: the agent keeps only a few frames in flight and would otherwise stop sending.
+        this.send(create(SessionPayloadSchema, { body: { case: "frameAck", value: { frameSequence: frame.frameSequence } } }));
+      })
+      .catch(() => undefined); // the chain must stay usable for the next frame
   }
 
   /** Applies a quality preset; sent right away once streaming has started. */

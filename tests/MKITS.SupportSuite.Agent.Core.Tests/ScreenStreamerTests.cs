@@ -80,6 +80,31 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task FlowControl_NoAckForLong_CountsTheFramesAsLost_AndGoesOn()
+    {
+        await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        for (var i = 0; i < 3; i++)
+        {
+            _screen.Content++;
+            await TickAsync();
+        }
+
+        Assert.Equal(ScreenStreamer.MaxFramesInFlight, _context.Frames("v1").Count);
+        for (var i = 0; i < 12; i++)
+        {
+            _screen.Content++;
+            await TickAsync(); // 14 s after the first frame of the window: still waiting
+        }
+
+        Assert.Equal(ScreenStreamer.MaxFramesInFlight, _context.Frames("v1").Count);
+
+        _screen.Content++;
+        await TickAsync(TimeSpan.FromSeconds(3)); // 17 s: the window counts as lost
+
+        Assert.Equal(ScreenStreamer.MaxFramesInFlight + 1, _context.Frames("v1").Count);
+    }
+
+    [Fact]
     public async Task FlowControl_StopsAfterThreeUnacknowledged_AndResumesAfterAck()
     {
         await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);

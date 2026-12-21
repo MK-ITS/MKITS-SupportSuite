@@ -56,6 +56,13 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
 {
     internal const int MaxFramesInFlight = 3;
 
+    /// <summary>
+    /// How long a full window may wait for an acknowledgement before the frames count as lost: without it, a viewer that
+    /// failed to acknowledge (a bug, a frame it could not decode) froze the picture for the rest of the session.
+    /// Generous, so a slow link with large frames is not flooded.
+    /// </summary>
+    internal static readonly TimeSpan AckStallTimeout = TimeSpan.FromSeconds(15);
+
     /// <summary>Largest image sent (in parts); a larger one is skipped.</summary>
     internal const int MaxImageSize = VideoFrameParts.MaxPartSize * VideoFrameParts.MaxParts;
     internal const uint DefaultFps = 10;
@@ -184,7 +191,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
         switch (payload.BodyCase)
         {
             case SessionPayload.BodyOneofCase.FrameAck:
-                viewer.Acknowledge(payload.FrameAck.FrameSequence);
+                viewer.Acknowledge(payload.FrameAck.FrameSequence, _timeProvider.GetUtcNow());
                 break;
             case SessionPayload.BodyOneofCase.SelectMonitor:
                 if (_source.GetMonitors().Any(m => m.Id == payload.SelectMonitor.MonitorId))
@@ -283,7 +290,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
 
         foreach (var (viewerId, viewer) in _viewers)
         {
-            if (!viewer.IsDue(now) || viewer.InFlight >= MaxFramesInFlight)
+            if (!viewer.IsDue(now) || (viewer.InFlight >= MaxFramesInFlight && !viewer.RecoverIfStalled(now)))
             {
                 continue;
             }
@@ -404,6 +411,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
         private byte[]? _lastHash;
         private DateTimeOffset _lastSent;
         private DateTimeOffset _lastAttempt;
+        private DateTimeOffset _lastProgress;
         private bool _force = true;
 
         public uint MonitorId { get; set; } = monitorId;
@@ -465,17 +473,43 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
         {
             lock (_lock)
             {
+                if (_sequence == _acknowledged)
+                {
+                    _lastProgress = _lastAttempt; // the window starts filling now
+                }
+
                 return ++_sequence;
             }
         }
 
-        public void Acknowledge(ulong sequence)
+        /// <summary>
+        /// A full window without an acknowledgement for <see cref="AckStallTimeout"/>: the frames count as lost, and the
+        /// next one is a keyframe (a decoder that missed frames needs one).
+        /// </summary>
+        public bool RecoverIfStalled(DateTimeOffset now)
+        {
+            lock (_lock)
+            {
+                if (now - _lastProgress < AckStallTimeout)
+                {
+                    return false;
+                }
+
+                _acknowledged = _sequence;
+                _lastProgress = now;
+                _force = true;
+                return true;
+            }
+        }
+
+        public void Acknowledge(ulong sequence, DateTimeOffset now)
         {
             lock (_lock)
             {
                 if (sequence <= _sequence && sequence > _acknowledged)
                 {
                     _acknowledged = sequence;
+                    _lastProgress = now;
                 }
             }
         }
