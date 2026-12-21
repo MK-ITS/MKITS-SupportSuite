@@ -120,8 +120,7 @@ public sealed class DeviceAgent : IAsyncDisposable
                             // Another connection with this identity took over – after a network change that was us, and
                             // waiting costs nothing; on a cloned machine, reconnecting at once would push the twin out
                             // every second.
-                            _log.Superseded(_options.RejectedRetryInterval);
-                            _ui.OnStatusChanged(AgentStatus.Ended, closedWith);
+                            _log.Superseded(_options.RejectedRetryInterval); // the UI heard "Ended" with the error already
                             await Task.Delay(_options.RejectedRetryInterval, _timeProvider, cancellationToken).ConfigureAwait(false);
                             continue;
                         }

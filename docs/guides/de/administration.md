@@ -120,7 +120,7 @@ Tokens werden nur als Hash gespeichert und können widerrufen werden. Nach einem
 
 Die Geräteliste zeigt Gruppe, Betriebssystem, Agent-Version, zuletzt gesehen und letzte IP. Aktionen: freigeben, in eine andere Gruppe verschieben, deaktivieren (beendet eine laufende Sitzung und trennt das Gerät), entfernen (Agent muss neu registriert werden). Supporter sehen die Geräte, auf die sie Zugriff haben, unter **Geräte** (`/devices`) mit dem Online-Zustand und verbinden sich dort oder treten einer laufenden Sitzung bei.
 
-**Geklonte Maschinen:** Die Identität des Agents (sein Geräteschlüssel) liegt auf der Maschine. Eine VM oder ein Festplatten-Image, das *nach* der Registrierung geklont wird, trägt dieselbe Identität; beide Kopien erscheinen als ein Gerät, das zwischen ihnen wechselt (die ältere Verbindung wartet fünf Minuten, bevor sie es erneut versucht; das Server-Log meldet „connected again … cloned?“). Images vor dem Klonen nicht registrieren – oder auf dem Klon die Daten des Agents entfernen und ihn mit einem neuen Token registrieren.
+**Geklonte Maschinen:** Die Identität des Agents (sein Geräteschlüssel) liegt auf der Maschine. Eine VM oder ein Festplatten-Image, das *nach* der Registrierung geklont wird, trägt dieselbe Identität; beide Kopien erscheinen als ein Gerät, das zwischen ihnen wechselt (die ältere Verbindung wartet fünf Minuten, bevor sie es erneut versucht; das Server-Log meldet „connected again … cloned?“). Erst klonen, dann jede Maschine einzeln registrieren – oder auf einem Klon, der nach der Registrierung entstand, die Daten des Agents entfernen und ihn mit einem neuen Token registrieren.
 
 ## 6. Ablauf Adhoc-Support
 
