@@ -18,6 +18,9 @@ public static class ErrorCodes
     public const string MessageTooLarge = "MESSAGE_TOO_LARGE";
     public const string Internal = "INTERNAL";
 
+    /// <summary>An Admin withdrew the supporter's access (disabled, role or group permission changed) during the session.</summary>
+    public const string AccessRevoked = "ACCESS_REVOKED";
+
     /// <summary>The session must be recorded (ADR-0031), but the agent cannot record.</summary>
     public const string RecordingUnsupported = "RECORDING_UNSUPPORTED";
 }

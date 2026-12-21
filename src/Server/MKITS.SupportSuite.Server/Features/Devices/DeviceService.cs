@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Server.Features.Audit;
+using MKITS.SupportSuite.Server.Features.Identity;
 using MKITS.SupportSuite.Server.Features.IpBans;
 using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
@@ -53,7 +54,8 @@ public sealed class DeviceService(
     IDbContextFactory<MkitsDbContext> dbFactory,
     IpBanService ipBans,
     IAuditLog auditLog,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    AccessChanges? accessChanges = null)
 {
     public const string ErrorNameRequired = "Devices_Error_NameRequired";
     public const string ErrorNameTaken = "Devices_Error_NameTaken";
@@ -234,6 +236,7 @@ public sealed class DeviceService(
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await AuditAsync(AuditEventTypes.GroupPermissionChanged, actorId, "group", groupId,
             new() { ["user"] = userId.ToString(), ["permissions"] = permissions.ToString() }, cancellationToken).ConfigureAwait(false);
+        accessChanges?.Notify(); // supporters already in a session on the group's devices are checked again
         return null;
     }
 

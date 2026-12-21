@@ -61,7 +61,7 @@ Für Betreiber und Admins eines MKITS-SupportSuite-Servers. Installation: [insta
 - **2FA zurücksetzen:** entfernt den Authenticator; Admins müssen ihn bei der nächsten Anmeldung neu einrichten. Alle bestehenden Anmeldungen des Benutzers werden innerhalb einer Minute beendet.
 - **Zum Admin / zum User machen:** ändert die Rolle.
 - Das eigene Konto kann nicht deaktiviert oder herabgestuft werden, und der letzte aktive Admin ist geschützt.
-- **Benutzer deaktivieren:** sperrt die Anmeldung sofort und beendet seine aktiven Sitzungen. Die Audit-Historie bleibt erhalten.
+- **Benutzer deaktivieren:** sperrt die Anmeldung sofort und entfernt den Benutzer aus allen Sitzungen, mit denen er verbunden ist (die Kundenseite sieht ihn gehen). Die Audit-Historie bleibt erhalten.
 - **2FA-Richtlinie:** Pflicht für Admins (Admin-Seiten sind ohne sie nicht erreichbar); User können sie unter *Mein Konto* aktivieren. Eine Pflicht auch für User ist geplant (`Mkits__Security__RequireTwoFactorForUsers`).
 - **Passwörter:** mindestens 12 Zeichen, keine Zeichenklassen-Vorgaben (lange Passphrasen sind besser). Nach 10 Fehlversuchen wird ein Konto für 15 Minuten gesperrt (zusätzlich zu IP-Sperren).
 
@@ -75,7 +75,7 @@ Für Betreiber und Admins eines MKITS-SupportSuite-Servers. Installation: [insta
 |---|---|
 | Zustimmung des Benutzers am Gerät | **Jedes Mal fragen** (Ja/Nein-Meldung am Gerät; niemand angemeldet → abgelehnt), **Nur benachrichtigen** (Meldung ohne Rückfrage), **Still** (nichts – nur wo rechtlich zulässig, z. B. unbeaufsichtigte Server) |
 | Neue Geräte benötigen Freigabe | neue Geräte warten auf Freigabe, bis ein Admin sie freigibt |
-| Berechtigungen | je User: Ansehen, Steuern, Dateien, Shell, Admin-Shell, Zwischenablage (jede Berechtigung schließt Ansehen ein, *Admin-Shell* auch Shell; Admins haben immer alle). Server und Agent setzen sie pro Funktion durch. **Admin-Shell** öffnet Kommandozeilen als SYSTEM (Windows) bzw. root (Linux) – volle Kontrolle über das Gerät; unter Linux ist jede Shell des installierten Agents eine root-Shell und braucht sie (ADR-0029). Sparsam vergeben. |
+| Berechtigungen | je User: Ansehen, Steuern, Dateien, Shell, Admin-Shell, Zwischenablage (jede Berechtigung schließt Ansehen ein, *Admin-Shell* auch Shell; Admins haben immer alle). Server und Agent setzen sie pro Funktion durch. Wird eine Berechtigung entzogen (oder die Admin-Rolle, oder das Gerät in eine andere Gruppe verschoben), wird auch ein Supporter, der gerade in einer Sitzung mit dem Gerät ist, entfernt; er kann mit dem Verbleibenden wieder beitreten. **Admin-Shell** öffnet Kommandozeilen als SYSTEM (Windows) bzw. root (Linux) – volle Kontrolle über das Gerät; unter Linux ist jede Shell des installierten Agents eine root-Shell und braucht sie (ADR-0029). Sparsam vergeben. |
 
 ### 5.2 Geräte registrieren
 

@@ -61,7 +61,7 @@ For operators and Admins of an MKITS-SupportSuite server. Installation: [install
 - **Reset 2FA:** removes the authenticator; Admins are forced to set it up again at the next login. All existing logins of that user are signed out within a minute.
 - **Make admin / make user:** changes the role.
 - You cannot disable or demote yourself, and the last active Admin is protected.
-- **Disable user:** blocks login immediately and ends the user's active sessions. Disabled users keep their audit history.
+- **Disable user:** blocks login immediately and removes the user from every session they are connected to (the customer's side sees them leave). Disabled users keep their audit history.
 - **2FA policy:** mandatory for Admins (admin pages are not accessible without it); Users can enable it under *My account*. Making it mandatory for Users is planned (`Mkits__Security__RequireTwoFactorForUsers`).
 - **Passwords:** at least 12 characters, no composition rules (long passphrases are better). After 10 wrong attempts an account is locked for 15 minutes (in addition to IP bans).
 
@@ -75,7 +75,7 @@ For operators and Admins of an MKITS-SupportSuite server. Installation: [install
 |---|---|
 | Consent of the user at the device | **Ask every time** (Yes/No message on the device; nobody logged on → declined), **Notify only** (message, no question), **Silent** (nothing – only where legally allowed, e.g. unattended servers) |
 | New devices need approval | new devices stay *awaiting approval* until an Admin approves them |
-| Permissions | per User: View, Control, Files, Shell, Admin shell, Clipboard (every permission includes View, *Admin shell* also includes Shell; Admins always have all). The server and the agent enforce them per function. **Admin shell** opens command lines as SYSTEM (Windows) or root (Linux) – full control of the device; on Linux every shell of the installed agent is a root shell and needs it (ADR-0029). Grant it sparingly. |
+| Permissions | per User: View, Control, Files, Shell, Admin shell, Clipboard (every permission includes View, *Admin shell* also includes Shell; Admins always have all). The server and the agent enforce them per function. Taking a permission away (or the Admin role, or moving the device to another group) also removes a supporter who is in a session on the device right now; they can join again with what is left. **Admin shell** opens command lines as SYSTEM (Windows) or root (Linux) – full control of the device; on Linux every shell of the installed agent is a root shell and needs it (ADR-0029). Grant it sparingly. |
 
 ### 5.2 Enrolling devices
 

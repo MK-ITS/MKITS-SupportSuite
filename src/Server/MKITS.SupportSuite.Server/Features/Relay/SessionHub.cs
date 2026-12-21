@@ -10,6 +10,7 @@ using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.Devices;
+using MKITS.SupportSuite.Server.Features.Identity;
 using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Features.Sessions;
 using MKITS.SupportSuite.Server.Infrastructure.Monitoring;
@@ -57,11 +58,12 @@ public sealed partial class SessionHub : IDisposable
     private readonly IAuditLog _auditLog;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<SessionHub> _logger;
+    private readonly AccessChanges? _accessChanges;
 
     public SessionHub(
         SessionService sessionService, DeviceService deviceService, IOptionsMonitor<SessionOptions> options, IAuditLog auditLog,
         TimeProvider timeProvider, ILogger<SessionHub> logger, RecordingKeyStore recordingKeys, RecordingStore recordings,
-        MkitsMetrics? metrics = null)
+        MkitsMetrics? metrics = null, AccessChanges? accessChanges = null)
     {
         _recordingKeys = recordingKeys;
         _recordings = recordings;
@@ -73,6 +75,12 @@ public sealed partial class SessionHub : IDisposable
         _logger = logger;
         _sessionService.SessionEnded += OnSessionEndedInDatabase;
         _deviceService.DeviceChanged += OnDeviceChanged;
+        _accessChanges = accessChanges;
+        if (_accessChanges is not null)
+        {
+            _accessChanges.Changed += OnAccessChanged;
+        }
+
         metrics?.ObserveHub(() => _sessions.Count, () => _devices.Count);
     }
 
@@ -546,6 +554,10 @@ public sealed partial class SessionHub : IDisposable
     {
         _sessionService.SessionEnded -= OnSessionEndedInDatabase;
         _deviceService.DeviceChanged -= OnDeviceChanged;
+        if (_accessChanges is not null)
+        {
+            _accessChanges.Changed -= OnAccessChanged;
+        }
         _deviceSessionGate.Dispose();
     }
 
@@ -955,12 +967,14 @@ public sealed partial class SessionHub : IDisposable
             var facts = await _deviceService.GetFactsAsync(deviceId).ConfigureAwait(false);
             if (facts is { Status: DeviceStatus.Active })
             {
-                // Moved to another group: new sessions use the new policy; permissions are checked on every join.
+                // Moved to another group: new sessions use the new policy, and the supporters in its session keep only
+                // what the new group grants them.
                 if (_devices.TryGetValue(deviceId, out var current))
                 {
                     _devices.TryUpdate(deviceId, new DeviceConnection(facts, current.Connection), current);
                 }
 
+                await RecheckViewersAsync().ConfigureAwait(false);
                 return;
             }
 
@@ -978,6 +992,87 @@ public sealed partial class SessionHub : IDisposable
         catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException)
         {
             // shutting down
+        }
+    }
+
+    /// <summary>An Admin disabled a user, took the Admin role or changed a group permission (<see cref="AccessChanges"/>).</summary>
+    private void OnAccessChanged(object? sender, EventArgs e) => _ = RecheckViewersAsync();
+
+    /// <summary>
+    /// Checks every connected supporter's permissions again and removes those who lost any of what they joined with
+    /// (disabled, no longer Admin, group permission reduced). They may join again with what is left. A viewer's
+    /// permissions are otherwise fixed when it joins, so without this a disabled supporter stayed in the session.
+    /// </summary>
+    internal async Task RecheckViewersAsync()
+    {
+        try
+        {
+            foreach (var live in _sessions.Values.Where(s => !s.IsEnded).ToList())
+            {
+                List<ViewerPeer> viewers;
+                await live.Gate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    viewers = [.. live.Viewers.Values];
+                }
+                finally
+                {
+                    live.Gate.Release();
+                }
+
+                foreach (var viewer in viewers)
+                {
+                    var now = await _sessionService.GetViewerPermissionsAsync(live.Id, viewer.UserId).ConfigureAwait(false);
+                    if ((now & viewer.Permissions) != viewer.Permissions)
+                    {
+                        await RevokeViewerAsync(live, viewer).ConfigureAwait(false);
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException)
+        {
+            // shutting down
+        }
+        catch (Exception ex) when (ex is Microsoft.EntityFrameworkCore.DbUpdateException or System.Data.Common.DbException or InvalidOperationException)
+        {
+            LogRecheckFailed(_logger, ex);
+        }
+    }
+
+    /// <summary>Removes a supporter whose access was withdrawn; the session goes on (waits for a viewer if it was the last).</summary>
+    private async Task RevokeViewerAsync(LiveSession live, ViewerPeer viewer)
+    {
+        await live.Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (live.IsEnded || !live.Viewers.TryGetValue(viewer.Connection.Id, out var current) || !ReferenceEquals(current, viewer))
+            {
+                return;
+            }
+
+            // Out of the session first, so nothing it still sends is relayed; then tell it and close the connection.
+            live.Viewers.Remove(viewer.Connection.Id);
+            _sessionByPeer.TryRemove(viewer.Connection.Id, out _);
+            live.RefreshGrantedViewers();
+            viewer.Connection.Send(ErrorFrame(ErrorCodes.AccessRevoked, "access withdrawn"));
+            viewer.Connection.Complete();
+            live.Agent?.Send(new Frame { ViewerLeft = new ViewerLeft { SessionId = live.WireId, ViewerId = viewer.Connection.Id } });
+            await _auditLog.WriteAsync(new AuditEntry(
+                AuditEventTypes.SessionViewerLeft, AuditActorType.System, Ip: viewer.Connection.RemoteAddress?.ToString(),
+                TargetType: "session", TargetId: live.WireId,
+                Details: new Dictionary<string, string?> { ["user"] = viewer.UserId.ToString(), ["reason"] = "access_revoked" }),
+                CancellationToken.None).ConfigureAwait(false);
+
+            if (live.GrantedViewers.IsEmpty && live.Status is SessionStatus.Active or SessionStatus.AwaitingConsent
+                && !live.Viewers.Values.Any(v => v.Consent == ViewerConsent.Requested))
+            {
+                await SetStatusLockedAsync(live, SessionStatus.WaitingForViewer, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            live.Gate.Release();
         }
     }
 
@@ -1062,6 +1157,9 @@ public sealed partial class SessionHub : IDisposable
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Another recording chunk of session {SessionId} rejected")]
     private static partial void LogRecordingChunkRejectedAgain(ILogger logger, string sessionId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Supporters' access to live sessions could not be checked again after an access change")]
+    private static partial void LogRecheckFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Ignored {Frame} frame from {Role}")]
     private static partial void LogIgnoredFrame(ILogger logger, Frame.BodyOneofCase frame, PeerRole role);

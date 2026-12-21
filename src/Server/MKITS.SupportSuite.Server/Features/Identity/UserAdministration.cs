@@ -33,7 +33,8 @@ public sealed record AdminActionResult(bool Succeeded, IReadOnlyList<string> Err
 /// (no self-disable/-demotion, the last active Admin is protected).
 /// </summary>
 /// <remarks>Error values are resource keys (prefix <c>Admin_Error_</c>) or already localized Identity error texts.</remarks>
-public sealed class UserAdministration(UserManager<MkitsUser> userManager, IAuditLog auditLog, ClientConnectionInfo client, TimeProvider timeProvider)
+public sealed class UserAdministration(
+    UserManager<MkitsUser> userManager, IAuditLog auditLog, ClientConnectionInfo client, TimeProvider timeProvider, AccessChanges accessChanges)
 {
     public const string ErrorSelf = "Admin_Error_Self";
     public const string ErrorLastAdmin = "Admin_Error_LastAdmin";
@@ -139,9 +140,10 @@ public sealed class UserAdministration(UserManager<MkitsUser> userManager, IAudi
             return FromIdentity(result);
         }
 
-        // Invalidates cookies and interactive circuits of the user.
+        // Invalidates cookies and interactive circuits of the user, and removes them from live sessions.
         await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
         await AuditAsync(disabled ? AuditEventTypes.UserDisabled : AuditEventTypes.UserChanged, actorId, userId, ("disabled", disabled ? "true" : "false")).ConfigureAwait(false);
+        accessChanges.Notify();
         return AdminActionResult.Ok();
     }
 
@@ -201,6 +203,7 @@ public sealed class UserAdministration(UserManager<MkitsUser> userManager, IAudi
 
         await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
         await AuditAsync(AuditEventTypes.UserChanged, actorId, userId, ("role", role)).ConfigureAwait(false);
+        accessChanges.Notify(); // a former Admin keeps only what the groups grant
         return AdminActionResult.Ok();
     }
 

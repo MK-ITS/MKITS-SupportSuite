@@ -11,6 +11,7 @@ using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Sessions;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.Devices;
+using MKITS.SupportSuite.Server.Features.Identity;
 using MKITS.SupportSuite.Server.Features.IpBans;
 using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
@@ -364,15 +365,38 @@ public sealed class SessionService(
             return null;
         }
 
-        // Ad-hoc: owner or Admin with all rights. Permanent: everyone with a permission on the device's group,
-        // limited to that permission (enforced per channel by the relay).
-        var permissions = session.Kind == SessionKind.Permanent && session.DeviceId is { } deviceId
-            ? await devices.GetPermissionsAsync(userId, userIsAdmin, deviceId, cancellationToken).ConfigureAwait(false)
-            : session.OwnerUserId == userId || userIsAdmin ? DevicePermissions.All : DevicePermissions.None;
+        var permissions = await PermissionsAsync(session, userId, userIsAdmin, cancellationToken).ConfigureAwait(false);
         return permissions == DevicePermissions.None
             ? null
             : viewerTickets.Issue(sessionId, userId, options.CurrentValue.ViewerTicketLifetime, permissions);
     }
+
+    /// <summary>
+    /// What the user may do in the session now: <see cref="DevicePermissions.None"/> if the user is disabled or gone, or
+    /// the session ended. The same rules as for a ticket, with the role read from the database (a viewer's permissions are
+    /// fixed when it joins; this checks them again after an Admin changed access).
+    /// </summary>
+    public async Task<DevicePermissions> GetViewerPermissionsAsync(Guid sessionId, Guid userId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var session = await db.Sessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken).ConfigureAwait(false);
+        if (session is null || session.IsEnded || !await db.Users.AnyAsync(u => u.Id == userId && !u.IsDisabled, cancellationToken).ConfigureAwait(false))
+        {
+            return DevicePermissions.None;
+        }
+
+        var isAdmin = await db.UserRoles
+            .Join(db.Roles, ur => ur.RoleId, r => r.Id, (ur, r) => new { ur.UserId, r.Name })
+            .AnyAsync(x => x.UserId == userId && x.Name == Roles.Admin, cancellationToken).ConfigureAwait(false);
+        return await PermissionsAsync(session, userId, isAdmin, cancellationToken).ConfigureAwait(false);
+    }
+
+    // Ad-hoc: owner or Admin with all rights. Permanent: everyone with a permission on the device's group, limited to
+    // that permission (enforced per channel by the relay).
+    private async Task<DevicePermissions> PermissionsAsync(SupportSession session, Guid userId, bool userIsAdmin, CancellationToken cancellationToken) =>
+        session.Kind == SessionKind.Permanent && session.DeviceId is { } deviceId
+            ? await devices.GetPermissionsAsync(userId, userIsAdmin, deviceId, cancellationToken).ConfigureAwait(false)
+            : session.OwnerUserId == userId || userIsAdmin ? DevicePermissions.All : DevicePermissions.None;
 
     /// <summary>Sessions for the supporter list, newest first. <paramref name="ownerUserId"/> = <c>null</c> lists everyone's (Admins).</summary>
     public async Task<IReadOnlyList<SessionSummary>> ListAsync(Guid? ownerUserId, bool includeEnded, int maxCount = 100, CancellationToken cancellationToken = default)
