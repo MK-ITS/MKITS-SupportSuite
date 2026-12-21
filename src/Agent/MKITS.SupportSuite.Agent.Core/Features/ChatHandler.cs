@@ -18,6 +18,12 @@ public sealed class ChatHandler(IChatPresenter presenter, TimeProvider? timeProv
     internal const int MaxTextLength = 4000;
     internal const int MaxAuthorLength = 100;
 
+    /// <summary>
+    /// Lines a chat window keeps; older ones are removed, as in the viewers. Messages can arrive for hours (or, from a
+    /// misbehaving peer, as fast as the relay allows) and must not grow the window's memory without bound.
+    /// </summary>
+    public const int MaxShownLines = 500;
+
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)

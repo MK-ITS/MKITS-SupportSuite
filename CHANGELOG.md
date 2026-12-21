@@ -49,7 +49,7 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   after accepting, e.g. disk full) or that a connection loss interrupts is reported as failed on both sides; received
   file names lose control and format characters (a right-to-left override cannot disguise `.exe` as `.pdf`); the
   browser viewer, like the other receivers, asks about at most three offered files at a time and withdraws questions
-  left unanswered for two minutes; partly
+  left unanswered for two minutes; every chat window keeps the newest 500 lines; partly
   received files are deleted. File transfers adapt to the slower side's connection instead of overflowing the relay.
 
 ### Desktop viewer

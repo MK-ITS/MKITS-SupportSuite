@@ -201,6 +201,11 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
     public void ShowMessage(string author, string text, DateTimeOffset timestamp) => Post(() =>
     {
         _chatLines.Add($"{timestamp.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)} {author}: {text}");
+        while (_chatLines.Count > ChatHandler.MaxShownLines)
+        {
+            _chatLines.RemoveAt(0);
+        }
+
         _chatLog.ScrollIntoView(_chatLines.Count - 1);
     });
 

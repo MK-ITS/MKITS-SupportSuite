@@ -143,6 +143,11 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
     public void ShowMessage(string author, string text, DateTimeOffset timestamp) => OnUi(() =>
     {
         _chatLog.Items.Add($"{timestamp.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)} {author}: {text}");
+        while (_chatLog.Items.Count > ChatHandler.MaxShownLines)
+        {
+            _chatLog.Items.RemoveAt(0);
+        }
+
         _chatLog.TopIndex = _chatLog.Items.Count - 1;
         if (WindowState == FormWindowState.Minimized)
         {
