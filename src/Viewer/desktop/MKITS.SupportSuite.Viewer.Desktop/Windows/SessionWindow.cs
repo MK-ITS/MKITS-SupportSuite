@@ -404,8 +404,12 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         Bitmap? bitmap = null;
         try
         {
-            using var stream = new MemoryStream(frame.Data.ToByteArray(), writable: false);
-            bitmap = new Bitmap(stream);
+            // The size is checked before decoding: a small frame can declare a huge image (see JpegHeader).
+            if (JpegHeader.IsAcceptable(frame.Data.Span))
+            {
+                using var stream = new MemoryStream(frame.Data.ToByteArray(), writable: false);
+                bitmap = new Bitmap(stream);
+            }
         }
 #pragma warning disable CA1031 // hostile input: whatever the decoder throws for a broken image, the frame is dropped
         catch (Exception)
