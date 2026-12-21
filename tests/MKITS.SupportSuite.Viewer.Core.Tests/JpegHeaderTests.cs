@@ -44,7 +44,7 @@ public sealed class JpegHeaderTests
     {
         Assert.False(JpegHeader.TryReadSize([], out _, out _));
         Assert.False(JpegHeader.TryReadSize([0x89, 0x50, 0x4E, 0x47], out _, out _)); // PNG
-        Assert.False(JpegHeader.TryReadSize(Header(10, 10)[..12], out _, out _)); // cut inside the frame header
+        Assert.False(JpegHeader.TryReadSize(Header(10, 10).AsSpan(0, 12), out _, out _)); // cut inside the frame header
         Assert.False(JpegHeader.TryReadSize([0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x02], out _, out _)); // scan before frame
         Assert.False(JpegHeader.TryReadSize([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x01], out _, out _)); // impossible length
     }
