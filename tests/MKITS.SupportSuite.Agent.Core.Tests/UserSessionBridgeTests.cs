@@ -82,9 +82,27 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         var prompt = Assert.Single(_userUi.Prompts);
         Assert.Equal("Sam", prompt.SupporterDisplayName);
         Assert.Equal(ViewAndControl, prompt.Permissions);
+        Assert.False(prompt.Recording);
         Assert.Empty(_fallback.Prompts);
         await Eventually(() => _userUi.Statuses.Contains(AgentStatus.AwaitingConsent) && _userUi.Supporters.Contains("Sam"));
         Assert.Equal((ConsentPolicy.Notify, "ACME"), _userUi.Assigned);
+    }
+
+    [Fact]
+    public async Task Recording_IsAnnouncedInTheConsentDialog_AndShownInTheUserSession()
+    {
+        _bridge.OnRecordingChanged(true); // the engine starts the recorder before it reports the assignment
+        await StartSessionAsync(); // a window that comes up late still learns that the session is recorded
+        await Eventually(() => _userUi.Recording);
+        Assert.True(_fallback.Recording);
+
+        var granted = await _bridge.RequestConsentAsync(new ConsentPrompt("support.example.com", "ACME", "Sam", ViewAndControl, Recording: true), CancellationToken.None)
+            .WaitAsync(Timeout);
+        Assert.True(granted);
+        Assert.True(Assert.Single(_userUi.Prompts).Recording);
+
+        _bridge.OnRecordingChanged(false);
+        await Eventually(() => !_userUi.Recording);
     }
 
     [Fact]
@@ -347,6 +365,10 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         }
 
         public void OnSessionAssigned(string operatorName, ConsentPolicy policy) => Assigned = (policy, operatorName);
+
+        public bool Recording { get; private set; }
+
+        public void OnRecordingChanged(bool recording) => Recording = recording;
     }
 
     private sealed class RecordingHandler : ISessionChannelHandler
