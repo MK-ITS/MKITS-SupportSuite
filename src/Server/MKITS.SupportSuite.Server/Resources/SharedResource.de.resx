@@ -434,4 +434,10 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Settings_Branding_Color" xml:space="preserve"><value>Akzentfarbe</value></data>
   <data name="Settings_Branding_Default" xml:space="preserve"><value>Standard</value></data>
   <data name="Settings_Branding_PortalText" xml:space="preserve"><value>Portaltext</value></data>
+  <data name="StepUp_Title" xml:space="preserve"><value>Mit dem zweiten Faktor bestätigen</value></data>
+  <data name="StepUp_Text" xml:space="preserve"><value>Diese Aktion ändert, wer was darf. Geben Sie den aktuellen Code aus Ihrer Authenticator-App ein (oder einen Wiederherstellungscode). Eine Bestätigung gilt 10 Minuten für weitere Änderungen.</value></data>
+  <data name="StepUp_Code" xml:space="preserve"><value>Code</value></data>
+  <data name="StepUp_Confirm" xml:space="preserve"><value>Bestätigen</value></data>
+  <data name="StepUp_Cancel" xml:space="preserve"><value>Abbrechen</value></data>
+  <data name="StepUp_Error" xml:space="preserve"><value>Der Code ist ungültig (jeder Code gilt nur einmal). Bitte warten Sie auf den nächsten.</value></data>
 </root>
