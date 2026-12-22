@@ -14,7 +14,9 @@ namespace MKITS.SupportSuite.Agent.Linux.Permanent;
 /// hours, applied only if the manifest is signed by the release key compiled into this agent, the package matches the
 /// signed SHA-256, and no session is running. The verified package is installed by the package manager in a transient
 /// systemd unit – outside this service's control group, so stopping the service during the upgrade (the package's
-/// postinst restarts it) does not kill the installation.
+/// postinst restarts it) does not kill the installation. The same unit keeps a copy of the program folder and restores
+/// it if the installation fails or the new build does not connect within <see cref="UpdateHealth.ConnectTimeout"/>; a
+/// build that failed that way is skipped for a day (ADR-0036).
 /// </summary>
 internal static class AgentUpdater
 {
@@ -57,7 +59,8 @@ internal static class AgentUpdater
     {
         try
         {
-            if (agent.SessionId is not null || await client.CheckAsync(cancellationToken).ConfigureAwait(false) is not { } manifest)
+            if (agent.SessionId is not null || await client.CheckAsync(cancellationToken).ConfigureAwait(false) is not { } manifest
+                || UpdateHealth.ShouldSkip(AgentPaths.FailedUpdate, manifest.Build, DateTimeOffset.UtcNow))
             {
                 return;
             }
@@ -89,8 +92,40 @@ internal static class AgentUpdater
     }
 
     /// <summary>
-    /// <c>systemd-run --unit=mkits-agent-update-&lt;build&gt; --collect apt-get install -y &lt;package&gt;</c>
-    /// (internal for tests). apt resolves new dependencies; the package's postinst restarts this service.
+    /// Runs in the transient unit: copies the program folder, installs the package (apt resolves new dependencies; the
+    /// postinst restarts the service), waits for the new build to connect, and otherwise restores the copy and restarts
+    /// the service. Only a build that installed but did not connect is recorded as failed – a failed apt run (e.g. the
+    /// dpkg lock was held) is simply tried again at the next check. Arguments: <c>$1</c> package, <c>$2</c> build. After a
+    /// rollback, dpkg still lists the new version; the next update or a manual install puts that right.
+    /// </summary>
+    internal static readonly string InstallScript = string.Join('\n',
+        "set -u",
+        "package=\"$1\"; build=\"$2\"",
+
+        // Overridable only for the tests, which run the script against a temporary folder and stand-ins.
+        $"install=${{MKITS_INSTALL:-{AgentPaths.InstallDirectory}}}; backup=${{MKITS_BACKUP:-{AgentPaths.UpdateBackup}}}",
+        $"marker=${{MKITS_MARKER:-{AgentPaths.UpdateConnectedMarker}}}; failed=${{MKITS_FAILED:-{AgentPaths.FailedUpdate}}}",
+        $"apt=${{MKITS_APT:-/usr/bin/apt-get}}; systemctl=${{MKITS_SYSTEMCTL:-systemctl}}; wait=${{MKITS_WAIT:-{(int)UpdateHealth.ConnectTimeout.TotalSeconds}}}",
+        "rm -rf \"$backup\" && cp -a \"$install\" \"$backup\" || { echo 'could not copy the program folder - not updating'; exit 1; }",
+        "rm -f \"$marker\"",
+        "if \"$apt\" install -y -q -o Dpkg::Options::=--force-confold \"$package\"; then",
+        "  i=0; while [ \"$i\" -lt \"$wait\" ]; do",
+        "    if [ \"$(head -n 1 \"$marker\" 2>/dev/null)\" = \"$build\" ]; then rm -rf \"$backup\"; echo \"updated to build $build\"; exit 0; fi",
+        "    sleep 1; i=$((i + 1))",
+        "  done",
+        "  echo \"build $build did not connect - restoring the previous version\"",
+        "  printf '%s\\n%s\\n' \"$build\" \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" > \"$failed\"",
+        "else",
+        "  echo \"installing build $build failed - restoring the previous version\"",
+        "fi",
+        $"\"$systemctl\" stop {AgentPaths.ServiceName}",
+        "rm -rf \"$install\" && cp -a \"$backup\" \"$install\" && rm -rf \"$backup\"",
+        $"\"$systemctl\" start {AgentPaths.ServiceName}",
+        "exit 1");
+
+    /// <summary>
+    /// <c>systemd-run --unit=mkits-agent-update-&lt;build&gt; --collect /bin/sh -c &lt;script&gt; mkits-update &lt;package&gt; &lt;build&gt;</c>
+    /// (internal for tests).
     /// </summary>
     internal static ProcessStartInfo InstallCommand(string package, long build)
     {
@@ -99,7 +134,7 @@ internal static class AgentUpdater
         {
             $"--unit=mkits-agent-update-{build}", "--collect", "--quiet",
             "--setenv=DEBIAN_FRONTEND=noninteractive",
-            "/usr/bin/apt-get", "install", "-y", "-q", "-o", "Dpkg::Options::=--force-confold", package,
+            "/bin/sh", "-c", InstallScript, "mkits-update", package, build.ToString(System.Globalization.CultureInfo.InvariantCulture),
         })
         {
             start.ArgumentList.Add(argument);

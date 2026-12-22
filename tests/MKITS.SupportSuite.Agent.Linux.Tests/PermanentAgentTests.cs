@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Text;
+using MKITS.SupportSuite.Agent.Core.Updates;
 using MKITS.SupportSuite.Agent.Linux.Native;
 using MKITS.SupportSuite.Agent.Linux.Permanent;
 
@@ -302,10 +303,67 @@ public sealed class PermanentAgentTests : IDisposable
         Assert.Equal("systemd-run", start.FileName);
         Assert.Contains("--unit=mkits-agent-update-1234", start.ArgumentList);
         Assert.Contains("--collect", start.ArgumentList);
-        Assert.Equal("/usr/bin/apt-get", start.ArgumentList[4]);
-        Assert.Equal(AgentPaths.StagedUpdate, start.ArgumentList[^1]); // absolute path: apt installs the local file
+        Assert.Equal(new[] { "/bin/sh", "-c", AgentUpdater.InstallScript, "mkits-update" }, start.ArgumentList.Skip(4).Take(4));
+        Assert.Equal(AgentPaths.StagedUpdate, start.ArgumentList[^2]); // absolute path: apt installs the local file
+        Assert.Equal("1234", start.ArgumentList[^1]);
         Assert.Equal("linux-x64-deb", AgentUpdater.ChannelFor(System.Runtime.InteropServices.Architecture.X64));
         Assert.Equal("linux-arm64-deb", AgentUpdater.ChannelFor(System.Runtime.InteropServices.Architecture.Arm64));
+    }
+
+    [Theory]
+    [InlineData("connects", 0, "new", false)]
+    [InlineData("silent", 1, "old", true)] // installed, but never connected: rolled back and skipped for a day
+    [InlineData("aptfails", 1, "old", false)] // e.g. the dpkg lock was held: rolled back, tried again next time
+    public async Task AgentUpdater_InstallScript_RollsBackUnlessTheNewBuildConnects(string scenario, int exitCode, string version, bool recordedAsFailed)
+    {
+        var root = Directory.CreateTempSubdirectory("mkits-update-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "opt"));
+            Directory.CreateDirectory(Path.Combine(root, "update"));
+            await File.WriteAllTextAsync(Path.Combine(root, "opt", "version"), "old");
+            var marker = Path.Combine(root, "update", "connected");
+            var failed = Path.Combine(root, "update", "failed-build");
+
+            // Stand-ins: "apt" replaces the program and, as the restarted service would, reports the connection.
+            var apt = Path.Combine(root, "apt");
+            await File.WriteAllTextAsync(apt, scenario switch
+            {
+                "aptfails" => "#!/bin/sh\nexit 100\n",
+                "silent" => $"#!/bin/sh\necho new > '{root}/opt/version'\n",
+                _ => $"#!/bin/sh\necho new > '{root}/opt/version'\n(sleep 1; echo 42 > '{marker}') &\n",
+            });
+            var systemctl = Path.Combine(root, "systemctl");
+            await File.WriteAllTextAsync(systemctl, $"#!/bin/sh\necho \"$*\" >> '{root}/systemctl.log'\n");
+            File.SetUnixFileMode(apt, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            File.SetUnixFileMode(systemctl, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+            var start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false };
+            foreach (var argument in new[] { "-c", AgentUpdater.InstallScript, "mkits-update", "mkits.deb", "42" })
+            {
+                start.ArgumentList.Add(argument);
+            }
+
+            start.Environment["MKITS_INSTALL"] = Path.Combine(root, "opt");
+            start.Environment["MKITS_BACKUP"] = Path.Combine(root, "update", "previous");
+            start.Environment["MKITS_MARKER"] = marker;
+            start.Environment["MKITS_FAILED"] = failed;
+            start.Environment["MKITS_APT"] = apt;
+            start.Environment["MKITS_SYSTEMCTL"] = systemctl;
+            start.Environment["MKITS_WAIT"] = "4";
+            using var process = Process.Start(start)!;
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+
+            Assert.Equal(exitCode, process.ExitCode);
+            Assert.Equal(version, (await File.ReadAllTextAsync(Path.Combine(root, "opt", "version"))).Trim());
+            Assert.False(Directory.Exists(Path.Combine(root, "update", "previous"))); // the copy is gone either way
+            Assert.Equal(recordedAsFailed, UpdateHealth.ShouldSkip(failed, 42, DateTimeOffset.UtcNow)); // also the date format
+            Assert.Equal(exitCode != 0, File.Exists(Path.Combine(root, "systemctl.log"))); // restarted only after a rollback
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]

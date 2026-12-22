@@ -13,7 +13,8 @@ namespace MKITS.SupportSuite.Agent.Windows.Permanent;
 /// Automatic update of the installed agent (ADR-0023). The service checks the server every few hours; a newer build
 /// is applied only if its manifest is signed by the release key compiled into this agent, the file matches the signed
 /// SHA-256, and no session is running. The new EXE then replaces the installed one (<c>--apply-update</c>) and the
-/// service restarts; if it does not come up, the previous EXE is restored.
+/// service restarts; if it does not come up or does not connect to the server within <see cref="UpdateHealth.ConnectTimeout"/>,
+/// the previous EXE is restored and the build is skipped for a day (ADR-0036).
 /// </summary>
 internal static class AgentUpdater
 {
@@ -40,7 +41,8 @@ internal static class AgentUpdater
         {
             try
             {
-                if (agent.SessionId is null && await client.CheckAsync(cancellationToken).ConfigureAwait(false) is { } manifest)
+                if (agent.SessionId is null && await client.CheckAsync(cancellationToken).ConfigureAwait(false) is { } manifest
+                    && !UpdateHealth.ShouldSkip(AgentPaths.FailedUpdate, manifest.Build, DateTimeOffset.UtcNow))
                 {
                     AgentLog.Write($"update available: {manifest}");
                     Directory.CreateDirectory(AgentPaths.UpdateDirectory);
@@ -87,14 +89,18 @@ internal static class AgentUpdater
 
             File.Copy(AgentPaths.Executable, AgentPaths.BackupExecutable, overwrite: true);
             File.Copy(AgentPaths.StagedUpdate, AgentPaths.Executable, overwrite: true);
-            if (TryStart(service))
+            TryDelete(AgentPaths.UpdateConnectedMarker);
+            if (TryStart(service) && WaitForConnection())
             {
                 AgentLog.Write($"updated to build {ProductInfo.BuildNumber} ({ProductInfo.Version})");
                 TryDelete(AgentPaths.BackupExecutable); // only now: the health check is over
                 return 0;
             }
 
-            AgentLog.Write("updated service did not start – restoring the previous version");
+            // This process is the new build (started from the staged copy): its build number is the one that failed.
+            AgentLog.Write($"build {ProductInfo.BuildNumber} did not start or connect – restoring the previous version");
+            UpdateHealth.RecordFailed(AgentPaths.FailedUpdate, ProductInfo.BuildNumber, DateTimeOffset.UtcNow);
+            StopService(service);
             File.Copy(AgentPaths.BackupExecutable, AgentPaths.Executable, overwrite: true);
             var restored = TryStart(service);
             TryDelete(AgentPaths.BackupExecutable);
@@ -116,6 +122,40 @@ internal static class AgentUpdater
             }
 
             return TryStart(service) ? 5 : 6;
+        }
+    }
+
+    /// <summary>Waits until the new build reports its first connection to the server (it writes the marker).</summary>
+    private static bool WaitForConnection()
+    {
+        var deadline = DateTime.UtcNow + UpdateHealth.ConnectTimeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (UpdateHealth.HasConnected(AgentPaths.UpdateConnectedMarker, ProductInfo.BuildNumber))
+            {
+                return true;
+            }
+
+            Thread.Sleep(TimeSpan.FromSeconds(2));
+        }
+
+        return false;
+    }
+
+    private static void StopService(ServiceController service)
+    {
+        try
+        {
+            service.Refresh();
+            if (service.Status != ServiceControllerStatus.Stopped)
+            {
+                service.Stop();
+                service.WaitForStatus(ServiceControllerStatus.Stopped, ServiceTimeout);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ServiceProcess.TimeoutException)
+        {
+            AgentLog.Write($"stopping the service for the rollback failed: {ex.Message}");
         }
     }
 

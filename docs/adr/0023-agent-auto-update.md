@@ -25,7 +25,8 @@ channel controlled by the server would undo that. Code signing (Authenticode) is
   manifest signed by its compiled-in key, for its platform, with a **higher build number** (no downgrades), and only
   while **no session is running**. The download must match the signed size and SHA-256. The verified copy in the
   protected data folder replaces the installed EXE (`--apply-update`); if the service does not keep running, the
-  previous EXE is restored.
+  previous EXE is restored. (Superseded in this point by ADR-0036: the new build must also connect to the server
+  within three minutes, on Windows and Linux, and a failed build is skipped for a day.)
 
 ## Consequences
 

@@ -8,6 +8,7 @@ using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Core.Logging;
 using MKITS.SupportSuite.Agent.Core.Recording;
 using MKITS.SupportSuite.Agent.Core.Sessions;
+using MKITS.SupportSuite.Agent.Core.Updates;
 using MKITS.SupportSuite.Common;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
@@ -42,6 +43,7 @@ public sealed class DeviceAgent : IAsyncDisposable
     private readonly IReadOnlyList<ISessionChannelHandler> _handlers;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger _log;
+    private bool _reportedHealthy;
     private SessionEngine? _engine;
     private DeviceIdentity? _identity;
     private volatile FrameSocket? _socket;
@@ -110,6 +112,12 @@ public sealed class DeviceAgent : IAsyncDisposable
                 {
                     case null:
                         delay = _options.MinReconnectDelay;
+                        if (_options.UpdateHealthMarker is { } marker && !_reportedHealthy)
+                        {
+                            UpdateHealth.MarkConnected(marker, ProductInfo.BuildNumber); // the updater waits for this
+                            _reportedHealthy = true;
+                        }
+
                         var closedWith = await ServeAsync(cancellationToken).ConfigureAwait(false);
 
                         // Keys are bound to the connection. If the session survives (short loss), the server sends

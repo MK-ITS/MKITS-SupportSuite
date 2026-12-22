@@ -76,6 +76,7 @@ internal static class AgentService
                     OsVersion = RuntimeInformation.OSDescription,
                 },
                 Platform = "linux",
+                UpdateHealthMarker = AgentPaths.UpdateConnectedMarker,
             };
 
             using var desktop = new SessionDesktop();

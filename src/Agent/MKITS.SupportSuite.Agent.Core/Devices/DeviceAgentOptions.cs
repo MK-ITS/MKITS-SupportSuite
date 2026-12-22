@@ -11,6 +11,12 @@ public sealed class DeviceAgentOptions
     /// <summary>Base address of the server, e.g. <c>https://support.example.com</c>.</summary>
     public required Uri ServerUri { get; init; }
 
+    /// <summary>
+    /// Installed agents: file this build writes to after its first successful connection, for the updater's health check
+    /// (<see cref="Updates.UpdateHealth"/>, ADR-0036). <c>null</c>: not written.
+    /// </summary>
+    public string? UpdateHealthMarker { get; init; }
+
     /// <summary>Only needed until the device is enrolled; the installer passes it once.</summary>
     public string? EnrollmentToken { get; init; }
 

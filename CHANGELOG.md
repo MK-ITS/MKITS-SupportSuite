@@ -26,6 +26,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - Relay with end-to-end encryption (ECDH P-256, HKDF, AES-256-GCM), security code for comparison, per-channel
   permission checks.
 - Tamper-evident audit log with CSV export, health endpoints, Prometheus metrics (`/metrics`).
+- Agent updates are checked: if a new version does not connect to the server within three minutes, the previous one is
+  restored (Windows and – new – Linux) and that version is skipped for a day (ADR-0036).
 - The picture no longer freezes for the rest of a session when the browser viewer cannot decode a frame: every frame
   is acknowledged, and the agent continues after 15 s without acknowledgements.
 - A permanent device that connects again closes its older connection with `SUPERSEDED`; that agent waits five minutes
