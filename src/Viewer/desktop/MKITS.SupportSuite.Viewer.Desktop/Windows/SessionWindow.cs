@@ -396,16 +396,12 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
 
     private void ShowFrame(VideoFrame frame)
     {
-        if (frame.Codec != VideoCodec.Jpeg)
-        {
-            return; // only JPEG is announced so far
-        }
-
         Bitmap? bitmap = null;
         try
         {
-            // The size is checked before decoding: a small frame can declare a huge image (see JpegHeader).
-            if (JpegHeader.IsAcceptable(frame.Data.Span))
+            // Only JPEG is announced so far; anything else is dropped (but acknowledged below, or the agent stops
+            // sending). The size is checked before decoding: a small frame can declare a huge image (see JpegHeader).
+            if (frame.Codec == VideoCodec.Jpeg && JpegHeader.IsAcceptable(frame.Data.Span))
             {
                 using var stream = new MemoryStream(frame.Data.ToByteArray(), writable: false);
                 bitmap = new Bitmap(stream);
