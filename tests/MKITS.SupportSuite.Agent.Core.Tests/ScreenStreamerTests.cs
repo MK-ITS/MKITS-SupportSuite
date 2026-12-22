@@ -80,9 +80,11 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task FlowControl_NoAckForLong_CountsTheFramesAsLost_AndGoesOn()
+    public async Task FlowControl_NoAckForLong_CountsTheFramesAsLost_AndGoesOnWithAKeyframe()
     {
+        _screen.Streams.Add(VideoCodec.H264); // inter frames: a decoder that missed frames needs a keyframe
         await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await AcceptAsync("v1", VideoCodec.H264);
         for (var i = 0; i < 3; i++)
         {
             _screen.Content++;
@@ -101,7 +103,10 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
         _screen.Content++;
         await TickAsync(TimeSpan.FromSeconds(3)); // 17 s: the window counts as lost
 
-        Assert.Equal(ScreenStreamer.MaxFramesInFlight + 1, _context.Frames("v1").Count);
+        var frames = _context.Frames("v1");
+        Assert.Equal(ScreenStreamer.MaxFramesInFlight + 1, frames.Count);
+        Assert.All(frames, f => Assert.Equal(VideoCodec.H264, f.Codec));
+        Assert.Equal([true, false, false, true], frames.Select(f => f.Keyframe));
     }
 
     [Fact]
