@@ -130,8 +130,12 @@ public sealed class BridgeClient(Stream stream, IAgentUserInterface ui, IReadOnl
                     ServerHost: BridgeProtocol.ReadString(reader),
                     OperatorName: BridgeProtocol.ReadString(reader),
                     SupporterDisplayName: BridgeProtocol.ReadString(reader),
-                    Permissions: BridgeProtocol.ReadStrings(reader));
+                    Permissions: BridgeProtocol.ReadStrings(reader),
+                    Recording: reader.ReadBoolean());
                 _ = AnswerConsentAsync(id, prompt, cancellationToken); // never block the read loop on a dialog
+                break;
+            case BridgeMessageType.Recording:
+                ui.OnRecordingChanged(reader.ReadBoolean());
                 break;
             case BridgeMessageType.ConsentCancel:
                 if (_consentQuestions.TryRemove(reader.ReadInt32(), out var asking))

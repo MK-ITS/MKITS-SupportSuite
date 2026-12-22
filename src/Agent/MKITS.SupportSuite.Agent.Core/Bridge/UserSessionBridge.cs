@@ -68,6 +68,7 @@ public sealed class UserSessionBridge(
     private (string Operator, ConsentPolicy Policy)? _assigned;
     private (AgentStatus Status, string? Detail)? _status;
     private IReadOnlyList<string> _supporters = [];
+    private volatile bool _recording;
 
     /// <summary>The user clicked "End session" in the session window.</summary>
     public event EventHandler? EndSessionRequested;
@@ -119,6 +120,17 @@ public sealed class UserSessionBridge(
         _ = SendAsync(SupportersMessage(_supporters));
     }
 
+    /// <summary>
+    /// The recording banner belongs to the window in the user's session (ADR-0031): without this the customer saw no
+    /// sign of a recorded session whenever someone was logged on.
+    /// </summary>
+    public void OnRecordingChanged(bool recording)
+    {
+        fallback.OnRecordingChanged(recording);
+        _recording = recording;
+        _ = SendAsync(RecordingMessage(recording));
+    }
+
     public void OnSecurityCode(string supporterDisplayName, string securityCode)
     {
         fallback.OnSecurityCode(supporterDisplayName, securityCode);
@@ -151,6 +163,7 @@ public sealed class UserSessionBridge(
                 w.Write(prompt.OperatorName);
                 w.Write(prompt.SupporterDisplayName);
                 BridgeProtocol.WriteStrings(w, prompt.Permissions);
+                w.Write(prompt.Recording); // announced before the customer agrees (ADR-0031)
             })).ConfigureAwait(false);
             return await answer.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -281,6 +294,7 @@ public sealed class UserSessionBridge(
         }
 
         await SendAsync(SupportersMessage(_supporters)).ConfigureAwait(false);
+        await SendAsync(RecordingMessage(_recording)).ConfigureAwait(false);
         return connection;
     }
 
@@ -295,6 +309,8 @@ public sealed class UserSessionBridge(
         w.Write((int)status);
         w.Write(detail ?? string.Empty);
     });
+
+    private static byte[] RecordingMessage(bool recording) => BridgeProtocol.Build(BridgeMessageType.Recording, w => w.Write(recording));
 
     private static byte[] SupportersMessage(IReadOnlyCollection<string> names) =>
         BridgeProtocol.Build(BridgeMessageType.Supporters, w => BridgeProtocol.WriteStrings(w, names));

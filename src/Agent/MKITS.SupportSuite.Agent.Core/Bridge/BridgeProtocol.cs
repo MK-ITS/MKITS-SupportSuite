@@ -18,6 +18,7 @@ public enum BridgeMessageType : byte
     ViewerGone = 6,
     ConsentRequest = 7,
     ConsentCancel = 11, // the viewer left: close the open question
+    Recording = 12, // the session is (no longer) recorded: show the banner (ADR-0031)
 
     // both directions
     Payload = 8,
