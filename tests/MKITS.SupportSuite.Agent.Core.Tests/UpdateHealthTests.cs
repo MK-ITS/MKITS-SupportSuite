@@ -42,6 +42,9 @@ public sealed class UpdateHealthTests : IDisposable
         File.WriteAllText(failed, "42\n2026-12-22T09:30:00Z\n"); // printf '%s\n%s\n' build "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
         Assert.True(UpdateHealth.ShouldSkip(failed, 42, _now));
 
+        File.WriteAllText(failed, "42\n2027-12-22T09:30:00Z\n"); // a year ahead: would block the build for a year
+        Assert.False(UpdateHealth.ShouldSkip(failed, 42, _now));
+
         File.WriteAllText(failed, "not a build");
         Assert.False(UpdateHealth.ShouldSkip(failed, 42, _now));
         Assert.False(UpdateHealth.ShouldSkip(Path.Combine(_folder, "missing"), 42, _now));

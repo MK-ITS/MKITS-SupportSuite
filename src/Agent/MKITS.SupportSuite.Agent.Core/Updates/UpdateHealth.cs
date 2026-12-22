@@ -61,7 +61,10 @@ public static class UpdateHealth
         ReadLines(path) is [var first, var second, ..]
         && long.TryParse(first, NumberStyles.None, CultureInfo.InvariantCulture, out var failed) && failed == build
         && DateTimeOffset.TryParse(second, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
-        && now - at < FailedBuildPause;
+        && now - at is var age && age >= -ClockTolerance && age < FailedBuildPause; // a time in the future is not trusted
+
+    /// <summary>A recorded time this far ahead of the clock still counts; anything later is ignored (clock changed, garbage).</summary>
+    private static readonly TimeSpan ClockTolerance = TimeSpan.FromMinutes(5);
 
     private static string[] ReadLines(string path)
     {

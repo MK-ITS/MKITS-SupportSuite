@@ -94,7 +94,8 @@ internal static class AgentUpdater
     /// <summary>
     /// Runs in the transient unit: copies the program folder, installs the package (apt resolves new dependencies; the
     /// postinst restarts the service), waits for the new build to connect, and otherwise restores the copy and restarts
-    /// the service. Only a build that installed but did not connect is recorded as failed – a failed apt run (e.g. the
+    /// the service. <c>--reinstall</c> makes the retry of a rolled-back build unpack it again. Only a build that installed
+    /// but did not connect is recorded as failed – a failed apt run (e.g. the
     /// dpkg lock was held) is simply tried again at the next check. Arguments: <c>$1</c> package, <c>$2</c> build. After a
     /// rollback, dpkg still lists the new version; the next update or a manual install puts that right.
     /// </summary>
@@ -108,7 +109,8 @@ internal static class AgentUpdater
         $"apt=${{MKITS_APT:-/usr/bin/apt-get}}; systemctl=${{MKITS_SYSTEMCTL:-systemctl}}; wait=${{MKITS_WAIT:-{(int)UpdateHealth.ConnectTimeout.TotalSeconds}}}",
         "rm -rf \"$backup\" && cp -a \"$install\" \"$backup\" || { echo 'could not copy the program folder - not updating'; exit 1; }",
         "rm -f \"$marker\"",
-        "if \"$apt\" install -y -q -o Dpkg::Options::=--force-confold \"$package\"; then",
+        // --reinstall: after a rollback dpkg still lists this version, and a plain install would then unpack nothing.
+        "if \"$apt\" install --reinstall -y -q -o Dpkg::Options::=--force-confold \"$package\"; then",
         "  i=0; while [ \"$i\" -lt \"$wait\" ]; do",
         "    if [ \"$(head -n 1 \"$marker\" 2>/dev/null)\" = \"$build\" ]; then rm -rf \"$backup\"; echo \"updated to build $build\"; exit 0; fi",
         "    sleep 1; i=$((i + 1))",
