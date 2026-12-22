@@ -285,10 +285,10 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         var bridge = new UserSessionBridge(_connector, _fallback, WithoutShell, desktopInUserSession: () => true);
         bridge.OnSessionAssigned("ACME", ConsentPolicy.Notify);
         var clientStream = await _connector.ClientStreamReady.Task.WaitAsync(Timeout);
-        using var client = new BridgeClient(clientStream, _userUi, [], _ =>
+        using var client = new BridgeClient(clientStream, _userUi, [], token =>
         {
             Interlocked.Increment(ref captures);
-            release.Wait(Timeout); // a portal that hangs
+            release.Wait(Timeout, token); // a portal that hangs
             return null;
         });
         var run = client.RunAsync(CancellationToken.None);
