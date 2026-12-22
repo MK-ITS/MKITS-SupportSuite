@@ -52,7 +52,7 @@ public interface IScreenSource
 /// change or a new <c>QualitySettings</c>.
 /// </para>
 /// </summary>
-public sealed class ScreenStreamer : ISessionChannelHandler, IAsyncDisposable
+public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSource, IAsyncDisposable
 {
     internal const int MaxFramesInFlight = 3;
 

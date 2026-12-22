@@ -3,12 +3,12 @@
 
 using System.Buffers.Binary;
 
-namespace MKITS.SupportSuite.Viewer.Core.Display;
+namespace MKITS.SupportSuite.Common.Imaging;
 
 /// <summary>
 /// Reads the image size from a JPEG header without decoding it. A frame of a few hundred bytes can declare 65535 × 65535
-/// pixels – 16 GiB once decoded – so the viewer checks the size first and drops what no monitor sends. The same rules
-/// as <c>jpeg.ts</c> in the browser viewer.
+/// pixels – 16 GiB once decoded – so the viewers check the size first and drop what no monitor sends; the agent service
+/// checks recording stills from the user's session the same way. The same rules as <c>jpeg.ts</c> in the browser viewer.
 /// </summary>
 public static class JpegHeader
 {

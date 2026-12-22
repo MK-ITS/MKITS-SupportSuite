@@ -40,7 +40,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   ADR-0034).
 - Session recording: per device group (*Off*, *Optional*, *Required*) and for ad-hoc sessions, recorded by the agent
   and encrypted to the server's recording key, player for Admins, retention (ADR-0031); the customer is told in the
-  consent dialog and sees a banner for as long as the session is recorded, also on installed agents.
+  consent dialog and sees a banner for as long as the session is recorded, also on installed agents; installed Linux
+  agents record screen stills on X11 and on Wayland (from the user's session).
 - Code-level security review against OWASP ASVS, plus a follow-up review of the later features
   (`docs/security-review.md`): GitHub Actions pinned to commit SHAs, recording size limits that survive agent
   restarts, at most 20 outstanding viewer tickets per user; ad-hoc agents enforce the customer's consent themselves

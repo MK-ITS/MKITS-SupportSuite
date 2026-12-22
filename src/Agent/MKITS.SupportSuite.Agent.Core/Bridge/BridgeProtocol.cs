@@ -3,6 +3,8 @@
 
 using System.Buffers.Binary;
 using System.Text;
+using MKITS.SupportSuite.Agent.Core.Features;
+using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Core.Bridge;
 
@@ -19,6 +21,7 @@ public enum BridgeMessageType : byte
     ConsentRequest = 7,
     ConsentCancel = 11, // the viewer left: close the open question
     Recording = 12, // the session is (no longer) recorded: show the banner (ADR-0031)
+    StillRequest = 13, // a screen still for the recording, when the desktop is in the user's session (Wayland)
 
     // both directions
     Payload = 8,
@@ -26,6 +29,7 @@ public enum BridgeMessageType : byte
     // user session → service
     ConsentAnswer = 9,
     EndSession = 10,
+    StillResponse = 14,
 }
 
 /// <summary>
@@ -103,6 +107,43 @@ public static class BridgeProtocol
         }
 
         return value.Length <= MaxStringLength ? value : throw new InvalidDataException("String too long.");
+    }
+
+    /// <summary>A recording still, or <c>false</c> alone when there is none.</summary>
+    public static void WriteStill(BinaryWriter writer, EncodedFrame? still)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.Write(still is not null);
+        if (still is not null)
+        {
+            writer.Write((int)still.Codec);
+            writer.Write(still.Width);
+            writer.Write(still.Height);
+            writer.Write(still.Data.Length);
+            writer.Write(still.Data);
+        }
+    }
+
+    /// <summary>Reads what <see cref="WriteStill"/> wrote; the caller still checks whether the image is plausible.</summary>
+    public static EncodedFrame? ReadStill(BinaryReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        if (!reader.ReadBoolean())
+        {
+            return null;
+        }
+
+        var codec = (VideoCodec)reader.ReadInt32();
+        var width = reader.ReadInt32();
+        var height = reader.ReadInt32();
+        var length = reader.ReadInt32();
+        if (length is < 0 or > MaxMessageSize)
+        {
+            throw new InvalidDataException("Invalid still size.");
+        }
+
+        var data = reader.ReadBytes(length);
+        return data.Length == length ? new EncodedFrame(codec, width, height, data, Keyframe: true) : throw new EndOfStreamException();
     }
 
     public static void WriteStrings(BinaryWriter writer, IReadOnlyCollection<string> values)

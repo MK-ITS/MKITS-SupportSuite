@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
-using MKITS.SupportSuite.Viewer.Core.Display;
+using MKITS.SupportSuite.Common.Imaging;
 
-namespace MKITS.SupportSuite.Viewer.Core.Tests;
+namespace MKITS.SupportSuite.Common.Tests;
 
 public sealed class JpegHeaderTests
 {
