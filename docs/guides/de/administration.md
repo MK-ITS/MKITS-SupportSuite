@@ -62,7 +62,7 @@ Für Betreiber und Admins eines MKITS-SupportSuite-Servers. Installation: [insta
 - **Zum Admin / zum User machen:** ändert die Rolle.
 - Das eigene Konto kann nicht deaktiviert oder herabgestuft werden, und der letzte aktive Admin ist geschützt.
 - **Benutzer deaktivieren:** sperrt die Anmeldung sofort und entfernt den Benutzer aus allen Sitzungen, mit denen er verbunden ist (die Kundenseite sieht ihn gehen). Die Audit-Historie bleibt erhalten.
-- **2FA-Richtlinie:** Pflicht für Admins (Admin-Seiten sind ohne sie nicht erreichbar); User können sie unter *Mein Konto* aktivieren. Eine Pflicht auch für User ist geplant (`Mkits__Security__RequireTwoFactorForUsers`).
+- **2FA-Richtlinie:** Pflicht für Admins (Admin-Seiten sind ohne sie nicht erreichbar); User können sie unter *Mein Konto* aktivieren. Um sie auch für User vorzuschreiben, `Mkits__Security__RequireTwoFactorForUsers=true` setzen: User ohne 2FA werden dann nach der Anmeldung zur Einrichtung geleitet und können Sitzungen und Geräte erst danach nutzen.
 - **Passwörter:** mindestens 12 Zeichen, keine Zeichenklassen-Vorgaben (lange Passphrasen sind besser). Nach 10 Fehlversuchen wird ein Konto für 15 Minuten gesperrt (zusätzlich zu IP-Sperren).
 
 ## 5. Geräte und dauerhafter Zugriff
@@ -209,18 +209,16 @@ Umgebungsvariablen (`Abschnitt__Schlüssel`) haben Vorrang vor Einstellungen aus
 | `Mkits__Sessions__CodeLifetime` | `00:10:00` | ✅ | Gültigkeit unbenutzter Codes |
 | `Mkits__Sessions__MaxActiveCodes` | `50` | ✅ | serverweite Grenze offener Codes (bei 8 Stellen höchstens 1000) |
 | `Mkits__Sessions__MaxActiveCodesPerUser` | `10` | ✅ | offene Codes je Supporter |
-| `Mkits__Sessions__ConsentTimeout` | `00:02:00` | 🔜 | Zeit für die Zustimmung am Gerät |
-| `Mkits__Sessions__SuspendGracePeriod` | `00:01:00` | 🔜 | Wiederverbindungsfenster nach Verbindungsabbruch |
+| `Mkits__Sessions__ConsentTimeout` | `00:02:00` | ✅ | Zeit für die Zustimmung am Gerät |
+| `Mkits__Sessions__SuspendGracePeriod` | `00:01:00` | ✅ | Wiederverbindungsfenster nach Verbindungsabbruch |
 | `Mkits__Sessions__MaxDuration` | `08:00:00` | ✅ | maximale Sitzungsdauer |
-| `Mkits__Security__RequireTwoFactorForUsers` | `false` | 🔜 | 2FA auch für User |
+| `Mkits__Security__RequireTwoFactorForUsers` | `false` | ✅ | 2FA auch für User: ohne sie werden sie nach der Anmeldung zur Einrichtung geleitet und können keine Sitzung, Geräteliste und keinen Viewer öffnen |
 | `Mkits__Smtp__Host`, `__Port` (587), `__Security` (StartTls), `__UserName`, `__Password`, `__From` | – | ✅ | E-Mail (Abschnitt 8); leerer Host = deaktiviert |
 | `Mkits__Smtp__MaxNotificationsPerHour` | `20` | ✅ | Schutz vor Mail-Fluten |
-| `Mkits__Retention__AuditLogDays` | `365` | 🔜 | Aufbewahrung Audit-Log |
 | `Mkits__Recording__AdHoc` | `Off` | ✅ | Ad-hoc-Sitzungen: `Off`, `Optional` (der Supporter wählt beim Erstellen des Codes *Sitzung aufzeichnen*) oder `Required` (jede Sitzung; ADR-0031). Installierte Geräte folgen der Einstellung *Aufzeichnung* ihrer Gruppe |
 | `Mkits__Recording__RetentionDays` | `30` | ✅ | Aufzeichnungen werden nach so vielen Tagen gelöscht |
 | `Mkits__History__RetentionDays` | `90` | ✅ | Audit-Einträge, beendete Sitzungen und abgelaufene oder aufgehobene IP-Sperren werden nach so vielen Tagen gelöscht (`0` = unbegrenzt aufbewahren; die Löschung selbst bleibt im Audit-Log, die Integritätsprüfung besteht weiter – ADR-0035). Wer länger aufbewahren muss, exportiert das Audit-Log vorher |
 | `Mkits__Recording__MaxBytesPerSession` | `2147483648` | ✅ | Größenlimit einer Aufzeichnung; der Rest wird verworfen (im Audit-Log als `recording.truncated`) |
-| `Mkits__Retention__FailedAttemptDays` | `30` | 🔜 | Aufbewahrung Fehlversuche |
 | `Mkits__Branding__OrganizationName` | – | ✅ | Name Ihrer Organisation in der Kopfzeile, im Seitentitel und im Portal („Fernwartung durch …“); ADR-0034 |
 | `Mkits__Branding__LogoFile` | – | ✅ | Logo in der Kopfzeile: Dateiname eines PNG-, JPEG- oder WebP-Bilds (≤ 512 KB) in `<data>/branding/`, z. B. `logo.png` (kein SVG) |
 | `Mkits__Branding__AccentColor` | – | ✅ | Farbe von Schaltflächen und Links, `#RRGGBB` (im dunklen Design eine hellere Variante) |

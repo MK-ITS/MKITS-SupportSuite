@@ -16,7 +16,7 @@ namespace MKITS.SupportSuite.Server.Features.Identity;
 /// </summary>
 public static class IdentitySetup
 {
-    public static IServiceCollection AddMkitsIdentity(this IServiceCollection services, IHostEnvironment environment)
+    public static IServiceCollection AddMkitsIdentity(this IServiceCollection services, IHostEnvironment environment, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(environment);
 
@@ -79,11 +79,15 @@ public static class IdentitySetup
         });
 
         services.AddAuthorizationBuilder()
-            .AddPolicy(Policies.Supporter, policy => policy.RequireRole(Roles.User, Roles.Admin))
+            .AddPolicy(Policies.Supporter, policy => policy
+                .RequireRole(Roles.User, Roles.Admin)
+                .AddRequirements(new SupporterTwoFactorRequirement()))
             .AddPolicy(Policies.Admin, policy => policy
                 .RequireRole(Roles.Admin)
                 .AddRequirements(new TwoFactorEnrolledRequirement()));
         services.AddScoped<IAuthorizationHandler, TwoFactorEnrolledHandler>();
+        services.AddScoped<IAuthorizationHandler, SupporterTwoFactorHandler>();
+        services.AddOptions<SecurityOptions>().Bind(configuration.GetSection(SecurityOptions.SectionName));
 
         // Blazor: authentication state for components, revalidated periodically for interactive circuits.
         services.AddCascadingAuthenticationState();

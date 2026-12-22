@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.IpBans;
 
@@ -11,9 +12,10 @@ namespace MKITS.SupportSuite.Server.Features.Identity;
 /// Shared steps after a successful or failed sign-in attempt (password, TOTP, recovery code):
 /// IP ban bookkeeping, audit log, language cookie and the mandatory 2FA set-up for Admins.
 /// </summary>
-public sealed class LoginCompletion(UserManager<MkitsUser> userManager, IpBanService ipBans, IAuditLog auditLog, TimeProvider timeProvider)
+public sealed class LoginCompletion(
+    UserManager<MkitsUser> userManager, IpBanService ipBans, IAuditLog auditLog, TimeProvider timeProvider, IOptionsMonitor<SecurityOptions> security)
 {
-    /// <summary>Path of the two-factor set-up page; Admins without 2FA are sent there after login.</summary>
+    /// <summary>Path of the two-factor set-up page; Admins (and, if required, Users) without 2FA are sent there after login.</summary>
     public const string TwoFactorSetupPath = "/account/manage/two-factor";
 
     private const int MaxLoggedUserNameLength = 100;
@@ -39,7 +41,7 @@ public sealed class LoginCompletion(UserManager<MkitsUser> userManager, IpBanSer
             CultureCookie.Append(context, user.UiCulture!);
         }
 
-        if (await userManager.IsInRoleAsync(user, Roles.Admin).ConfigureAwait(false)
+        if ((security.CurrentValue.RequireTwoFactorForUsers || await userManager.IsInRoleAsync(user, Roles.Admin).ConfigureAwait(false))
             && !await userManager.GetTwoFactorEnabledAsync(user).ConfigureAwait(false))
         {
             return TwoFactorSetupPath + "?required=true";

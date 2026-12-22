@@ -62,7 +62,7 @@
   <data name="Setup_Error_Required" xml:space="preserve"><value>Please fill in all fields.</value></data>
   <data name="Setup_NotAvailable" xml:space="preserve"><value>The initial setup has already been completed.</value></data>
   <data name="TwoFactor_Title" xml:space="preserve"><value>Two-factor authentication</value></data>
-  <data name="TwoFactor_Required" xml:space="preserve"><value>Administrators must use two-factor authentication. Please set it up now.</value></data>
+  <data name="TwoFactor_Required" xml:space="preserve"><value>Your account must use two-factor authentication. Please set it up now.</value></data>
   <data name="TwoFactor_Enabled" xml:space="preserve"><value>Two-factor authentication is active.</value></data>
   <data name="TwoFactor_Step1" xml:space="preserve"><value>1. Scan the QR code with an authenticator app (e.g. Microsoft Authenticator, Aegis, 2FAS) or enter the key manually:</value></data>
   <data name="TwoFactor_Step2" xml:space="preserve"><value>2. Enter the 6-digit code shown in the app:</value></data>
@@ -81,7 +81,7 @@
   <data name="Manage_TwoFactorLink" xml:space="preserve"><value>Manage two-factor authentication</value></data>
   <data name="AccessDenied_Title" xml:space="preserve"><value>Access denied</value></data>
   <data name="AccessDenied_Text" xml:space="preserve"><value>You do not have permission to open this page.</value></data>
-  <data name="AccessDenied_TwoFactorHint" xml:space="preserve"><value>Administrator pages require two-factor authentication.</value></data>
+  <data name="AccessDenied_TwoFactorHint" xml:space="preserve"><value>This page requires two-factor authentication.</value></data>
   <data name="Users_Title" xml:space="preserve"><value>Users</value></data>
   <data name="Users_Create" xml:space="preserve"><value>New user</value></data>
   <data name="Users_CreateSubmit" xml:space="preserve"><value>Create user</value></data>
