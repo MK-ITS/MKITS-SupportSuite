@@ -218,23 +218,35 @@ public sealed class UserSessionBridge(
 
     // ------------------------------------------------------------------ ISessionChannelHandler
 
-    public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)
+    public async Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(payload);
+        ArgumentNullException.ThrowIfNull(context);
         _context = context;
         if (!IsForwarded(PayloadChannels.For(payload)))
         {
-            return Task.CompletedTask;
+            return;
         }
 
-        if (!IsConnected && payload.BodyCase is SessionPayload.BodyOneofCase.ShellOpen or SessionPayload.BodyOneofCase.FileOffer)
+        var message = PayloadMessage(viewerId, payload);
+        if (payload.BodyCase is not (SessionPayload.BodyOneofCase.ShellOpen or SessionPayload.BodyOneofCase.FileOffer))
         {
-            // A request the supporter waits for: forward it once the session window is up, refuse it otherwise.
-            _ = ForwardOnceStartedAsync(context, viewerId, payload);
-            return Task.CompletedTask;
+            await SendAsync(message).ConfigureAwait(false); // dropped without a session window (nobody logged on)
+            return;
         }
 
-        return SendAsync(PayloadMessage(viewerId, payload)); // dropped without a session window (nobody logged on)
+        // A request the supporter waits for: it must reach the session window, or be refused.
+        if (IsConnected)
+        {
+            if (!await TrySendAsync(message).ConfigureAwait(false))
+            {
+                await RefuseAsync(context, viewerId, payload).ConfigureAwait(false); // the window went away just now
+            }
+
+            return;
+        }
+
+        _ = ForwardOnceStartedAsync(context, viewerId, payload, message); // in the background: it may still be starting
     }
 
     public Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)
@@ -349,19 +361,31 @@ public sealed class UserSessionBridge(
     /// nobody logged on, or it could not start within <see cref="StartTimeout"/> – the request is refused, so the
     /// supporter sees "refused" instead of a terminal that never opens or an offer that waits for minutes.
     /// </summary>
-    private async Task ForwardOnceStartedAsync(ISessionContext context, string viewerId, SessionPayload payload)
+    private async Task ForwardOnceStartedAsync(ISessionContext context, string viewerId, SessionPayload payload, byte[] message)
     {
         try
         {
-            if (await WaitForConnectionAsync(_disposed.Token).ConfigureAwait(false) is not null)
+            if (await WaitForConnectionAsync(_disposed.Token).ConfigureAwait(false) is not null && await TrySendAsync(message).ConfigureAwait(false))
             {
-                await SendAsync(PayloadMessage(viewerId, payload)).ConfigureAwait(false);
                 return;
             }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            return; // shutting down
+        }
 
-            var refusal = payload.BodyCase == SessionPayload.BodyOneofCase.ShellOpen
-                ? new SessionPayload { ShellExit = new ShellExit { ShellId = payload.ShellOpen.ShellId, ExitCode = -1 } }
-                : new SessionPayload { FileDecision = new FileDecision { TransferId = payload.FileOffer.TransferId, Accepted = false } };
+        await RefuseAsync(context, viewerId, payload).ConfigureAwait(false);
+    }
+
+    /// <summary>Answers a shell or file request the session window cannot take: "could not be started" / declined.</summary>
+    private async Task RefuseAsync(ISessionContext context, string viewerId, SessionPayload payload)
+    {
+        var refusal = payload.BodyCase == SessionPayload.BodyOneofCase.ShellOpen
+            ? new SessionPayload { ShellExit = new ShellExit { ShellId = payload.ShellOpen.ShellId, ExitCode = -1 } }
+            : new SessionPayload { FileDecision = new FileDecision { TransferId = payload.FileOffer.TransferId, Accepted = false } };
+        try
+        {
             await context.SendAsync(viewerId, refusal, _disposed.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or IOException)
@@ -428,12 +452,15 @@ public sealed class UserSessionBridge(
         }
     }
 
-    private async Task SendAsync(byte[] message)
+    private async Task SendAsync(byte[] message) => _ = await TrySendAsync(message).ConfigureAwait(false);
+
+    /// <summary>Writes to the session window; <c>false</c> if there is none or it is gone.</summary>
+    private async Task<bool> TrySendAsync(byte[] message)
     {
         var connection = Volatile.Read(ref _connection);
         if (connection is null)
         {
-            return;
+            return false;
         }
 
         try
@@ -442,6 +469,7 @@ public sealed class UserSessionBridge(
             try
             {
                 await BridgeProtocol.WriteAsync(connection.Stream, message, _disposed.Token).ConfigureAwait(false);
+                return true;
             }
             finally
             {
@@ -450,7 +478,7 @@ public sealed class UserSessionBridge(
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
         {
-            // the user-session process is gone; the read loop cleans up
+            return false; // the user-session process is gone; the read loop cleans up
         }
     }
 

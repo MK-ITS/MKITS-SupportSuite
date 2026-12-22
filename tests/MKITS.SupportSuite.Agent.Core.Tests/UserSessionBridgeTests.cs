@@ -168,6 +168,21 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task SessionWindowGone_FileOfferIsDeclined()
+    {
+        await StartSessionAsync();
+        _connector.Available = false; // the user logged off: no new session window
+        await _connector.ClientStream!.DisposeAsync();
+        await Eventually(() => !_bridge.IsConnected);
+
+        await _bridge.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = "t1", Name = "a.txt", Size = 1 } }, CancellationToken.None);
+
+        await Eventually(() => !_context.Sent.IsEmpty);
+        var decision = Assert.Single(_context.Sent).Payload.FileDecision;
+        Assert.Equal(("t1", false), (decision.TransferId, decision.Accepted));
+    }
+
+    [Fact]
     public async Task SessionWindowStillStarting_ShellRequestWaitsForIt()
     {
         _bridge.OnSessionAssigned("ACME", ConsentPolicy.Notify);
