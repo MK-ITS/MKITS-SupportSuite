@@ -72,7 +72,7 @@ Rules:
 | `/data/agents/` | Client and agent packages offered for download and update, with the signed update manifests |
 | `/data/keys/recording/` | Recording key pairs (ECDH P-256, owner-only); the newest encrypts new recordings, older ones stay for playback (ADR-0031) |
 | `/data/recordings/` | Encrypted session recordings (ADR-0031) |
-| `/data/branding/` | Logo file named in `Mkits:Branding` (optional) |
+| `/data/branding/` | Logo file named by `Mkits:Branding:LogoFile` (optional) |
 
 Logs go to the console (collected and rotated by Docker).
 
