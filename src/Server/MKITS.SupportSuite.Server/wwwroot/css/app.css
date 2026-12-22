@@ -188,6 +188,11 @@ ul.alert { padding-left: 2rem; }
 .reconnect-modal.components-reconnect-failed .reconnect-failed-text,
 .reconnect-modal.components-reconnect-rejected .reconnect-failed-text { display: block; }
 
+/* ---- step-up confirmation dialog ---- */
+.dialog-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 45%); display: flex; align-items: center; justify-content: center; z-index: 900; padding: 1rem; }
+.dialog { box-shadow: 0 8px 32px rgb(0 0 0 / 30%); margin: 0; }
+.dialog .buttons { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
+
 /* ---- admin: toolbar, pager, settings ---- */
 .toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin: 1rem 0; }
 .toolbar label { font-weight: 600; }

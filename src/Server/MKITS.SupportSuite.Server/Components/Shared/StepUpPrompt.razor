@@ -1,0 +1,140 @@
+@* SPDX-License-Identifier: AGPL-3.0-only — Copyright (C) MK-ITSolutions and contributors *@
+@*
+    Asks for a two-factor code before a sensitive admin action (security concept T4). Pages place it once and call
+    `if (!await _stepUp.ConfirmAsync()) return;` at the start of each sensitive handler. One confirmation covers further
+    actions in the same circuit for StepUpState.Validity.
+*@
+@using Microsoft.AspNetCore.Identity
+@using MKITS.SupportSuite.Server.Features.Audit
+@using MKITS.SupportSuite.Server.Features.IpBans
+@inject StepUpState State
+@inject UserManager<MkitsUser> UserManager
+@inject IpBanService IpBans
+@inject IAuditLog AuditLog
+@inject ClientConnectionInfo Client
+
+@if (_pending is not null)
+{
+    <div class="dialog-backdrop">
+        <section class="card narrow dialog" role="dialog" aria-modal="true" aria-labelledby="step-up-title">
+            <h2 id="step-up-title">@L["StepUp_Title"]</h2>
+            <p>@L["StepUp_Text"]</p>
+            <StatusMessage Kind="error" Text="@_error" />
+            <form class="form" @onsubmit="SubmitAsync">
+                <label for="step-up-code">@L["StepUp_Code"]</label>
+                <input id="step-up-code" @bind="_code" autocomplete="one-time-code" maxlength="32" autofocus />
+                <div class="buttons">
+                    <button type="submit" disabled="@_busy">@L["StepUp_Confirm"]</button>
+                    <button type="button" class="secondary" @onclick="Cancel">@L["StepUp_Cancel"]</button>
+                </div>
+            </form>
+        </section>
+    </div>
+}
+
+@code {
+    private TaskCompletionSource<bool>? _pending;
+    private string? _code;
+    private string? _error;
+    private bool _busy;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    /// <summary>
+    /// True right away if the Admin confirmed recently and may still act; otherwise asks and completes with the answer.
+    /// The account and the client address are checked on every call: a circuit outlives a ban of its address (the IP-ban
+    /// middleware only sees the circuit's start), and another Admin may have disabled, demoted or reset this account.
+    /// </summary>
+    public async Task<bool> ConfirmAsync()
+    {
+        if (await EligibleUserAsync() is null)
+        {
+            State.Clear();
+            return false;
+        }
+
+        if (State.IsFresh)
+        {
+            return true;
+        }
+
+        _pending?.TrySetResult(false);
+        _pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _code = null;
+        _error = null;
+        StateHasChanged();
+        return await _pending.Task;
+    }
+
+    /// <summary>The signed-in user if still an active Admin with 2FA, not locked out, from an address that is not banned.</summary>
+    private async Task<MkitsUser?> EligibleUserAsync()
+    {
+        if (!IpBans.IsAllowed(Client.RemoteIp))
+        {
+            return null;
+        }
+
+        var user = await UserManager.GetUserAsync((await AuthenticationState).User);
+        return user is { IsDisabled: false }
+            && await UserManager.IsInRoleAsync(user, Roles.Admin)
+            && await UserManager.GetTwoFactorEnabledAsync(user)
+            && !await UserManager.IsLockedOutAsync(user)
+                ? user
+                : null;
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_busy || _pending is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var user = await EligibleUserAsync();
+            var code = (_code ?? string.Empty).Replace(" ", string.Empty, StringComparison.Ordinal).Trim();
+            if (user is null)
+            {
+                Close(false); // locked out by the failures, banned, or no longer an Admin
+                return;
+            }
+
+            // An authenticator code (each works once), or a recovery code for an Admin without the phone.
+            var confirmed = code.Length > 0 && (code.Length <= 8
+                ? await UserManager.VerifyTwoFactorTokenAsync(user, UserManager.Options.Tokens.AuthenticatorTokenProvider, code)
+                : (await UserManager.RedeemTwoFactorRecoveryCodeAsync(user, code)).Succeeded);
+            await AuditLog.WriteAsync(new AuditEntry(
+                confirmed ? AuditEventTypes.StepUpConfirmed : AuditEventTypes.StepUpFailed, AuditActorType.User,
+                ActorId: user.Id.ToString(), Ip: Client.RemoteIp?.ToString()));
+            if (confirmed)
+            {
+                await UserManager.ResetAccessFailedCountAsync(user);
+                State.MarkConfirmed();
+                Close(true);
+                return;
+            }
+
+            // Like a failed login: counts towards the account lockout and the IP ban.
+            await UserManager.AccessFailedAsync(user);
+            await IpBans.RecordFailureAsync(Client.RemoteIp, "step_up");
+            _error = L["StepUp_Error"];
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Cancel() => Close(false);
+
+    private void Close(bool confirmed)
+    {
+        var pending = _pending;
+        _pending = null;
+        _code = null;
+        pending?.TrySetResult(confirmed);
+    }
+}

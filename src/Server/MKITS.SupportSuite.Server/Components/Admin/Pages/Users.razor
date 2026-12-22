@@ -9,6 +9,7 @@
 <AuthorizeView Policy="@Policies.Admin">
     <Authorized>
         <section class="card wide">
+            <StepUpPrompt @ref="_stepUp" />
             <h1>@L["Users_Title"]</h1>
             <StatusMessage Kind="success" Text="@_message" />
             <StatusMessage Kind="error" Errors="@_errors" />
@@ -96,6 +97,7 @@
     private string? _message;
     private IReadOnlyList<string>? _errors;
     private NewUserInput _newUser = new();
+    private StepUpPrompt _stepUp = default!;
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
@@ -115,6 +117,11 @@
             return;
         }
 
+        if (!await _stepUp.ConfirmAsync())
+        {
+            return;
+        }
+
         var result = await Administration.CreateAsync(_actorId, _newUser.UserName, _newUser.Email, _newUser.DisplayName ?? string.Empty, _newUser.Role, _newUser.UiCulture);
         if (!result.Succeeded)
         {
@@ -130,6 +137,11 @@
 
     private async Task ResetPasswordAsync(UserSummary user)
     {
+        if (!await _stepUp.ConfirmAsync())
+        {
+            return;
+        }
+
         var result = await Administration.ResetPasswordAsync(_actorId, user.Id);
         if (!result.Succeeded)
         {
@@ -144,6 +156,11 @@
 
     private async Task RunAsync(Func<Guid, Task<AdminActionResult>> action, Guid userId)
     {
+        if (!await _stepUp.ConfirmAsync())
+        {
+            return;
+        }
+
         var result = await action(userId);
         if (!result.Succeeded)
         {

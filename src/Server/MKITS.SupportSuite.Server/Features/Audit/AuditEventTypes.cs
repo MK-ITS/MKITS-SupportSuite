@@ -18,6 +18,11 @@ public static class AuditEventTypes
 
     public const string LoginSucceeded = "auth.login_succeeded";
     public const string LoginFailed = "auth.login_failed";
+
+    /// <summary>An Admin confirmed (or failed to confirm) a sensitive action with a two-factor code (security concept T4).</summary>
+    public const string StepUpConfirmed = "auth.step_up_confirmed";
+
+    public const string StepUpFailed = "auth.step_up_failed";
     public const string Logout = "auth.logout";
 
     public const string UserCreated = "user.created";

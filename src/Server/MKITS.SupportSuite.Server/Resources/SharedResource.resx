@@ -434,4 +434,10 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Settings_Branding_Color" xml:space="preserve"><value>Accent color</value></data>
   <data name="Settings_Branding_Default" xml:space="preserve"><value>default</value></data>
   <data name="Settings_Branding_PortalText" xml:space="preserve"><value>Portal text</value></data>
+  <data name="StepUp_Title" xml:space="preserve"><value>Confirm with your second factor</value></data>
+  <data name="StepUp_Text" xml:space="preserve"><value>This action changes who can do what. Enter the current code from your authenticator app (or a recovery code). One confirmation covers further changes for 10 minutes.</value></data>
+  <data name="StepUp_Code" xml:space="preserve"><value>Code</value></data>
+  <data name="StepUp_Confirm" xml:space="preserve"><value>Confirm</value></data>
+  <data name="StepUp_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="StepUp_Error" xml:space="preserve"><value>The code is not valid (each code works only once). Please wait for the next one.</value></data>
 </root>

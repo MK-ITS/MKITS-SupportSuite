@@ -14,6 +14,7 @@
 <AuthorizeView Policy="@Policies.Admin">
     <Authorized>
         <section class="card wide">
+            <StepUpPrompt @ref="_stepUp" />
             <h1>@L["Devices_Title"]</h1>
             <p>@L["Devices_Intro"]</p>
             <StatusMessage Kind="success" Text="@_message" />
@@ -37,7 +38,7 @@
                             <th>@L["Common_Actions"]</th>
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody @key="_formVersion">
                         @foreach (var device in _devices)
                         {
                             <tr>
@@ -136,7 +137,7 @@
                             }
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody @key="_formVersion">
                         @foreach (var user in _users)
                         {
                             var current = _permissions.GetValueOrDefault(user.Id);
@@ -240,6 +241,8 @@
     private GroupSummary? _selected;
     private CreatedToken? _createdToken;
     private Guid? _confirmRemove;
+    private StepUpPrompt _stepUp = default!;
+    private int _formVersion;
     private Guid _actorId;
     private string? _message;
     private string? _error;
@@ -285,7 +288,7 @@
 
     private async Task SaveGroupAsync()
     {
-        if (_selected is not null && Done(await DeviceService.UpdateGroupAsync(_actorId, _selected.Id, _edit.Name, _edit.Description, _edit.ConsentPolicy, _edit.RequireApproval, _edit.RecordingPolicy)))
+        if (_selected is not null && await ConfirmAsync() && Done(await DeviceService.UpdateGroupAsync(_actorId, _selected.Id, _edit.Name, _edit.Description, _edit.ConsentPolicy, _edit.RequireApproval, _edit.RecordingPolicy)))
         {
             await ReloadAsync();
         }
@@ -293,7 +296,7 @@
 
     private async Task DeleteGroupAsync()
     {
-        if (_selected is not null && Done(await DeviceService.DeleteGroupAsync(_actorId, _selected.Id)))
+        if (_selected is not null && await ConfirmAsync() && Done(await DeviceService.DeleteGroupAsync(_actorId, _selected.Id)))
         {
             _selected = null;
             await ReloadAsync();
@@ -314,7 +317,7 @@
             next = DevicePermissions.None; // no access without viewing
         }
 
-        if (Done(await DeviceService.SetPermissionAsync(_actorId, _selected.Id, userId, next)))
+        if (await ConfirmAsync() && Done(await DeviceService.SetPermissionAsync(_actorId, _selected.Id, userId, next)))
         {
             await ReloadGroupAsync();
         }
@@ -322,7 +325,7 @@
 
     private async Task CreateTokenAsync()
     {
-        if (_selected is null)
+        if (_selected is null || !await ConfirmAsync())
         {
             return;
         }
@@ -345,7 +348,8 @@
 
     private async Task MoveAsync(DeviceSummary device, string? value)
     {
-        if (Guid.TryParse(value, out var groupId) && groupId != device.GroupId && Done(await DeviceService.MoveAsync(_actorId, device.Id, groupId)))
+        if (Guid.TryParse(value, out var groupId) && groupId != device.GroupId && await ConfirmAsync()
+            && Done(await DeviceService.MoveAsync(_actorId, device.Id, groupId)))
         {
             await ReloadAsync();
         }
@@ -354,10 +358,25 @@
     private async Task RunAsync(Func<Task<string?>> action)
     {
         _confirmRemove = null;
-        if (Done(await action()))
+        if (await ConfirmAsync() && Done(await action()))
         {
             await ReloadAsync();
         }
+    }
+
+    /// <summary>
+    /// Step-up confirmation for changes of access (security concept T4). If the Admin cancels, the checkboxes and group
+    /// selections are rendered anew, so they show the stored state again instead of the clicked one.
+    /// </summary>
+    private async Task<bool> ConfirmAsync()
+    {
+        if (await _stepUp.ConfirmAsync())
+        {
+            return true;
+        }
+
+        _formVersion++;
+        return false;
     }
 
     /// <summary>Shows the result; <paramref name="errorKey"/> is a resource key or null for success.</summary>

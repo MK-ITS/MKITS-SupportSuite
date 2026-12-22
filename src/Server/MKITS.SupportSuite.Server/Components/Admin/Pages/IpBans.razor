@@ -10,6 +10,7 @@
 <AuthorizeView Policy="@Policies.Admin">
     <Authorized>
         <section class="card wide">
+            <StepUpPrompt @ref="_stepUp" />
             <h1>@L["IpBans_Title"]</h1>
             <p>@L["IpBans_Intro"]</p>
             <StatusMessage Kind="success" Text="@_message" />
@@ -117,6 +118,7 @@
     private IReadOnlyList<IpListEntry> _entries = [];
     private (IReadOnlyList<string> AllowList, IReadOnlyList<string> DenyList) _configured = ([], []);
     private Guid _actorId;
+    private StepUpPrompt _stepUp = default!;
     private string? _message;
     private string? _error;
     private NewBanInput _newBan = new();
@@ -147,14 +149,26 @@
         await DoneAsync();
     }
 
+    // Lifting a ban, allow-list entries and removing list entries can let an attacker in: step-up confirmation (T4).
+    // Banning is not gated – it only takes access away.
     private async Task LiftAsync(Guid banId)
     {
+        if (!await _stepUp.ConfirmAsync())
+        {
+            return;
+        }
+
         await BanService.LiftBanAsync(banId, _actorId);
         await DoneAsync();
     }
 
     private async Task AddEntryAsync()
     {
+        if (!await _stepUp.ConfirmAsync())
+        {
+            return;
+        }
+
         var error = await BanService.AddListEntryAsync(_newEntry.Network ?? string.Empty, _newEntry.ListType, _newEntry.Comment, _actorId);
         if (error is not null)
         {
@@ -168,6 +182,11 @@
 
     private async Task RemoveEntryAsync(Guid entryId)
     {
+        if (!await _stepUp.ConfirmAsync())
+        {
+            return;
+        }
+
         await BanService.RemoveListEntryAsync(entryId, _actorId);
         await DoneAsync();
     }
