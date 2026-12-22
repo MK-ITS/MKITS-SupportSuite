@@ -2,17 +2,19 @@
 
 Self-hosted, open-source remote support and remote maintenance suite – ad-hoc support sessions via session code and permanent (unattended) connections to managed devices.
 
-> **Status: early development (v0.1.0-dev).** Not usable yet. See [WORKPLAN.md](WORKPLAN.md) for the roadmap.
+> **Status: feature-complete for Windows and Linux, before the first release (0.1.0).** There is no released version
+> yet and it has not been tested on real machines outside CI – do not use it in production yet. Progress and open
+> points: [WORKPLAN.md](WORKPLAN.md); feature status: [administration guide](docs/guides/en/administration.md).
 
-## Features (planned)
+## Features
 
 - **Ad-hoc support:** supporter creates a session code, the customer enters it on the web portal, downloads the client and approves the connection.
 - **Permanent connections:** Admins enroll devices into groups for unattended access with per-group consent policies.
-- **Platforms:** Windows 10 x64+ / Server 2016+, Linux (Debian, Ubuntu – X11 and Wayland), Android 10+.
+- **Platforms:** Windows 10 x64+ / Server 2016+, Linux (Debian, Ubuntu – X11 and Wayland); an Android 10+ agent is in development and not part of the first release.
 - **Session types:** graphical control of the physical console session (including login screen and UAC prompts) and remote shell.
 - **In-session tools:** chat, file transfer, clipboard sync, multi-monitor.
 - **Viewer:** in the browser (no installation) and a native desktop viewer.
-- **Security:** everything over HTTPS port 443 behind a reverse proxy, end-to-end encrypted sessions, TOTP two-factor authentication, fail2ban-style IP blocking, audit log, session recording.
+- **Security:** everything over HTTPS port 443 behind a reverse proxy, end-to-end encrypted sessions, TOTP two-factor authentication, fail2ban-style IP blocking, tamper-evident audit log, encrypted session recording, signed agent updates.
 - **Roles:** Guest, User, Admin. **UI languages:** English, German.
 
 ## Architecture at a glance
