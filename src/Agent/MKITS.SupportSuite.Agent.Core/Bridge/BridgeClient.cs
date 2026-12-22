@@ -22,6 +22,7 @@ public sealed class BridgeClient(
     private readonly ConcurrentDictionary<int, CancellationTokenSource> _consentQuestions = new();
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly ConcurrentDictionary<string, string> _readyViewers = new(StringComparer.Ordinal); // id → server's name
+    private int _capturingStill; // 1 while a still is being captured
 
     /// <inheritdoc />
     public IReadOnlyCollection<string> ReadyViewerIds => _readyViewers.Keys.ToList();
@@ -195,8 +196,10 @@ public sealed class BridgeClient(
 
     private async Task AnswerStillAsync(int id, CancellationToken cancellationToken)
     {
+        // One capture at a time: the portal can block a capture far longer than the service waits (2 s), and a
+        // request while one is still running would only pile up blocked threads – it gets "no still" at once.
         EncodedFrame? still = null;
-        if (stills is { } capture)
+        if (stills is { } capture && Interlocked.Exchange(ref _capturingStill, 1) == 0)
         {
             try
             {
@@ -205,6 +208,10 @@ public sealed class BridgeClient(
             catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or IOException)
             {
                 // nothing to record right now
+            }
+            finally
+            {
+                Volatile.Write(ref _capturingStill, 0);
             }
         }
 

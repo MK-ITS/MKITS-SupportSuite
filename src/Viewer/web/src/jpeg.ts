@@ -12,7 +12,7 @@ export const MAX_PIXELS = 64 * 1024 * 1024;
 /**
  * The image size from a JPEG header, without decoding; `null` if the header is broken or has no frame header. A frame of
  * a few hundred bytes can declare 65535 × 65535 pixels – 16 GiB once decoded – so the viewer checks the size first. The
- * same rules as `JpegHeader` in the desktop viewer.
+ * same rules as `JpegHeader` (Common) in the desktop viewer and the agents.
  */
 export function jpegSize(data: Uint8Array): { width: number; height: number } | null {
   if (data.length < 4 || data[0] !== 0xff || data[1] !== 0xd8) {

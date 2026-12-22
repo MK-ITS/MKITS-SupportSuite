@@ -243,7 +243,7 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     [Fact]
     public async Task RecordingStills_ComeFromTheUserSession_OnlyWhileItHasTheDesktop()
     {
-        var jpeg = new EncodedFrame(VideoCodec.Jpeg, 1920, 1080, [0xFF, 0xD8, 0xFF, 0xD9], Keyframe: true);
+        var jpeg = new EncodedFrame(VideoCodec.Jpeg, 1920, 1080, JpegHeaderOf(1920, 1080), Keyframe: true);
         EncodedFrame? captured = jpeg;
         var bridge = new UserSessionBridge(_connector, _fallback, WithoutShell, desktopInUserSession: () => true);
         Assert.Null(bridge.CaptureStill(CancellationToken.None)); // no session window yet: nothing is asked
@@ -264,9 +264,42 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         Assert.Null(await Task.Run(() => bridge.CaptureStill(CancellationToken.None)).WaitAsync(Timeout));
         captured = jpeg with { Width = 0 };
         Assert.Null(await Task.Run(() => bridge.CaptureStill(CancellationToken.None)).WaitAsync(Timeout));
+        captured = jpeg with { Width = 640, Height = 480 }; // the header declares another size
+        Assert.Null(await Task.Run(() => bridge.CaptureStill(CancellationToken.None)).WaitAsync(Timeout));
+        captured = jpeg with { Data = [0x89, 0x50, 0x4E, 0x47] }; // not a JPEG at all
+        Assert.Null(await Task.Run(() => bridge.CaptureStill(CancellationToken.None)).WaitAsync(Timeout));
+        captured = new EncodedFrame(VideoCodec.Jpeg, 65535, 65535, JpegHeaderOf(65535, 65535), Keyframe: true); // a decompression bomb
+        Assert.Null(await Task.Run(() => bridge.CaptureStill(CancellationToken.None)).WaitAsync(Timeout));
         captured = null;
         Assert.Null(await Task.Run(() => bridge.CaptureStill(CancellationToken.None)).WaitAsync(Timeout));
 
+        await bridge.DisposeAsync();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
+    public async Task RecordingStills_OneCaptureAtATime_InTheUserSession()
+    {
+        using var release = new ManualResetEventSlim();
+        var captures = 0;
+        var bridge = new UserSessionBridge(_connector, _fallback, WithoutShell, desktopInUserSession: () => true);
+        bridge.OnSessionAssigned("ACME", ConsentPolicy.Notify);
+        var clientStream = await _connector.ClientStreamReady.Task.WaitAsync(Timeout);
+        using var client = new BridgeClient(clientStream, _userUi, [], _ =>
+        {
+            Interlocked.Increment(ref captures);
+            release.Wait(Timeout); // a portal that hangs
+            return null;
+        });
+        var run = client.RunAsync(CancellationToken.None);
+        await Eventually(() => bridge.IsConnected);
+
+        // The first request times out in the service while its capture still hangs; the second gets "no still" at once.
+        Assert.Null(await Task.Run(() => bridge.CaptureStill(CancellationToken.None)).WaitAsync(Timeout));
+        Assert.Null(await Task.Run(() => bridge.CaptureStill(CancellationToken.None)).WaitAsync(Timeout));
+        Assert.Equal(1, Volatile.Read(ref captures));
+
+        release.Set();
         await bridge.DisposeAsync();
         await run.WaitAsync(Timeout);
     }
@@ -305,6 +338,14 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         _clientRun = _client.RunAsync(CancellationToken.None);
         await Eventually(() => _bridge.IsConnected && _userUi.Assigned is not null);
     }
+
+    /// <summary>SOI and a baseline frame header declaring the size – enough for the header check.</summary>
+    private static byte[] JpegHeaderOf(int width, int height) =>
+    [
+        0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 0x08,
+        (byte)(height >> 8), (byte)height, (byte)(width >> 8), (byte)width,
+        0x01, 0x01, 0x11, 0x00, 0xFF, 0xD9,
+    ];
 
     private static async Task Eventually(Func<bool> condition)
     {

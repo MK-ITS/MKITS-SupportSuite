@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using MKITS.SupportSuite.Agent.Core.Sessions;
+using MKITS.SupportSuite.Common.Imaging;
 using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Core.Features;
@@ -40,10 +41,15 @@ public static class RecordingStills
         return null;
     }
 
-    /// <summary>Whether a still from an untrusted process (the user's session) is plausible: JPEG, sane size.</summary>
+    /// <summary>
+    /// Whether a still from an untrusted process (the user's session) is plausible: labeled JPEG, at most
+    /// <see cref="ScreenStreamer.MaxStillSize"/>, a JPEG header within <see cref="JpegHeader"/>'s limits that declares
+    /// exactly the stated size – the player trusts both when it shows the recording to an Admin.
+    /// </summary>
     internal static bool IsPlausible(EncodedFrame still) =>
         still.Codec == VideoCodec.Jpeg
-        && still.Width is > 0 and <= 16384
-        && still.Height is > 0 and <= 16384
-        && still.Data.Length is > 0 and <= ScreenStreamer.MaxStillSize;
+        && still.Data.Length is > 0 and <= ScreenStreamer.MaxStillSize
+        && JpegHeader.IsAcceptable(still.Data)
+        && JpegHeader.TryReadSize(still.Data, out var width, out var height)
+        && width == still.Width && height == still.Height;
 }
