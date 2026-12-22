@@ -96,6 +96,7 @@ internal sealed class AgentService : ServiceBase
                     OsVersion = RuntimeInformation.OSDescription,
                 },
                 Platform = "windows",
+                UpdateHealthMarker = AgentPaths.UpdateConnectedMarker,
             };
 
             // Chat, clipboard, files and shell run in the user's session with the user's rights; the bridge also shows the

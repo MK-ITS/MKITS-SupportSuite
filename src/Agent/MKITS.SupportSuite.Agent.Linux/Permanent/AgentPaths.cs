@@ -27,4 +27,13 @@ internal static class AgentPaths
     public const string UpdateDirectory = DataDirectory + "/update";
 
     public const string StagedUpdate = UpdateDirectory + "/mkits-agent.deb";
+
+    /// <summary>Copy of <see cref="InstallDirectory"/> while an update is checked (ADR-0036).</summary>
+    public const string UpdateBackup = UpdateDirectory + "/previous";
+
+    /// <summary>Written by a new build once it has connected (update health check, ADR-0036).</summary>
+    public const string UpdateConnectedMarker = UpdateDirectory + "/connected";
+
+    /// <summary>A build that failed the health check and is skipped for a day.</summary>
+    public const string FailedUpdate = UpdateDirectory + "/failed-build";
 }

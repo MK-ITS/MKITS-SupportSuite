@@ -36,6 +36,12 @@ internal static class AgentPaths
     /// <summary>The previous EXE, kept until the updated service runs.</summary>
     public static string BackupExecutable => Executable + ".previous";
 
+    /// <summary>Written by a new build once it has connected (update health check, ADR-0036).</summary>
+    public static string UpdateConnectedMarker => Path.Combine(UpdateDirectory, "connected");
+
+    /// <summary>A build that failed the health check and is skipped for a day.</summary>
+    public static string FailedUpdate => Path.Combine(UpdateDirectory, "failed-build");
+
     /// <summary>Configuration of one on-demand helper (pipe name, service PID).</summary>
     public static string HelperDirectory(string id) => Path.Combine(DataDirectory, "helper", id);
 }

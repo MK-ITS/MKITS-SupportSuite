@@ -43,3 +43,4 @@ Statuses: Proposed · Accepted · Superseded by ADR-XXXX · Deprecated
 | [ADR-0033](0033-android-agent-structure.md) | Android agent – project structure, libraries and first scope | Accepted |
 | [ADR-0034](0034-branding.md) | Branding – name, logo, accent color and portal text from the configuration | Accepted |
 | [ADR-0035](0035-history-retention.md) | History retention – audit log, ended sessions, IP bans (default 90 days) | Accepted |
+| [ADR-0036](0036-update-health-check.md) | Update health check – the new build must connect, or the previous one returns (Windows and Linux) | Accepted |

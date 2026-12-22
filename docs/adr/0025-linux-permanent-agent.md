@@ -51,5 +51,6 @@ authorization cookie that belongs to the logged-on user.
 - Auto-update (ADR-0023) uses the channel `linux-x64-deb`: the service verifies the signed package and installs it
   with `apt-get` in a transient systemd unit (`systemd-run`), outside its own control group – the package's postinst
   restarts the service, which would otherwise kill the installation. There is no automatic rollback (unlike Windows):
-  a broken build is fixed by the next update or by installing a package manually.
+  a broken build is fixed by the next update or by installing a package manually. (Superseded in this point by
+  ADR-0036: the transient unit keeps a copy of the program folder and restores it unless the new build connects.)
 - Display managers that start X without an `-auth` file and without a user Xauthority are not supported.

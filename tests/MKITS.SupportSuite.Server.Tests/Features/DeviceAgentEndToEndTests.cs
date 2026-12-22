@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using MKITS.SupportSuite.Agent.Core.Devices;
 using MKITS.SupportSuite.Agent.Core.Sessions;
+using MKITS.SupportSuite.Agent.Core.Updates;
+using MKITS.SupportSuite.Common;
 using MKITS.SupportSuite.Common.Crypto;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Server.Features.Devices;
@@ -174,6 +176,40 @@ public sealed class DeviceAgentEndToEndTests : IAsyncLifetime, IDisposable
 
         await _stop.CancelAsync();
         await Task.WhenAll(firstRun, twinRun).WaitAsync(Timeout);
+    }
+
+    [Fact]
+    public async Task FirstConnection_WritesTheUpdateHealthMarker()
+    {
+        var groupId = (await Devices.CreateGroupAsync(_supporterId, "Customer D", null, DeviceConsentPolicy.Silent, false)).Id!.Value;
+        var token = (await Devices.CreateTokenAsync(_supporterId, groupId, null, TimeSpan.FromDays(1), 1))!;
+        var marker = Path.Combine(Path.GetTempPath(), "mkits-connected-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var ui = new RecordingUi(true);
+            var options = Options(token.Token);
+            await using var agent = new DeviceAgent(
+                new DeviceAgentOptions
+                {
+                    ServerUri = options.ServerUri,
+                    EnrollmentToken = options.EnrollmentToken,
+                    Machine = options.Machine,
+                    Platform = options.Platform,
+                    UpdateHealthMarker = marker,
+                },
+                new TestServerConnector(_factory.Server), new MemoryIdentityStore(), ui, []);
+            var run = agent.RunAsync(_stop.Token);
+            await ui.WaitForStatusAsync(AgentStatus.Idle);
+
+            Assert.True(UpdateHealth.HasConnected(marker, ProductInfo.BuildNumber)); // what the updater waits for (ADR-0036)
+
+            await _stop.CancelAsync();
+            await run.WaitAsync(Timeout);
+        }
+        finally
+        {
+            File.Delete(marker);
+        }
     }
 
     [Fact]
