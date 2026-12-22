@@ -16,7 +16,7 @@ test("changing users needs a fresh second-factor confirmation", async ({ page })
   // The action waits for the confirmation; a wrong code is refused and the dialog stays.
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
-  await dialog.locator("#step-up-code").fill("000000");
+  await dialog.locator("#step-up-code").fill("abc123"); // never a valid code (not a number, not a recovery code)
   await dialog.locator("button[type=submit]").click();
   await expect(dialog.getByRole("alert")).toBeVisible();
 

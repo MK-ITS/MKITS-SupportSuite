@@ -21,5 +21,9 @@ public sealed class StepUpStateTests
 
         time.Advance(TimeSpan.FromSeconds(1));
         Assert.False(state.IsFresh);
+
+        state.MarkConfirmed();
+        state.Clear(); // e.g. the account was disabled meanwhile
+        Assert.False(state.IsFresh);
     }
 }

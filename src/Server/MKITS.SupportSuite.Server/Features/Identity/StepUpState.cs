@@ -18,4 +18,7 @@ public sealed class StepUpState(TimeProvider timeProvider)
     public bool IsFresh => _confirmedAt is { } at && timeProvider.GetUtcNow() - at < Validity;
 
     public void MarkConfirmed() => _confirmedAt = timeProvider.GetUtcNow();
+
+    /// <summary>Forgets the confirmation (the account or address is no longer allowed to act).</summary>
+    public void Clear() => _confirmedAt = null;
 }
