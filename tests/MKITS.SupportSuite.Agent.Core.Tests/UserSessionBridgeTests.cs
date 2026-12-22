@@ -241,6 +241,59 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task RecordingStills_ComeFromTheUserSession_OnlyWhileItHasTheDesktop()
+    {
+        var jpeg = new EncodedFrame(VideoCodec.Jpeg, 1920, 1080, [0xFF, 0xD8, 0xFF, 0xD9], Keyframe: true);
+        EncodedFrame? captured = jpeg;
+        var bridge = new UserSessionBridge(_connector, _fallback, WithoutShell, desktopInUserSession: () => true);
+        Assert.Null(bridge.CaptureStill(CancellationToken.None)); // no session window yet: nothing is asked
+
+        bridge.OnSessionAssigned("ACME", ConsentPolicy.Notify);
+        var clientStream = await _connector.ClientStreamReady.Task.WaitAsync(Timeout);
+        using var client = new BridgeClient(clientStream, _userUi, [], _ => captured);
+        var run = client.RunAsync(CancellationToken.None);
+        await Eventually(() => bridge.IsConnected);
+
+        var still = await Task.Run(() => bridge.CaptureStill(CancellationToken.None)).WaitAsync(Timeout);
+        Assert.NotNull(still);
+        Assert.Equal((1920, 1080), (still.Width, still.Height));
+        Assert.Equal(jpeg.Data, still.Data);
+
+        // That process runs with user rights: anything but a plausible JPEG stays out of the recording.
+        captured = jpeg with { Codec = VideoCodec.H264 };
+        Assert.Null(await Task.Run(() => bridge.CaptureStill(CancellationToken.None)).WaitAsync(Timeout));
+        captured = jpeg with { Width = 0 };
+        Assert.Null(await Task.Run(() => bridge.CaptureStill(CancellationToken.None)).WaitAsync(Timeout));
+        captured = null;
+        Assert.Null(await Task.Run(() => bridge.CaptureStill(CancellationToken.None)).WaitAsync(Timeout));
+
+        await bridge.DisposeAsync();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
+    public async Task RecordingStills_StayInTheService_WithoutTheDesktopInTheUserSession()
+    {
+        await StartSessionAsync(); // X11: the service captures itself
+        Assert.Null(await Task.Run(() => _bridge.CaptureStill(CancellationToken.None)).WaitAsync(Timeout));
+    }
+
+    [Fact]
+    public void RecordingStills_AreTakenFromTheFirstSourceThatCanCapture()
+    {
+        var enabled = false;
+        var service = new StillHandler(new EncodedFrame(VideoCodec.Jpeg, 800, 600, [1], Keyframe: true));
+        var userSession = new StillHandler(new EncodedFrame(VideoCodec.Jpeg, 1024, 768, [2], Keyframe: true));
+        var stills = RecordingStills.From([new SwitchableHandler(() => enabled, service), userSession, new RecordingHandler()]);
+
+        Assert.NotNull(stills);
+        Assert.Equal(1024, stills(CancellationToken.None)?.Width); // the service's screen is switched off (Wayland)
+        enabled = true;
+        Assert.Equal(800, stills(CancellationToken.None)?.Width); // X11: the service's own screen
+        Assert.Null(RecordingStills.From([new RecordingHandler()]));
+    }
+
+    [Fact]
     public void NarrowedChannels_CannotIncludeScreenOrInput() =>
         Assert.Throws<ArgumentException>(() => new UserSessionBridge(_connector, _fallback, VideoToo));
 
@@ -369,6 +422,13 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         public bool Recording { get; private set; }
 
         public void OnRecordingChanged(bool recording) => Recording = recording;
+    }
+
+    private sealed class StillHandler(EncodedFrame still) : ISessionChannelHandler, IRecordingStillSource
+    {
+        public EncodedFrame? CaptureStill(CancellationToken cancellationToken) => still;
+
+        public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class RecordingHandler : ISessionChannelHandler

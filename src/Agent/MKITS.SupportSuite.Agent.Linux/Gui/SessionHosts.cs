@@ -99,7 +99,7 @@ internal sealed class BridgeSessionHost : ISessionHost
             ui = new AssignmentHook(ui, desktop.Start);
         }
 
-        _client = new BridgeClient(stream, ui, handlers);
+        _client = new BridgeClient(stream, ui, handlers, _streamer is null ? null : _streamer.CaptureStill);
     }
 
     public ISessionContext? Context => _client;

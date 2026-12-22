@@ -99,10 +99,9 @@ public sealed class DeviceAgent : IAsyncDisposable
 
             _engine?.EndSession();
             _engine?.Dispose();
-            var stills = _handlers.OfType<ScreenStreamer>().FirstOrDefault();
             _engine = new SessionEngine(
                 _ui, _handlers, _options.ServerUri.Host, _identity.Sign, _options.LoggerFactory?.CreateLogger<SessionEngine>(),
-                recordingStills: stills is null ? null : stills.CaptureStill, timeProvider: _timeProvider);
+                recordingStills: RecordingStills.From(_handlers), timeProvider: _timeProvider);
             var delay = _options.MinReconnectDelay;
             while (!cancellationToken.IsCancellationRequested)
             {

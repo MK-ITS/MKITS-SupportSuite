@@ -9,10 +9,14 @@ namespace MKITS.SupportSuite.Agent.Core.Features;
 /// <summary>
 /// Passes payloads and ready viewers to <paramref name="inner"/> handlers only while <paramref name="enabled"/> is true –
 /// e.g. the service's own screen and input while the desktop is not handled in the user's session. Departures are
-/// always passed on, so nothing stays pressed or registered.
+/// always passed on, so nothing stays pressed or registered. Recording stills of the inner handlers are offered only
+/// while enabled, too.
 /// </summary>
-public sealed class SwitchableHandler(Func<bool> enabled, params ISessionChannelHandler[] inner) : ISessionChannelHandler
+public sealed class SwitchableHandler(Func<bool> enabled, params ISessionChannelHandler[] inner) : ISessionChannelHandler, IRecordingStillSource
 {
+    public EncodedFrame? CaptureStill(CancellationToken cancellationToken) =>
+        enabled() ? RecordingStills.First(inner.OfType<IRecordingStillSource>(), cancellationToken) : null;
+
     public async Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)
     {
         if (!enabled())

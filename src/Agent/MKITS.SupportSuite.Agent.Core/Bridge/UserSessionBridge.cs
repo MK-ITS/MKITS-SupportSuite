@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using Google.Protobuf;
+using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
@@ -32,15 +33,19 @@ public interface IUserSessionConnector
 /// <c>forwardedChannels</c> narrows the forwarded channels (the Linux service runs the shell itself); it can only pick
 /// from the user channels. Screen and input stay in the service – unless <c>desktopInUserSession</c> says, at the
 /// start of a session, that only the user's session can reach the desktop (Wayland: the portal belongs to the user's
-/// session); then video, display and input are forwarded too (<see cref="ForwardsDesktop"/>).
+/// session); then video, display and input are forwarded too (<see cref="ForwardsDesktop"/>), and the recording's
+/// screen stills are asked from there as well (<see cref="CaptureStill"/>).
 /// </para>
 /// </summary>
 public sealed class UserSessionBridge(
     IUserSessionConnector connector, IAgentUserInterface fallback, IReadOnlyCollection<Channel>? forwardedChannels = null, Func<bool>? desktopInUserSession = null)
-    : ISessionChannelHandler, IAgentUserInterface, IAsyncDisposable
+    : ISessionChannelHandler, IAgentUserInterface, IRecordingStillSource, IAsyncDisposable
 {
     /// <summary>How long a consent request waits for the user-session process to come up.</summary>
     internal static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(20);
+
+    /// <summary>How long a recording still may take in the user's session; a later answer is ignored.</summary>
+    internal static readonly TimeSpan StillTimeout = TimeSpan.FromSeconds(2);
 
     private static readonly HashSet<Channel> UserChannels = [Channel.Chat, Channel.Clipboard, Channel.File, Channel.Shell];
     private static readonly HashSet<Channel> DesktopChannels = [Channel.Video, Channel.Display, Channel.Input];
@@ -54,11 +59,13 @@ public sealed class UserSessionBridge(
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly Lock _gate = new();
     private readonly ConcurrentDictionary<int, TaskCompletionSource<bool>> _consents = new();
+    private readonly ConcurrentDictionary<int, TaskCompletionSource<EncodedFrame?>> _stills = new();
     private readonly CancellationTokenSource _disposed = new();
     private Task<IUserSessionConnection?>? _starting;
     private IUserSessionConnection? _connection;
     private ISessionContext? _context;
     private int _nextConsentId;
+    private int _nextStillId;
     private volatile bool _forwardsDesktop;
 
     /// <summary>Incremented whenever the connection is stopped; a connect attempt of an older generation is discarded.</summary>
@@ -176,6 +183,36 @@ public sealed class UserSessionBridge(
         finally
         {
             _consents.TryRemove(id, out _);
+        }
+    }
+
+    /// <summary>
+    /// A still for the recording (ADR-0031) while the desktop is handled in the user's session (Wayland: only that
+    /// session's portal can capture); <c>null</c> otherwise, or when no plausible JPEG arrives within
+    /// <see cref="StillTimeout"/>. Called by the recorder's still loop on the thread pool, so it may wait.
+    /// </summary>
+    public EncodedFrame? CaptureStill(CancellationToken cancellationToken)
+    {
+        if (!_forwardsDesktop || !IsConnected)
+        {
+            return null;
+        }
+
+        var id = Interlocked.Increment(ref _nextStillId);
+        var answer = new TaskCompletionSource<EncodedFrame?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _stills[id] = answer;
+        try
+        {
+            SendAsync(BridgeProtocol.Build(BridgeMessageType.StillRequest, w => w.Write(id))).GetAwaiter().GetResult();
+            return answer.Task.WaitAsync(StillTimeout, cancellationToken).GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
+        {
+            return null;
+        }
+        finally
+        {
+            _stills.TryRemove(id, out _);
         }
     }
 
@@ -345,6 +382,11 @@ public sealed class UserSessionBridge(
             consent.TrySetResult(false);
         }
 
+        foreach (var still in _stills.Values)
+        {
+            still.TrySetResult(null);
+        }
+
         if (connection is not null)
         {
             await connection.DisposeAsync().ConfigureAwait(false);
@@ -430,6 +472,16 @@ public sealed class UserSessionBridge(
                 break;
             case BridgeMessageType.EndSession:
                 EndSessionRequested?.Invoke(this, EventArgs.Empty);
+                break;
+            case BridgeMessageType.StillResponse:
+                var stillId = reader.ReadInt32();
+                var still = BridgeProtocol.ReadStill(reader);
+                if (_stills.TryGetValue(stillId, out var waiting))
+                {
+                    // That process runs with user rights: only a plausible JPEG goes into the recording.
+                    waiting.TrySetResult(still is not null && RecordingStills.IsPlausible(still) ? still : null);
+                }
+
                 break;
             default:
                 throw new InvalidDataException("Unexpected message from the user session.");

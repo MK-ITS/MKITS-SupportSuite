@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using Google.Protobuf;
+using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Common.Protocol.V0;
 
@@ -11,9 +12,12 @@ namespace MKITS.SupportSuite.Agent.Core.Bridge;
 /// <summary>
 /// The user-session side of <see cref="UserSessionBridge"/>: runs the channel handlers that need the logged-on user
 /// (chat, clipboard, files, shell) with the user's rights and drives the session window. Payloads are passed to and
-/// from the service, which encrypts them for the viewers.
+/// from the service, which encrypts them for the viewers. <paramref name="stills"/> captures the recording's screen
+/// stills when the desktop is handled here (Wayland, ADR-0026/0031).
 /// </summary>
-public sealed class BridgeClient(Stream stream, IAgentUserInterface ui, IReadOnlyList<ISessionChannelHandler> handlers) : ISessionContext, IDisposable
+public sealed class BridgeClient(
+    Stream stream, IAgentUserInterface ui, IReadOnlyList<ISessionChannelHandler> handlers, Func<CancellationToken, EncodedFrame?>? stills = null)
+    : ISessionContext, IDisposable
 {
     private readonly ConcurrentDictionary<int, CancellationTokenSource> _consentQuestions = new();
     private readonly SemaphoreSlim _writeLock = new(1, 1);
@@ -134,6 +138,9 @@ public sealed class BridgeClient(Stream stream, IAgentUserInterface ui, IReadOnl
                     Recording: reader.ReadBoolean());
                 _ = AnswerConsentAsync(id, prompt, cancellationToken); // never block the read loop on a dialog
                 break;
+            case BridgeMessageType.StillRequest:
+                _ = AnswerStillAsync(reader.ReadInt32(), cancellationToken); // capturing must not block the read loop
+                break;
             case BridgeMessageType.Recording:
                 ui.OnRecordingChanged(reader.ReadBoolean());
                 break;
@@ -183,6 +190,28 @@ public sealed class BridgeClient(Stream stream, IAgentUserInterface ui, IReadOnl
         {
             w.Write(id);
             w.Write(granted);
+        }), CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task AnswerStillAsync(int id, CancellationToken cancellationToken)
+    {
+        EncodedFrame? still = null;
+        if (stills is { } capture)
+        {
+            try
+            {
+                still = await Task.Run(() => capture(cancellationToken), cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or IOException)
+            {
+                // nothing to record right now
+            }
+        }
+
+        await WriteAsync(BridgeProtocol.Build(BridgeMessageType.StillResponse, w =>
+        {
+            w.Write(id);
+            BridgeProtocol.WriteStill(w, still);
         }), CancellationToken.None).ConfigureAwait(false);
     }
 

@@ -58,10 +58,9 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
         var handlerList = handlers.ToList();
 
         // Recording stills come from the screen handler's source (ADR-0031); without one, recordings have no images.
-        var stills = handlerList.OfType<ScreenStreamer>().FirstOrDefault();
         _engine = new SessionEngine(
             ui, handlerList, options.ServerUri.Host, logger: options.LoggerFactory?.CreateLogger<SessionEngine>(),
-            recordingStills: stills is null ? null : stills.CaptureStill, timeProvider: timeProvider, requireConsent: true);
+            recordingStills: RecordingStills.From(handlerList), timeProvider: timeProvider, requireConsent: true);
         _log = (ILogger?)options.LoggerFactory?.CreateLogger<AgentSession>() ?? NullLogger.Instance;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
