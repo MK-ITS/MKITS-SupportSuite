@@ -150,6 +150,41 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task NobodyLoggedOn_ShellAndFileRequests_AreRefused_NotLeftWaiting()
+    {
+        _connector.Available = false;
+        _bridge.OnSessionAssigned("ACME", ConsentPolicy.Silent);
+
+        await _bridge.HandleAsync(_context, "v1", new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s1" } }, CancellationToken.None);
+        await _bridge.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = "t1", Name = "a.txt", Size = 1 } }, CancellationToken.None);
+        await _bridge.HandleAsync(_context, "v1", new SessionPayload { ChatMessage = new ChatMessage { Text = "hi" } }, CancellationToken.None);
+
+        await Eventually(() => _context.Sent.Count == 2);
+        Assert.All(_context.Sent, s => Assert.Equal("v1", s.ViewerId));
+        var exit = Assert.Single(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.ShellExit).Payload.ShellExit;
+        Assert.Equal(("s1", -1), (exit.ShellId, exit.ExitCode)); // the terminal shows "refused"
+        var decision = Assert.Single(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileDecision).Payload.FileDecision;
+        Assert.Equal(("t1", false), (decision.TransferId, decision.Accepted));
+    }
+
+    [Fact]
+    public async Task SessionWindowStillStarting_ShellRequestWaitsForIt()
+    {
+        _bridge.OnSessionAssigned("ACME", ConsentPolicy.Notify);
+        var shell = new RecordingHandler();
+
+        // The request arrives before the session window is connected: it is forwarded once it is, not refused.
+        await _bridge.HandleAsync(_context, "v1", new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s1" } }, CancellationToken.None);
+        var clientStream = await _connector.ClientStreamReady.Task.WaitAsync(Timeout);
+        _client = new BridgeClient(clientStream, _userUi, [shell]);
+        _clientRun = _client.RunAsync(CancellationToken.None);
+
+        await Eventually(() => !shell.Received.IsEmpty);
+        Assert.Equal(SessionPayload.BodyOneofCase.ShellOpen, Assert.Single(shell.Received));
+        Assert.Empty(_context.Sent);
+    }
+
+    [Fact]
     public async Task UserSession_CannotSendVideo_OrUnknownMessages()
     {
         await StartSessionAsync();

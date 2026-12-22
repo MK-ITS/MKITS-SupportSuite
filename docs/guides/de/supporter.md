@@ -81,7 +81,10 @@ Computer mit installiertem Agent erscheinen unter **Geräte**, soweit Ihre Grupp
    ohne Wirkung.
 
 Niemand angemeldet? Unter Windows sehen Sie den Anmeldebildschirm und können sich anmelden; unter Linux den
-Anmeldebildschirm, wenn er unter X11 läuft. Admin-Terminals funktionieren auch ohne angemeldeten Benutzer.
+Anmeldebildschirm, wenn er unter X11 läuft. Admin-Terminals funktionieren auch ohne angemeldeten Benutzer (unter
+Linux alle Terminals). Chat, Zwischenablage, Dateiübertragung und unter Windows normale Terminals brauchen einen
+angemeldeten Benutzer: Bis sich jemand anmeldet, meldet ein Terminal „konnte nicht gestartet werden“ und eine
+gesendete Datei wird sofort abgelehnt.
 
 ## 4. Gute Praxis
 

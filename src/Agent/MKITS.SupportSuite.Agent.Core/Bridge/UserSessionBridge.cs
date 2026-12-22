@@ -227,13 +227,14 @@ public sealed class UserSessionBridge(
             return Task.CompletedTask;
         }
 
-        return SendAsync(BridgeProtocol.Build(BridgeMessageType.Payload, w =>
+        if (!IsConnected && payload.BodyCase is SessionPayload.BodyOneofCase.ShellOpen or SessionPayload.BodyOneofCase.FileOffer)
         {
-            w.Write(viewerId);
-            var bytes = payload.ToByteArray();
-            w.Write(bytes.Length);
-            w.Write(bytes);
-        }));
+            // A request the supporter waits for: forward it once the session window is up, refuse it otherwise.
+            _ = ForwardOnceStartedAsync(context, viewerId, payload);
+            return Task.CompletedTask;
+        }
+
+        return SendAsync(PayloadMessage(viewerId, payload)); // dropped without a session window (nobody logged on)
     }
 
     public Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)
@@ -333,6 +334,40 @@ public sealed class UserSessionBridge(
         await SendAsync(SupportersMessage(_supporters)).ConfigureAwait(false);
         await SendAsync(RecordingMessage(_recording)).ConfigureAwait(false);
         return connection;
+    }
+
+    private static byte[] PayloadMessage(string viewerId, SessionPayload payload) => BridgeProtocol.Build(BridgeMessageType.Payload, w =>
+    {
+        w.Write(viewerId);
+        var bytes = payload.ToByteArray();
+        w.Write(bytes.Length);
+        w.Write(bytes);
+    });
+
+    /// <summary>
+    /// Forwards a shell or file request once the session window is connected (it may still be starting). Without one –
+    /// nobody logged on, or it could not start within <see cref="StartTimeout"/> – the request is refused, so the
+    /// supporter sees "refused" instead of a terminal that never opens or an offer that waits for minutes.
+    /// </summary>
+    private async Task ForwardOnceStartedAsync(ISessionContext context, string viewerId, SessionPayload payload)
+    {
+        try
+        {
+            if (await WaitForConnectionAsync(_disposed.Token).ConfigureAwait(false) is not null)
+            {
+                await SendAsync(PayloadMessage(viewerId, payload)).ConfigureAwait(false);
+                return;
+            }
+
+            var refusal = payload.BodyCase == SessionPayload.BodyOneofCase.ShellOpen
+                ? new SessionPayload { ShellExit = new ShellExit { ShellId = payload.ShellOpen.ShellId, ExitCode = -1 } }
+                : new SessionPayload { FileDecision = new FileDecision { TransferId = payload.FileOffer.TransferId, Accepted = false } };
+            await context.SendAsync(viewerId, refusal, _disposed.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or IOException)
+        {
+            // shutting down or disconnected
+        }
     }
 
     private static byte[] AssignedMessage(string operatorName, ConsentPolicy policy) => BridgeProtocol.Build(BridgeMessageType.SessionAssigned, w =>
