@@ -2,16 +2,38 @@
 @page "/account/access-denied"
 @using Microsoft.Extensions.Options
 @inject IOptionsMonitor<SecurityOptions> Security
+@inject UserManager<MkitsUser> UserManager
 
 <PageTitle>@L["AccessDenied_Title"]</PageTitle>
 
 <section class="card narrow">
     <h1>@L["AccessDenied_Title"]</h1>
     <p>@L["AccessDenied_Text"]</p>
-    <AuthorizeView>
-        @if (Security.CurrentValue.RequireTwoFactorForUsers || context.User.IsInRole(Roles.Admin))
-        {
-            <p>@L["AccessDenied_TwoFactorHint"] <a href="@LoginCompletion.TwoFactorSetupPath">@L["Manage_TwoFactorLink"]</a></p>
-        }
-    </AuthorizeView>
+    @if (_showTwoFactorHint)
+    {
+        <p>@L["AccessDenied_TwoFactorHint"] <a href="@LoginCompletion.TwoFactorSetupPath">@L["Manage_TwoFactorLink"]</a></p>
+    }
 </section>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationState { get; set; }
+
+    private bool _showTwoFactorHint;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Only where 2FA is what is missing: an Admin, or a User while it is required – and not set up yet. A User who is
+        // denied an Admin page for lacking the role gets no misleading hint.
+        if (AuthenticationState is null)
+        {
+            return;
+        }
+
+        var principal = (await AuthenticationState).User;
+        var user = await UserManager.GetUserAsync(principal);
+        _showTwoFactorHint = user is not null
+            && (principal.IsInRole(Roles.Admin) || Security.CurrentValue.RequireTwoFactorForUsers)
+            && !await UserManager.GetTwoFactorEnabledAsync(user);
+    }
+}

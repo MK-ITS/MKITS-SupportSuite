@@ -120,6 +120,10 @@ public sealed class AuthenticationFlowTests
 
         using var login = await LoginAsync(client, "sam", AdminPassword);
         using var sessions = await client.GetAsync(new Uri("/sessions", UriKind.Relative));
+        using var denied = await client.GetAsync(new Uri("/account/access-denied", UriKind.Relative));
+
+        // The set-up hint only where 2FA is what is missing (without the requirement, a User denied an Admin page gets none).
+        Assert.Equal(required, (await denied.Content.ReadAsStringAsync()).Contains("href=\"/account/manage/two-factor\"", StringComparison.Ordinal));
 
         Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
         if (required)
