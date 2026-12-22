@@ -35,7 +35,7 @@ builder.Services
     .AddMkitsRelay()
     .AddMkitsDownloads()
     .AddMkitsBranding(builder.Configuration)
-    .AddMkitsIdentity(builder.Environment);
+    .AddMkitsIdentity(builder.Environment, builder.Configuration);
 
 // Web UI (ADR-0020): static SSR by default, interactive server rendering per page.
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();

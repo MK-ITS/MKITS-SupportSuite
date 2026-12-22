@@ -96,6 +96,49 @@ public sealed class AuthenticationFlowTests
         Assert.True(await db.AuditEvents.AnyAsync(e => e.EventType == AuditEventTypes.LoginFailed));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UserWithoutTwoFactor_IsSentToSetup_AndDenied_OnlyWhenRequired(bool required)
+    {
+        using var factory = new MkitsWebApplicationFactory
+        {
+            Settings = new Dictionary<string, string> { ["Mkits:Security:RequireTwoFactorForUsers"] = required ? "true" : "false" },
+        };
+        using var client = CreateClient(factory);
+        using (await CompleteSetupAsync(factory, client))
+        {
+        }
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+            var user = new MkitsUser { UserName = "sam", Email = "sam@example.test", DisplayName = "Sam" };
+            Assert.True((await users.CreateAsync(user, AdminPassword)).Succeeded);
+            Assert.True((await users.AddToRoleAsync(user, Roles.User)).Succeeded);
+        }
+
+        using var login = await LoginAsync(client, "sam", AdminPassword);
+        using var sessions = await client.GetAsync(new Uri("/sessions", UriKind.Relative));
+        using var denied = await client.GetAsync(new Uri("/account/access-denied", UriKind.Relative));
+
+        // The set-up hint only where 2FA is what is missing (without the requirement, a User denied an Admin page gets none).
+        Assert.Equal(required, (await denied.Content.ReadAsStringAsync()).Contains("href=\"/account/manage/two-factor\"", StringComparison.Ordinal));
+
+        Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
+        if (required)
+        {
+            Assert.Equal("/account/manage/two-factor?required=true", HtmlForms.RedirectTarget(login));
+            Assert.Equal(HttpStatusCode.Redirect, sessions.StatusCode);
+            Assert.Contains("/account/access-denied", HtmlForms.RedirectTarget(sessions), StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.NotEqual("/account/manage/two-factor?required=true", HtmlForms.RedirectTarget(login));
+            Assert.Equal(HttpStatusCode.OK, sessions.StatusCode);
+        }
+    }
+
     [Fact]
     public async Task AdminWithoutTwoFactor_IsSentToSetup_AndAdminPagesAreDenied_UntilTotpIsEnabled()
     {

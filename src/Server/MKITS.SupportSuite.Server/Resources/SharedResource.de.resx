@@ -62,7 +62,7 @@
   <data name="Setup_Error_Required" xml:space="preserve"><value>Bitte füllen Sie alle Felder aus.</value></data>
   <data name="Setup_NotAvailable" xml:space="preserve"><value>Die Ersteinrichtung ist bereits abgeschlossen.</value></data>
   <data name="TwoFactor_Title" xml:space="preserve"><value>Zwei-Faktor-Anmeldung</value></data>
-  <data name="TwoFactor_Required" xml:space="preserve"><value>Administratoren müssen die Zwei-Faktor-Anmeldung verwenden. Bitte richten Sie sie jetzt ein.</value></data>
+  <data name="TwoFactor_Required" xml:space="preserve"><value>Für Ihr Konto ist die Zwei-Faktor-Anmeldung vorgeschrieben. Bitte richten Sie sie jetzt ein.</value></data>
   <data name="TwoFactor_Enabled" xml:space="preserve"><value>Die Zwei-Faktor-Anmeldung ist aktiv.</value></data>
   <data name="TwoFactor_Step1" xml:space="preserve"><value>1. Scannen Sie den QR-Code mit einer Authenticator-App (z. B. Microsoft Authenticator, Aegis, 2FAS) oder geben Sie den Schlüssel manuell ein:</value></data>
   <data name="TwoFactor_Step2" xml:space="preserve"><value>2. Geben Sie den 6-stelligen Code aus der App ein:</value></data>
@@ -81,7 +81,7 @@
   <data name="Manage_TwoFactorLink" xml:space="preserve"><value>Zwei-Faktor-Anmeldung verwalten</value></data>
   <data name="AccessDenied_Title" xml:space="preserve"><value>Zugriff verweigert</value></data>
   <data name="AccessDenied_Text" xml:space="preserve"><value>Sie haben keine Berechtigung, diese Seite zu öffnen.</value></data>
-  <data name="AccessDenied_TwoFactorHint" xml:space="preserve"><value>Administratorseiten erfordern die Zwei-Faktor-Anmeldung.</value></data>
+  <data name="AccessDenied_TwoFactorHint" xml:space="preserve"><value>Diese Seite erfordert die Zwei-Faktor-Anmeldung.</value></data>
   <data name="Users_Title" xml:space="preserve"><value>Benutzer</value></data>
   <data name="Users_Create" xml:space="preserve"><value>Neuer Benutzer</value></data>
   <data name="Users_CreateSubmit" xml:space="preserve"><value>Benutzer anlegen</value></data>

@@ -62,7 +62,7 @@ For operators and Admins of an MKITS-SupportSuite server. Installation: [install
 - **Make admin / make user:** changes the role.
 - You cannot disable or demote yourself, and the last active Admin is protected.
 - **Disable user:** blocks login immediately and removes the user from every session they are connected to (the customer's side sees them leave). Disabled users keep their audit history.
-- **2FA policy:** mandatory for Admins (admin pages are not accessible without it); Users can enable it under *My account*. Making it mandatory for Users is planned (`Mkits__Security__RequireTwoFactorForUsers`).
+- **2FA policy:** mandatory for Admins (admin pages are not accessible without it); Users can enable it under *My account*. To make it mandatory for Users too, set `Mkits__Security__RequireTwoFactorForUsers=true`: Users without 2FA are then sent to the set-up page after login and cannot use sessions or devices until it is set up.
 - **Passwords:** at least 12 characters, no composition rules (long passphrases are better). After 10 wrong attempts an account is locked for 15 minutes (in addition to IP bans).
 
 ## 5. Devices and permanent access
@@ -209,18 +209,16 @@ Environment variables (`Section__Key`) override settings from the admin UI. ✅ 
 | `Mkits__Sessions__CodeLifetime` | `00:10:00` | ✅ | validity of unused codes |
 | `Mkits__Sessions__MaxActiveCodes` | `50` | ✅ | server-wide limit of open codes (with 8 digits at most 1000) |
 | `Mkits__Sessions__MaxActiveCodesPerUser` | `10` | ✅ | open codes per supporter |
-| `Mkits__Sessions__ConsentTimeout` | `00:02:00` | 🔜 | time for the end user to approve |
-| `Mkits__Sessions__SuspendGracePeriod` | `00:01:00` | 🔜 | reconnect window after connection loss |
+| `Mkits__Sessions__ConsentTimeout` | `00:02:00` | ✅ | time for the end user to approve |
+| `Mkits__Sessions__SuspendGracePeriod` | `00:01:00` | ✅ | reconnect window after connection loss |
 | `Mkits__Sessions__MaxDuration` | `08:00:00` | ✅ | maximum session length |
-| `Mkits__Security__RequireTwoFactorForUsers` | `false` | 🔜 | 2FA also for Users |
+| `Mkits__Security__RequireTwoFactorForUsers` | `false` | ✅ | 2FA also for Users: without it they are sent to the set-up page after login and can open no session, device list or viewer |
 | `Mkits__Smtp__Host`, `__Port` (587), `__Security` (StartTls), `__UserName`, `__Password`, `__From` | – | ✅ | e-mail (section 8); empty Host = disabled |
 | `Mkits__Smtp__MaxNotificationsPerHour` | `20` | ✅ | flood protection |
-| `Mkits__Retention__AuditLogDays` | `365` | 🔜 | audit log retention |
 | `Mkits__Recording__AdHoc` | `Off` | ✅ | ad-hoc sessions: `Off`, `Optional` (the supporter ticks *Record this session* when creating the code) or `Required` (every session; ADR-0031). Installed devices follow their group's *Recording* setting |
 | `Mkits__Recording__RetentionDays` | `30` | ✅ | recordings are deleted after this many days |
 | `Mkits__History__RetentionDays` | `90` | ✅ | audit entries, ended sessions and expired or lifted IP bans are deleted after this many days (`0` = keep forever; the deletion itself stays in the audit log, the integrity check still passes – ADR-0035). Export the audit log first if you must keep it longer |
 | `Mkits__Recording__MaxBytesPerSession` | `2147483648` | ✅ | size limit of one recording; the rest is dropped (audited as `recording.truncated`) |
-| `Mkits__Retention__FailedAttemptDays` | `30` | 🔜 | failed-attempt records |
 | `Mkits__Branding__OrganizationName` | – | ✅ | your organization's name in the header, page titles and on the portal ("Remote support by …"); ADR-0034 |
 | `Mkits__Branding__LogoFile` | – | ✅ | logo shown in the header: file name of a PNG, JPEG or WebP image (≤ 512 KB) in `<data>/branding/`, e.g. `logo.png` (no SVG) |
 | `Mkits__Branding__AccentColor` | – | ✅ | color of buttons and links, `#RRGGBB` (a lighter variant is used in dark mode) |
