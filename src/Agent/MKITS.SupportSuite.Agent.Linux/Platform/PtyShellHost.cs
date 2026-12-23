@@ -12,9 +12,11 @@ namespace MKITS.SupportSuite.Agent.Linux.Platform;
 /// <summary>
 /// Shells on a pseudo terminal (docs/protocol.md §5, channel SHELL). The shell is started through
 /// <c>setsid --ctty</c>, so it becomes a session leader with the PTY as controlling terminal (job control works).
-/// It runs with the rights of the agent process.
+/// It runs with the rights of the agent process. <paramref name="umask"/> (three octal digits) replaces the inherited
+/// file-creation mask: the service runs with <c>UMask=0077</c> to protect its own files, and a root shell that inherited
+/// it would create every file and folder for root alone (web content, configuration read by other services).
 /// </summary>
-internal sealed class PtyShellHost : IShellHost
+internal sealed class PtyShellHost(string? umask = null) : IShellHost
 {
     private static readonly (string Type, string Path)[] Candidates =
     [
@@ -30,7 +32,7 @@ internal sealed class PtyShellHost : IShellHost
     {
         var path = Candidates.FirstOrDefault(c => c.Type == type).Path
             ?? throw new InvalidOperationException("Unknown shell type.");
-        return PtyShellProcess.Start(path, columns, rows);
+        return PtyShellProcess.Start(path, columns, rows, umask);
     }
 }
 
@@ -59,8 +61,13 @@ internal sealed class PtyShellProcess : IShellProcess
 
     public Task<int> Exited => _exited.Task;
 
-    public static PtyShellProcess Start(string shell, int columns, int rows)
+    public static PtyShellProcess Start(string shell, int columns, int rows, string? umask = null)
     {
+        if (umask is not null && (umask.Length != 3 || !umask.All(c => c is >= '0' and <= '7')))
+        {
+            throw new ArgumentException("The umask must be three octal digits.", nameof(umask));
+        }
+
         var master = LibcNative.PosixOpenPt(LibcNative.ReadWrite | LibcNative.NoControllingTerminal);
         if (master < 0)
         {
@@ -92,7 +99,11 @@ internal sealed class PtyShellProcess : IShellProcess
         try
         {
             Resize(master, columns, rows);
-            var pid = Spawn(master, slave, [SetSid, "--ctty", "--wait", shell, "-l"]);
+            // With a umask: a tiny sh sets it and replaces itself with the login shell (same process, no extra layer).
+            string[] argv = umask is null
+                ? [SetSid, "--ctty", "--wait", shell, "-l"]
+                : [SetSid, "--ctty", "--wait", "/bin/sh", "-c", $"umask {umask}; exec \"$0\" -l", shell];
+            var pid = Spawn(master, slave, argv);
             return new PtyShellProcess(master, pid);
         }
         catch

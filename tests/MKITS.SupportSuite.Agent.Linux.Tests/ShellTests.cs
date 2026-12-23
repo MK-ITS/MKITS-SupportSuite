@@ -31,6 +31,20 @@ public sealed class ShellTests
     }
 
     [Fact]
+    public async Task Shell_GetsTheConfiguredUmask_NotTheInheritedOne()
+    {
+        var host = new PtyShellHost(umask: "027"); // the service passes 022; 027 differs from any CI default
+        await using var shell = host.Start(host.AvailableShells[0], 80, 24);
+
+        await shell.WriteAsync("echo mask-$(umask); exit 0\n"u8.ToArray(), CancellationToken.None);
+        var output = await ReadAllAsync(shell.Output);
+
+        Assert.Equal(0, await shell.Exited.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Contains("mask-0027", output, StringComparison.Ordinal);
+        Assert.Throws<ArgumentException>(() => new PtyShellHost(umask: "22; rm").Start(host.AvailableShells[0], 80, 24));
+    }
+
+    [Fact]
     public async Task Dispose_EndsARunningShell()
     {
         var host = new PtyShellHost();
