@@ -291,9 +291,11 @@ public sealed class UserSessionBridge(
     {
         lock (_gate)
         {
-            if (_starting is not null)
+            // An attempt that found nobody does not count: a connector may answer synchronously (the Linux one does
+            // when nobody is logged on), so its own reset of _starting ran before the assignment below.
+            if (_starting is { } attempt && !(attempt.IsCompletedSuccessfully && attempt.Result is null))
             {
-                return _starting;
+                return attempt;
             }
 
             _starting = ConnectAndServeAsync(_generation);
