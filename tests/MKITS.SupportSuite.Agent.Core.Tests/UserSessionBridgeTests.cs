@@ -446,6 +446,39 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task SwitchableHandler_Refresh_ViewerLeavingDuringTheHandOver_IsLetGoAgain()
+    {
+        var enabled = false;
+        var inner = new BlockingReadyHandler();
+        var handler = new SwitchableHandler(() => enabled, inner);
+        await handler.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+
+        enabled = true;
+        var refresh = handler.RefreshAsync(CancellationToken.None);
+        await inner.Entered.Task.WaitAsync(Timeout);
+        handler.OnViewerGone("v1"); // leaves while the hand-over is under way
+        inner.Release.SetResult();
+        await refresh.WaitAsync(Timeout);
+
+        Assert.False(inner.Registered); // not left registered for a departed viewer
+    }
+
+    [Fact]
+    public async Task SwitchableHandler_Refresh_FailedHandOver_IsTriedAgain()
+    {
+        var enabled = false;
+        var inner = new FailingOnceHandler();
+        var handler = new SwitchableHandler(() => enabled, inner);
+        await handler.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+
+        enabled = true;
+        await handler.RefreshAsync(CancellationToken.None); // the first hand-over fails …
+        Assert.False(inner.Registered);
+        await handler.RefreshAsync(CancellationToken.None); // … the next one tries again
+        Assert.True(inner.Registered);
+    }
+
+    [Fact]
     public async Task DesktopForwarding_IsDecidedAgain_WhenTheUserLogsOnDuringTheSession()
     {
         var wayland = false;
@@ -750,6 +783,49 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         public EncodedFrame? CaptureStill(CancellationToken cancellationToken) => still;
 
         public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class BlockingReadyHandler : ISessionChannelHandler
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool Registered { get; private set; }
+
+        public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public async Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            await Release.Task;
+            Registered = true;
+        }
+
+        public void OnViewerGone(string viewerId) => Registered = false;
+    }
+
+    private sealed class FailingOnceHandler : ISessionChannelHandler
+    {
+        private bool _failed;
+
+        public bool Registered { get; private set; }
+
+        public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)
+        {
+            if (!_failed)
+            {
+                _failed = true;
+                throw new IOException("viewer connection hiccup");
+            }
+
+            Registered = true;
+            return Task.CompletedTask;
+        }
+
+        public void OnViewerGone(string viewerId) => Registered = false;
     }
 
     private sealed class RecordingHandler : ISessionChannelHandler

@@ -42,17 +42,39 @@ public sealed class SwitchableHandler(Func<bool> enabled, params ISessionChannel
                 continue; // already right, or the viewer just left or became ready again
             }
 
-            foreach (var handler in inner)
+            if (!now)
             {
-                if (now)
+                LetGo(viewerId);
+                continue;
+            }
+
+            try
+            {
+                foreach (var handler in inner)
                 {
                     await handler.OnViewerReadyAsync(ready.Context, viewerId, cancellationToken).ConfigureAwait(false);
                 }
-                else
-                {
-                    handler.OnViewerGone(viewerId);
-                }
             }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+            {
+                // Undo the partial hand-over; the next refresh tries again.
+                _ready.TryUpdate(viewerId, (ready.Context, false), (ready.Context, true));
+                LetGo(viewerId);
+                continue;
+            }
+
+            if (!_ready.ContainsKey(viewerId))
+            {
+                LetGo(viewerId); // left while it was being handed over: its departure reached the handlers too early
+            }
+        }
+    }
+
+    private void LetGo(string viewerId)
+    {
+        foreach (var handler in inner)
+        {
+            handler.OnViewerGone(viewerId);
         }
     }
 
