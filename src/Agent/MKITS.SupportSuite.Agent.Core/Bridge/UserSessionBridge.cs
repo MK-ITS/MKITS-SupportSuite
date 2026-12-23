@@ -61,6 +61,7 @@ public sealed class UserSessionBridge(
     private readonly ConcurrentDictionary<int, TaskCompletionSource<bool>> _consents = new();
     private readonly ConcurrentDictionary<int, TaskCompletionSource<EncodedFrame?>> _stills = new();
     private readonly CancellationTokenSource _disposed = new();
+    private readonly SessionWindowWork _work = new();
     private Task<IUserSessionConnection?>? _starting;
     private IUserSessionConnection? _connection;
     private ISessionContext? _context;
@@ -229,6 +230,7 @@ public sealed class UserSessionBridge(
         }
 
         var message = PayloadMessage(viewerId, payload);
+        _work.Observe(viewerId, payload); // a request that is refused below is taken off again by its refusal
         if (payload.BodyCase is not (SessionPayload.BodyOneofCase.ShellOpen or SessionPayload.BodyOneofCase.FileOffer))
         {
             await SendAsync(message).ConfigureAwait(false); // dropped without a session window (nobody logged on)
@@ -259,8 +261,11 @@ public sealed class UserSessionBridge(
         }));
     }
 
-    public void OnViewerGone(string viewerId) =>
+    public void OnViewerGone(string viewerId)
+    {
+        _work.ViewerGone(viewerId);
         _ = SendAsync(BridgeProtocol.Build(BridgeMessageType.ViewerGone, w => w.Write(viewerId)));
+    }
 
     private bool IsForwarded(Channel channel) => _forwarded.Contains(channel) || (_forwardsDesktop && DesktopChannels.Contains(channel));
 
@@ -384,6 +389,7 @@ public sealed class UserSessionBridge(
         var refusal = payload.BodyCase == SessionPayload.BodyOneofCase.ShellOpen
             ? new SessionPayload { ShellExit = new ShellExit { ShellId = payload.ShellOpen.ShellId, ExitCode = -1 } }
             : new SessionPayload { FileDecision = new FileDecision { TransferId = payload.FileOffer.TransferId, Accepted = false } };
+        _work.Observe(viewerId, refusal);
         try
         {
             await context.SendAsync(viewerId, refusal, _disposed.Token).ConfigureAwait(false);
@@ -435,6 +441,8 @@ public sealed class UserSessionBridge(
             _context = null;
             _generation++;
         }
+
+        _work.Clear();
 
         foreach (var consent in _consents.Values)
         {
@@ -505,7 +513,32 @@ public sealed class UserSessionBridge(
 
         if (ReferenceEquals(Volatile.Read(ref _connection), connection))
         {
+            // Not stopped by the service: the user logged off or the process died. Its shells and transfers are gone –
+            // tell the viewers, so no terminal or transfer waits for it forever.
+            var endings = _work.TakeEndings();
+            var context = _context;
             await StopAsync().ConfigureAwait(false);
+            await TellViewersAsync(context, endings).ConfigureAwait(false);
+        }
+    }
+
+    private async Task TellViewersAsync(ISessionContext? context, IReadOnlyList<(string ViewerId, SessionPayload Payload)> endings)
+    {
+        if (context is null)
+        {
+            return;
+        }
+
+        foreach (var (viewerId, payload) in endings)
+        {
+            try
+            {
+                await context.SendAsync(viewerId.Length == 0 ? null : viewerId, payload, _disposed.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or IOException)
+            {
+                return; // shutting down or disconnected
+            }
         }
     }
 
@@ -520,6 +553,7 @@ public sealed class UserSessionBridge(
                 var payload = SessionPayload.Parser.ParseFrom(reader.ReadBytes(Math.Clamp(reader.ReadInt32(), 0, BridgeProtocol.MaxMessageSize)));
                 if (IsForwarded(PayloadChannels.For(payload)) && _context is { } context)
                 {
+                    _work.Observe(viewerId, payload);
                     await context.SendAsync(viewerId.Length == 0 ? null : viewerId, payload, _disposed.Token).ConfigureAwait(false);
                 }
 
