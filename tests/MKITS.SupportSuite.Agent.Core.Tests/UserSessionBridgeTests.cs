@@ -446,6 +446,24 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task SwitchableHandler_HandOver_ReplaysTheViewersQualitySettings()
+    {
+        var enabled = false;
+        var inner = new RecordingHandler();
+        var handler = new SwitchableHandler(() => enabled, inner);
+        await handler.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        var quality = new SessionPayload { QualitySettings = new QualitySettings { MaxFps = 30, Codecs = { VideoCodec.H264, VideoCodec.Jpeg } } };
+        await handler.HandleAsync(_context, "v1", quality, CancellationToken.None); // sent once, while the window had the screen
+        Assert.Empty(inner.Received);
+
+        enabled = true;
+        await handler.RefreshAsync(CancellationToken.None);
+
+        Assert.Equal(1, inner.Ready);
+        Assert.Equal(SessionPayload.BodyOneofCase.QualitySettings, Assert.Single(inner.Received)); // streams as the viewer asked
+    }
+
+    [Fact]
     public async Task SwitchableHandler_Refresh_ViewerLeavingDuringTheHandOver_IsLetGoAgain()
     {
         var enabled = false;
@@ -488,15 +506,22 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         bridge.DesktopForwardingChanged += (_, _) => Interlocked.Increment(ref changes);
         bridge.OnSessionAssigned("ACME", ConsentPolicy.Notify);
         Assert.False(bridge.ForwardsDesktop);
+        await bridge.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        var quality = new SessionPayload { QualitySettings = new QualitySettings { MaxFps = 30, Codecs = { VideoCodec.H264, VideoCodec.Jpeg } } };
+        await bridge.HandleAsync(_context, "v1", quality, CancellationToken.None); // the viewer asked once, at its start
 
         wayland = true; // the user logs on to a Wayland session: its window gets screen and input
         _connector.Available = true;
         var stream = await _connector.ClientStreamReady.Task.WaitAsync(Timeout);
-        using var client = new BridgeClient(stream, new RecordingUi(answer: true), []);
+        var windowScreen = new RecordingHandler();
+        using var client = new BridgeClient(stream, new RecordingUi(answer: true), [windowScreen]);
         var run = client.RunAsync(CancellationToken.None);
         await Eventually(() => bridge.IsConnected);
         Assert.True(bridge.ForwardsDesktop);
         Assert.Equal(1, Volatile.Read(ref changes));
+
+        // The window's screen gets the viewer – and streams with the codec and frame rate it asked for.
+        await Eventually(() => windowScreen.Ready == 1 && windowScreen.Received.Contains(SessionPayload.BodyOneofCase.QualitySettings));
 
         await bridge.DisposeAsync();
         await run.WaitAsync(Timeout);

@@ -77,6 +77,9 @@ public sealed class UserSessionBridge(
     private readonly ConcurrentDictionary<int, TaskCompletionSource<EncodedFrame?>> _stills = new();
     private readonly CancellationTokenSource _disposed = new();
     private readonly SessionWindowWork _work = new();
+
+    /// <summary>Each viewer's last quality settings: a window that takes over the screen late streams as asked.</summary>
+    private readonly ConcurrentDictionary<string, SessionPayload> _quality = new(StringComparer.Ordinal);
     private readonly TimeSpan _retryInterval = userRetryInterval ?? TimeSpan.FromSeconds(10);
 
     /// <summary>Incremented when a session starts or ends; a retry loop of an older session stops.</summary>
@@ -259,6 +262,11 @@ public sealed class UserSessionBridge(
         ArgumentNullException.ThrowIfNull(payload);
         ArgumentNullException.ThrowIfNull(context);
         _context = context;
+        if (payload.BodyCase == SessionPayload.BodyOneofCase.QualitySettings)
+        {
+            _quality[viewerId] = payload; // also while the service has the screen: needed when a window takes over
+        }
+
         if (!IsForwarded(PayloadChannels.For(payload)))
         {
             return;
@@ -295,6 +303,7 @@ public sealed class UserSessionBridge(
     public void OnViewerGone(string viewerId)
     {
         _work.ViewerGone(viewerId);
+        _quality.TryRemove(viewerId, out _);
         _ = SendAsync(BridgeProtocol.Build(BridgeMessageType.ViewerGone, w => w.Write(viewerId)));
     }
 
@@ -392,6 +401,10 @@ public sealed class UserSessionBridge(
             foreach (var viewerId in context.ReadyViewerIds)
             {
                 await SendAsync(ViewerReadyMessage(viewerId, context.DisplayNameOf(viewerId))).ConfigureAwait(false);
+                if (_forwardsDesktop && _quality.TryGetValue(viewerId, out var quality))
+                {
+                    await SendAsync(PayloadMessage(viewerId, quality)).ConfigureAwait(false); // codec and frame rate as asked
+                }
             }
         }
 
@@ -524,6 +537,7 @@ public sealed class UserSessionBridge(
             if (!sessionGoesOn)
             {
                 _context = null;
+                _quality.Clear();
             }
 
             _generation++;
