@@ -477,7 +477,11 @@ public sealed class UserSessionBridge(
         }
     }
 
-    private async Task StopAsync()
+    /// <param name="sessionGoesOn">
+    /// Only the session window was lost (log-off, crash): the session's context stays, so a window started later can
+    /// learn the supporters who are still connected.
+    /// </param>
+    private async Task StopAsync(bool sessionGoesOn = false)
     {
         IUserSessionConnection? connection;
         lock (_gate)
@@ -485,7 +489,11 @@ public sealed class UserSessionBridge(
             connection = _connection;
             _connection = null;
             _starting = null;
-            _context = null;
+            if (!sessionGoesOn)
+            {
+                _context = null;
+            }
+
             _generation++;
         }
 
@@ -564,7 +572,7 @@ public sealed class UserSessionBridge(
             // tell the viewers, so no terminal or transfer waits for it forever.
             var endings = _work.TakeEndings();
             var context = _context;
-            await StopAsync().ConfigureAwait(false);
+            await StopAsync(sessionGoesOn: true).ConfigureAwait(false);
             await TellViewersAsync(context, endings).ConfigureAwait(false);
         }
     }

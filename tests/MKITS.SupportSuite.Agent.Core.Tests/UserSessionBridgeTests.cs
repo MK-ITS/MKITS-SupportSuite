@@ -245,6 +245,35 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task UserLogsOffAndOnAgain_NewWindowKnowsTheConnectedSupporters()
+    {
+        var connector = new ReconnectingConnector();
+        var bridge = new UserSessionBridge(connector, _fallback, userRetryInterval: TimeSpan.FromMilliseconds(50));
+        bridge.OnSessionAssigned("ACME", ConsentPolicy.Notify);
+        _context.DisplayNames["v1"] = "Sam Supporter";
+
+        var first = await connector.Next().WaitAsync(Timeout);
+        using var firstClient = new BridgeClient(first, new RecordingUi(answer: true), []);
+        var firstRun = firstClient.RunAsync(CancellationToken.None);
+        await Eventually(() => bridge.IsConnected);
+        await bridge.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await Eventually(() => firstClient.ReadyViewerIds.Contains("v1"));
+
+        await first.DisposeAsync(); // the user logs off …
+        await firstRun.WaitAsync(Timeout);
+        var second = await connector.Next().WaitAsync(Timeout); // … and on again: the retry starts a new window
+        using var secondClient = new BridgeClient(second, new RecordingUi(answer: true), []);
+        var secondRun = secondClient.RunAsync(CancellationToken.None);
+
+        await Eventually(() => secondClient.ReadyViewerIds.Contains("v1"));
+        Assert.Equal("Sam Supporter", secondClient.DisplayNameOf("v1"));
+
+        await bridge.DisposeAsync();
+        await secondRun.WaitAsync(Timeout);
+        await connector.DisposeAsync();
+    }
+
+    [Fact]
     public async Task SessionOver_NoMoreAttemptsToStartTheWindow()
     {
         _connector.Available = false;
@@ -523,6 +552,50 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         }
 
         private sealed class Connection(TcpClient server) : IUserSessionConnection
+        {
+            public Stream Stream { get; } = server.GetStream();
+
+            public ValueTask DisposeAsync()
+            {
+                server.Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
+
+    /// <summary>Hands out a new loopback connection on every attempt (a window per log-on).</summary>
+    private sealed class ReconnectingConnector : IUserSessionConnector, IAsyncDisposable
+    {
+        private readonly System.Threading.Channels.Channel<Stream> _clients = System.Threading.Channels.Channel.CreateUnbounded<Stream>();
+        private readonly ConcurrentBag<IDisposable> _resources = [];
+
+        public Task<Stream> Next() => _clients.Reader.ReadAsync().AsTask();
+
+        public async Task<IUserSessionConnection?> ConnectAsync(CancellationToken cancellationToken)
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port, cancellationToken);
+            var server = await listener.AcceptTcpClientAsync(cancellationToken);
+            listener.Stop();
+            _resources.Add(client);
+            _resources.Add(server);
+            _clients.Writer.TryWrite(client.GetStream());
+            return new ServerSide(server);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            foreach (var resource in _resources)
+            {
+                resource.Dispose();
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        private sealed class ServerSide(TcpClient server) : IUserSessionConnection
         {
             public Stream Stream { get; } = server.GetStream();
 
