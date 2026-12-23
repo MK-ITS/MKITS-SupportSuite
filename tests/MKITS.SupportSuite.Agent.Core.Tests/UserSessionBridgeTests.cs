@@ -464,6 +464,28 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task SwitchableHandler_HandOver_NewerSettingDuringTheReplay_IsAppliedLast()
+    {
+        var enabled = false;
+        SwitchableHandler? handler = null;
+        var older = new SessionPayload { QualitySettings = new QualitySettings { MaxFps = 10 } };
+        var newer = new SessionPayload { QualitySettings = new QualitySettings { MaxFps = 30 } };
+        // The newer setting arrives live while the older one is being replayed – after the first handler got it, before
+        // the second did: without care, the second would end with the older one.
+        var first = new QualityLog(async () => await handler!.HandleAsync(_context, "v1", newer, CancellationToken.None));
+        var second = new QualityLog(() => Task.CompletedTask);
+        handler = new SwitchableHandler(() => enabled, first, second);
+        await handler.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await handler.HandleAsync(_context, "v1", older, CancellationToken.None);
+
+        enabled = true;
+        await handler.RefreshAsync(CancellationToken.None);
+
+        Assert.Equal(30u, first.Applied[^1]);
+        Assert.Equal(30u, second.Applied[^1]); // not overtaken by the older replay
+    }
+
+    [Fact]
     public async Task SwitchableHandler_Refresh_ViewerLeavingDuringTheHandOver_IsLetGoAgain()
     {
         var enabled = false;
@@ -808,6 +830,27 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         public EncodedFrame? CaptureStill(CancellationToken cancellationToken) => still;
 
         public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    /// <summary>Logs the frame rates it is given; the first one triggers <paramref name="onFirst"/> (a live update).</summary>
+    private sealed class QualityLog(Func<Task> onFirst) : ISessionChannelHandler
+    {
+        public List<uint> Applied { get; } = [];
+
+        public async Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)
+        {
+            Applied.Add(payload.QualitySettings.MaxFps);
+            if (Applied.Count == 1)
+            {
+                await onFirst();
+            }
+        }
+
+        public Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public void OnViewerGone(string viewerId)
+        {
+        }
     }
 
     private sealed class BlockingReadyHandler : ISessionChannelHandler

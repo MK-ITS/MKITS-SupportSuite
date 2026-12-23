@@ -401,14 +401,28 @@ public sealed class UserSessionBridge(
             foreach (var viewerId in context.ReadyViewerIds)
             {
                 await SendAsync(ViewerReadyMessage(viewerId, context.DisplayNameOf(viewerId))).ConfigureAwait(false);
-                if (_forwardsDesktop && _quality.TryGetValue(viewerId, out var quality))
+                if (_forwardsDesktop)
                 {
-                    await SendAsync(PayloadMessage(viewerId, quality)).ConfigureAwait(false); // codec and frame rate as asked
+                    await ReplayQualityAsync(viewerId).ConfigureAwait(false); // codec and frame rate as asked
                 }
             }
         }
 
         return connection;
+    }
+
+    /// <summary>
+    /// Sends the viewer's last quality settings to the window. A newer one can be forwarded live meanwhile and get
+    /// there first: then the replay repeats with it, so the newest arrives last.
+    /// </summary>
+    private async Task ReplayQualityAsync(string viewerId)
+    {
+        SessionPayload? sent = null;
+        for (var round = 0; round < SwitchableHandler.MaxReplays && _quality.TryGetValue(viewerId, out var latest) && !ReferenceEquals(latest, sent); round++)
+        {
+            await SendAsync(PayloadMessage(viewerId, latest)).ConfigureAwait(false);
+            sent = latest;
+        }
     }
 
     private static byte[] ViewerReadyMessage(string viewerId, string? displayName) => BridgeProtocol.Build(BridgeMessageType.ViewerReady, w =>
