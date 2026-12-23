@@ -111,12 +111,6 @@ public sealed class DeviceAgent : IAsyncDisposable
                 {
                     case null:
                         delay = _options.MinReconnectDelay;
-                        if (_options.UpdateHealthMarker is { } marker && !_reportedHealthy)
-                        {
-                            UpdateHealth.MarkConnected(marker, ProductInfo.BuildNumber); // the updater waits for this
-                            _reportedHealthy = true;
-                        }
-
                         var closedWith = await ServeAsync(cancellationToken).ConfigureAwait(false);
 
                         // Keys are bound to the connection. If the session survives (short loss), the server sends
@@ -288,6 +282,13 @@ public sealed class DeviceAgent : IAsyncDisposable
         if (previous is not null)
         {
             await previous.DisposeAsync().ConfigureAwait(false);
+        }
+
+        // Before anything reports "connected": the updater waits for this marker (ADR-0036).
+        if (_options.UpdateHealthMarker is { } marker && !_reportedHealthy)
+        {
+            UpdateHealth.MarkConnected(marker, ProductInfo.BuildNumber);
+            _reportedHealthy = true;
         }
 
         _ui.OnStatusChanged(AgentStatus.Idle, null);

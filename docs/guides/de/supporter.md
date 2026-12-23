@@ -84,7 +84,8 @@ Niemand angemeldet? Unter Windows sehen Sie den Anmeldebildschirm und können si
 Anmeldebildschirm, wenn er unter X11 läuft. Admin-Terminals funktionieren auch ohne angemeldeten Benutzer (unter
 Linux alle Terminals). Chat, Zwischenablage, Dateiübertragung und unter Windows normale Terminals brauchen einen
 angemeldeten Benutzer: Bis sich jemand anmeldet, meldet ein Terminal „konnte nicht gestartet werden“ und eine
-gesendete Datei wird sofort abgelehnt.
+gesendete Datei wird sofort abgelehnt. Sobald sich jemand anmeldet, funktioniert das nach etwa 10 Sekunden, und der
+Benutzer sieht, dass Sie verbunden sind (außer bei der Richtlinie *Still*).
 
 ## 4. Gute Praxis
 

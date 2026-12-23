@@ -338,7 +338,7 @@ public sealed class PermanentAgentTests : IDisposable
             File.SetUnixFileMode(apt, UnixFileMode.UserRead | UnixFileMode.UserExecute);
             File.SetUnixFileMode(systemctl, UnixFileMode.UserRead | UnixFileMode.UserExecute);
 
-            var start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false };
+            var start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, RedirectStandardError = true };
             foreach (var argument in new[] { "-c", AgentUpdater.InstallScript, "mkits-update", "mkits.deb", "42" })
             {
                 start.ArgumentList.Add(argument);
@@ -351,10 +351,26 @@ public sealed class PermanentAgentTests : IDisposable
             start.Environment["MKITS_APT"] = apt;
             start.Environment["MKITS_SYSTEMCTL"] = systemctl;
             start.Environment["MKITS_WAIT"] = "4";
-            using var process = Process.Start(start)!;
-            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
 
-            Assert.Equal(exitCode, process.ExitCode);
+            // Executing a script just written can fail with ETXTBSY while another test forks a process that briefly
+            // holds the file open (a known Linux race, not the script's behavior): run again in that case.
+            int actualExit;
+            for (var attempt = 1; ; attempt++)
+            {
+                using var process = Process.Start(start)!;
+                var errors = process.StandardError.ReadToEndAsync();
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+                actualExit = process.ExitCode;
+                if (attempt == 3 || !(await errors).Contains("Text file busy", StringComparison.Ordinal))
+                {
+                    break;
+                }
+
+                await File.WriteAllTextAsync(Path.Combine(root, "opt", "version"), "old");
+                File.Delete(Path.Combine(root, "systemctl.log"));
+            }
+
+            Assert.Equal(exitCode, actualExit);
             Assert.Equal(version, (await File.ReadAllTextAsync(Path.Combine(root, "opt", "version"))).Trim());
             Assert.False(Directory.Exists(Path.Combine(root, "update", "previous"))); // the copy is gone either way
             Assert.Equal(recordedAsFailed, UpdateHealth.ShouldSkip(failed, 42, DateTimeOffset.UtcNow)); // also the date format
