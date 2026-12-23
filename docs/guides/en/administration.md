@@ -49,7 +49,7 @@ For operators and Admins of an MKITS-SupportSuite server. Installation: [install
 ## 3. First login and two-factor authentication
 
 1. Create the first Admin with the setup token (installation guide, section 7).
-2. Scan the QR code with an authenticator app (e.g. Microsoft Authenticator, Aegis, 2FAS) and store the **recovery codes** safely.
+2. Scan the QR code with an authenticator app (e.g. Microsoft Authenticator, Aegis, 2FAS) and store the **recovery codes** safely. New recovery codes (page *Two-factor authentication*) need a current authenticator code or one of the old recovery codes.
 3. Choose your interface language (English/German) in the profile. Without a profile setting, the browser language is used.
 
 ## 4. Users

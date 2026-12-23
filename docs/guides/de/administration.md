@@ -49,7 +49,7 @@ Für Betreiber und Admins eines MKITS-SupportSuite-Servers. Installation: [insta
 ## 3. Erste Anmeldung und Zwei-Faktor-Anmeldung
 
 1. Ersten Admin mit dem Setup-Token anlegen (Installationsanleitung, Abschnitt 7).
-2. QR-Code mit einer Authenticator-App scannen (z. B. Microsoft Authenticator, Aegis, 2FAS) und die **Wiederherstellungscodes** sicher aufbewahren.
+2. QR-Code mit einer Authenticator-App scannen (z. B. Microsoft Authenticator, Aegis, 2FAS) und die **Wiederherstellungscodes** sicher aufbewahren. Neue Wiederherstellungscodes (Seite *Zwei-Faktor-Anmeldung*) erfordern einen aktuellen Authenticator-Code oder einen der bisherigen Wiederherstellungscodes.
 3. Oberflächensprache (Deutsch/Englisch) im Profil wählen. Ohne Profileinstellung gilt die Browsersprache.
 
 ## 4. Benutzer

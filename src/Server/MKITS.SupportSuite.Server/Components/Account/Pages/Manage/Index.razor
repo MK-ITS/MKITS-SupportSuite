@@ -4,6 +4,7 @@
 @inject UserManager<MkitsUser> UserManager
 @inject SignInManager<MkitsUser> SignInManager
 @inject IAuditLog AuditLog
+@inject IpBanService IpBans
 
 <PageTitle>@L["Manage_Title"]</PageTitle>
 
@@ -107,12 +108,29 @@
             return;
         }
 
-        var result = await UserManager.ChangePasswordAsync(_user, Password.Current ?? string.Empty, Password.New ?? string.Empty);
+        // A locked-out account cannot use this form to keep guessing.
+        var result = await UserManager.IsLockedOutAsync(_user)
+            ? IdentityResult.Failed(UserManager.ErrorDescriber.PasswordMismatch())
+            : await UserManager.ChangePasswordAsync(_user, Password.Current ?? string.Empty, Password.New ?? string.Empty);
         if (!result.Succeeded)
         {
+            if (result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.PasswordMismatch)))
+            {
+                // A wrong current password is a failed login: without this, an open browser or a stolen cookie could
+                // guess the password here without limit.
+                await UserManager.AccessFailedAsync(_user);
+                await IpBans.RecordFailureAsync(HttpContext.Connection.RemoteIpAddress, FailureKinds.Login);
+                await AuditLog.WriteAsync(new AuditEntry(
+                    AuditEventTypes.LoginFailed, AuditActorType.User, ActorId: _user.Id.ToString(), Ip: HttpContext.Connection.RemoteIpAddress?.ToString(),
+                    TargetType: "user", TargetId: _user.Id.ToString(), Details: new Dictionary<string, string?> { ["reason"] = "password_change_wrong_current" }));
+            }
+
             _errors = result.Errors.Select(e => e.Description).ToList();
+            Password = new();
             return;
         }
+
+        await UserManager.ResetAccessFailedCountAsync(_user);
 
         // The security stamp changed: renew this browser's cookie, all other sessions are signed out.
         await SignInManager.RefreshSignInAsync(_user);

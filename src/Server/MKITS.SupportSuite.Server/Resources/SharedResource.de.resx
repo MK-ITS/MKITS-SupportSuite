@@ -72,6 +72,7 @@
   <data name="TwoFactor_RecoveryCodes_Title" xml:space="preserve"><value>Wiederherstellungscodes</value></data>
   <data name="TwoFactor_RecoveryCodes_Intro" xml:space="preserve"><value>Bewahren Sie diese Codes sicher auf. Jeder Code kann einmal verwendet werden, falls Sie keinen Zugriff auf Ihre Authenticator-App haben. Sie werden nur jetzt angezeigt.</value></data>
   <data name="TwoFactor_RecoveryCodesLeft" xml:space="preserve"><value>Verbleibende Wiederherstellungscodes: {0}</value></data>
+  <data name="TwoFactor_RegenerateCode" xml:space="preserve"><value>Aktueller Authenticator-Code (oder ein Wiederherstellungscode)</value></data>
   <data name="TwoFactor_RegenerateCodes" xml:space="preserve"><value>Neue Wiederherstellungscodes erzeugen</value></data>
   <data name="Manage_Title" xml:space="preserve"><value>Mein Konto</value></data>
   <data name="Manage_Profile" xml:space="preserve"><value>Profil</value></data>
