@@ -63,6 +63,13 @@ public sealed class IpBanServiceTests : IDisposable
         }
 
         Assert.False(service.IsAllowed(IPAddress.Parse("203.0.113.9")));
+
+        // An automatic ban that covers the proxy anyway (older data, a client's IPv6 /64) is not applied to it;
+        // a ban an Admin set is.
+        await service.CreateBanAsync("172.30.80.0/24", "auto:login", TimeSpan.FromDays(7), createdByUserId: null);
+        Assert.True(service.IsAllowed(IPAddress.Parse("172.30.80.1")));
+        await service.CreateBanAsync("172.30.80.1", "admin", TimeSpan.FromHours(1), createdByUserId: Guid.NewGuid());
+        Assert.False(service.IsAllowed(IPAddress.Parse("172.30.80.1")));
     }
 
     [Fact]

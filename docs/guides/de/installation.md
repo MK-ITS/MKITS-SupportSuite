@@ -222,5 +222,5 @@ sudo systemctl reload nginx
 | Container startet ständig neu | Konfigurationsfehler – das Log nennt die ungültige Einstellung (`OptionsValidationException`) |
 | `/health` meldet `Unhealthy` | Datenvolume nicht beschreibbar – Volume und Besitzer (`1654`) prüfen |
 | Agents/Viewer verbinden sich nicht (WebSocket-Fehler) | `/ws/`-Block in nginx fehlt oder wurde verändert (Upgrade-/Connection-Header) |
-| Alle Anfragen scheinen von `172.30.80.1` zu kommen | Proxy-Vertrauen fehlt – `Mkits__ReverseProxy__KnownNetworks__0` aus der Compose-Datei beibehalten (das Server-Log warnt einmal: „X-Forwarded-For from … which is not a trusted proxy“). Fehlversuche, die noch die Adresse eines vertrauenswürdigen Proxys tragen, zählen nie für IP-Sperren – ein Proxy ohne `X-Forwarded-For` kann also nicht gesperrt werden und alle aussperren |
+| Alle Anfragen scheinen von `172.30.80.1` zu kommen | Proxy-Vertrauen fehlt – `Mkits__ReverseProxy__KnownNetworks__0` aus der Compose-Datei beibehalten (das Server-Log warnt: „X-Forwarded-For from … which is not a trusted proxy“). Fehlversuche, die noch die Adresse eines vertrauenswürdigen Proxys tragen, zählen nie für IP-Sperren – ein Proxy ohne `X-Forwarded-For` kann also nicht gesperrt werden und alle aussperren |
 | Zertifikatsfehler | `sudo certbot certificates`, `sudo certbot renew --dry-run` |

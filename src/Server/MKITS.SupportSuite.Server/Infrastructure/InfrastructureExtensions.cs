@@ -75,8 +75,8 @@ public static class InfrastructureExtensions
     public static WebApplication UseMkitsForwardedHeaders(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
+        app.UseMiddleware<UntrustedProxyWarning>(); // wraps the next one: sees the address before and after
         app.UseForwardedHeaders();
-        app.UseMiddleware<UntrustedProxyWarning>();
         return app;
     }
 

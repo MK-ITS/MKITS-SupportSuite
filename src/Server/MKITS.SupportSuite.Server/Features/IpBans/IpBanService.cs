@@ -59,8 +59,8 @@ public sealed partial class IpBanService(
         var lists = await db.IpListEntries.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
 
         _snapshot = new Snapshot(
-            bans.Select(b => (Network: Parse(b.Network), b.ExpiresAt)).Where(b => b.Network is not null)
-                .Select(b => new ActiveBan(b.Network!.Value, b.ExpiresAt)).ToImmutableArray(),
+            bans.Select(b => (Network: Parse(b.Network), b.ExpiresAt, Automatic: b.CreatedByUserId is null)).Where(b => b.Network is not null)
+                .Select(b => new ActiveBan(b.Network!.Value, b.ExpiresAt, b.Automatic)).ToImmutableArray(),
             ParseAll(lists.Where(e => e.ListType == IpListType.Allow).Select(e => e.Network)),
             ParseAll(lists.Where(e => e.ListType == IpListType.Deny).Select(e => e.Network)));
     }
@@ -90,10 +90,14 @@ public sealed partial class IpBanService(
             return false;
         }
 
+        // An automatic ban never applies to a trusted proxy: it would lock out everybody behind it. Such a ban can
+        // exist from before this rule, or as a client's IPv6 /64 that happens to contain the proxy. Bans an Admin set
+        // and the deny list still apply.
+        var proxy = IsTrustedProxy(ip);
         var now = timeProvider.GetUtcNow();
         foreach (var ban in snapshot.Bans)
         {
-            if ((ban.ExpiresAt is null || ban.ExpiresAt > now) && ban.Network.Contains(ip))
+            if ((ban.ExpiresAt is null || ban.ExpiresAt > now) && ban.Network.Contains(ip) && !(proxy && ban.Automatic))
             {
                 return false;
             }
@@ -381,7 +385,7 @@ public sealed partial class IpBanService(
         ImmutableArray<System.Net.IPNetwork> AllowList,
         ImmutableArray<System.Net.IPNetwork> DenyList);
 
-    private sealed record ActiveBan(System.Net.IPNetwork Network, DateTimeOffset? ExpiresAt);
+    private sealed record ActiveBan(System.Net.IPNetwork Network, DateTimeOffset? ExpiresAt, bool Automatic);
 
     private sealed record Snapshot(
         ImmutableArray<ActiveBan> Bans,
