@@ -21,7 +21,8 @@ authorization cookie that belongs to the logged-on user.
   token): `RestartPreventExitStatus=78`, otherwise `Restart=on-failure`.
 - **Secrets at rest:** no DPAPI equivalent; configuration (`/etc/mkits-agent`, token removed after enrollment) and
   identity (`/var/lib/mkits-agent`) are root-only by permissions (folders 0700, files 0600, `UMask=0077`) – the same
-  protection as SSH host keys.
+  protection as SSH host keys. Remote shells do not inherit that mask: they start with the usual root umask `022`, so
+  files a supporter creates (web content, configuration read by other services) get normal permissions.
 - **Screen and input:** the service connects to the X display of the active local graphical session itself. logind
   (`loginctl`) names the session; the session's processes supply `DISPLAY`/`XAUTHORITY`; the cookie comes from the X
   server's `-auth` file (Xorg command line) or the user's Xauthority and is passed with `XSetAuthorization` (no
