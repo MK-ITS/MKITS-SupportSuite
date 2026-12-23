@@ -446,7 +446,7 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task SwitchableHandler_HandOver_ReplaysTheViewersQualitySettings()
+    public async Task SwitchableHandler_HandOver_ReplaysTheViewersMonitorAndQualitySettings()
     {
         var enabled = false;
         var inner = new RecordingHandler();
@@ -454,13 +454,16 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         await handler.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
         var quality = new SessionPayload { QualitySettings = new QualitySettings { MaxFps = 30, Codecs = { VideoCodec.H264, VideoCodec.Jpeg } } };
         await handler.HandleAsync(_context, "v1", quality, CancellationToken.None); // sent once, while the window had the screen
+        await handler.HandleAsync(_context, "v1", new SessionPayload { SelectMonitor = new SelectMonitor { MonitorId = 2 } }, CancellationToken.None);
+        await handler.HandleAsync(_context, "v1", new SessionPayload { PointerEvent = new PointerEvent() }, CancellationToken.None); // not a setting
         Assert.Empty(inner.Received);
 
         enabled = true;
         await handler.RefreshAsync(CancellationToken.None);
 
+        // Shows the monitor the viewer has selected, streamed as it asked (the settings also ask for a keyframe: last).
         Assert.Equal(1, inner.Ready);
-        Assert.Equal(SessionPayload.BodyOneofCase.QualitySettings, Assert.Single(inner.Received)); // streams as the viewer asked
+        Assert.Equal([SessionPayload.BodyOneofCase.SelectMonitor, SessionPayload.BodyOneofCase.QualitySettings], inner.Received);
     }
 
     [Fact]
