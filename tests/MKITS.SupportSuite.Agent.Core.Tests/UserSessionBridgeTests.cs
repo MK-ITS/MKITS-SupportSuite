@@ -446,6 +446,46 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task SwitchableHandler_HandOver_ReplaysTheViewersQualitySettings()
+    {
+        var enabled = false;
+        var inner = new RecordingHandler();
+        var handler = new SwitchableHandler(() => enabled, inner);
+        await handler.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        var quality = new SessionPayload { QualitySettings = new QualitySettings { MaxFps = 30, Codecs = { VideoCodec.H264, VideoCodec.Jpeg } } };
+        await handler.HandleAsync(_context, "v1", quality, CancellationToken.None); // sent once, while the window had the screen
+        Assert.Empty(inner.Received);
+
+        enabled = true;
+        await handler.RefreshAsync(CancellationToken.None);
+
+        Assert.Equal(1, inner.Ready);
+        Assert.Equal(SessionPayload.BodyOneofCase.QualitySettings, Assert.Single(inner.Received)); // streams as the viewer asked
+    }
+
+    [Fact]
+    public async Task SwitchableHandler_HandOver_NewerSettingDuringTheReplay_IsAppliedLast()
+    {
+        var enabled = false;
+        SwitchableHandler? handler = null;
+        var older = new SessionPayload { QualitySettings = new QualitySettings { MaxFps = 10 } };
+        var newer = new SessionPayload { QualitySettings = new QualitySettings { MaxFps = 30 } };
+        // The newer setting arrives live while the older one is being replayed – after the first handler got it, before
+        // the second did: without care, the second would end with the older one.
+        var first = new QualityLog(async () => await handler!.HandleAsync(_context, "v1", newer, CancellationToken.None));
+        var second = new QualityLog(() => Task.CompletedTask);
+        handler = new SwitchableHandler(() => enabled, first, second);
+        await handler.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await handler.HandleAsync(_context, "v1", older, CancellationToken.None);
+
+        enabled = true;
+        await handler.RefreshAsync(CancellationToken.None);
+
+        Assert.Equal(30u, first.Applied[^1]);
+        Assert.Equal(30u, second.Applied[^1]); // not overtaken by the older replay
+    }
+
+    [Fact]
     public async Task SwitchableHandler_Refresh_ViewerLeavingDuringTheHandOver_IsLetGoAgain()
     {
         var enabled = false;
@@ -488,15 +528,22 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         bridge.DesktopForwardingChanged += (_, _) => Interlocked.Increment(ref changes);
         bridge.OnSessionAssigned("ACME", ConsentPolicy.Notify);
         Assert.False(bridge.ForwardsDesktop);
+        await bridge.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        var quality = new SessionPayload { QualitySettings = new QualitySettings { MaxFps = 30, Codecs = { VideoCodec.H264, VideoCodec.Jpeg } } };
+        await bridge.HandleAsync(_context, "v1", quality, CancellationToken.None); // the viewer asked once, at its start
 
         wayland = true; // the user logs on to a Wayland session: its window gets screen and input
         _connector.Available = true;
         var stream = await _connector.ClientStreamReady.Task.WaitAsync(Timeout);
-        using var client = new BridgeClient(stream, new RecordingUi(answer: true), []);
+        var windowScreen = new RecordingHandler();
+        using var client = new BridgeClient(stream, new RecordingUi(answer: true), [windowScreen]);
         var run = client.RunAsync(CancellationToken.None);
         await Eventually(() => bridge.IsConnected);
         Assert.True(bridge.ForwardsDesktop);
         Assert.Equal(1, Volatile.Read(ref changes));
+
+        // The window's screen gets the viewer – and streams with the codec and frame rate it asked for.
+        await Eventually(() => windowScreen.Ready == 1 && windowScreen.Received.Contains(SessionPayload.BodyOneofCase.QualitySettings));
 
         await bridge.DisposeAsync();
         await run.WaitAsync(Timeout);
@@ -783,6 +830,27 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         public EncodedFrame? CaptureStill(CancellationToken cancellationToken) => still;
 
         public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    /// <summary>Logs the frame rates it is given; the first one triggers <paramref name="onFirst"/> (a live update).</summary>
+    private sealed class QualityLog(Func<Task> onFirst) : ISessionChannelHandler
+    {
+        public List<uint> Applied { get; } = [];
+
+        public async Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)
+        {
+            Applied.Add(payload.QualitySettings.MaxFps);
+            if (Applied.Count == 1)
+            {
+                await onFirst();
+            }
+        }
+
+        public Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public void OnViewerGone(string viewerId)
+        {
+        }
     }
 
     private sealed class BlockingReadyHandler : ISessionChannelHandler
