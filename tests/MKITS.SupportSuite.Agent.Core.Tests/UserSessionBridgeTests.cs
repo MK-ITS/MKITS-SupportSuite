@@ -425,6 +425,51 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task SwitchableHandler_Refresh_HandsReadyViewersOverAndTakesThemBack()
+    {
+        var enabled = false; // the session started on Wayland: the window has the desktop
+        var inner = new RecordingHandler();
+        var handler = new SwitchableHandler(() => enabled, inner);
+        await handler.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await handler.OnViewerReadyAsync(_context, "v2", CancellationToken.None);
+        handler.OnViewerGone("v2");
+        Assert.Equal((0, 1), (inner.Ready, inner.Gone));
+
+        enabled = true; // an X11 user now: the service shows the screen to the viewer who is still there
+        await handler.RefreshAsync(CancellationToken.None);
+        await handler.RefreshAsync(CancellationToken.None); // nothing changed since
+        Assert.Equal((1, 1), (inner.Ready, inner.Gone));
+
+        enabled = false; // Wayland again: the service lets go of it
+        await handler.RefreshAsync(CancellationToken.None);
+        Assert.Equal((1, 2), (inner.Ready, inner.Gone));
+    }
+
+    [Fact]
+    public async Task DesktopForwarding_IsDecidedAgain_WhenTheUserLogsOnDuringTheSession()
+    {
+        var wayland = false;
+        var changes = 0;
+        _connector.Available = false; // the session starts at the login screen: the service has the screen
+        var bridge = new UserSessionBridge(_connector, _fallback, desktopInUserSession: () => wayland, userRetryInterval: TimeSpan.FromMilliseconds(50));
+        bridge.DesktopForwardingChanged += (_, _) => Interlocked.Increment(ref changes);
+        bridge.OnSessionAssigned("ACME", ConsentPolicy.Notify);
+        Assert.False(bridge.ForwardsDesktop);
+
+        wayland = true; // the user logs on to a Wayland session: its window gets screen and input
+        _connector.Available = true;
+        var stream = await _connector.ClientStreamReady.Task.WaitAsync(Timeout);
+        using var client = new BridgeClient(stream, new RecordingUi(answer: true), []);
+        var run = client.RunAsync(CancellationToken.None);
+        await Eventually(() => bridge.IsConnected);
+        Assert.True(bridge.ForwardsDesktop);
+        Assert.Equal(1, Volatile.Read(ref changes));
+
+        await bridge.DisposeAsync();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
     public async Task RecordingStills_ComeFromTheUserSession_OnlyWhileItHasTheDesktop()
     {
         var jpeg = new EncodedFrame(VideoCodec.Jpeg, 1920, 1080, JpegHeaderOf(1920, 1080), Keyframe: true);

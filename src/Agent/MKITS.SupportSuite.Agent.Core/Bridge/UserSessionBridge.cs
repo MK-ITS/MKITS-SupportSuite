@@ -37,10 +37,12 @@ public interface IUserSessionConnector
 /// on) these channels are not available and the <c>fallback</c> UI handles consent and notices.
 /// <para>
 /// <c>forwardedChannels</c> narrows the forwarded channels (the Linux service runs the shell itself); it can only pick
-/// from the user channels. Screen and input stay in the service – unless <c>desktopInUserSession</c> says, at the
-/// start of a session, that only the user's session can reach the desktop (Wayland: the portal belongs to the user's
-/// session); then video, display and input are forwarded too (<see cref="ForwardsDesktop"/>), and the recording's
-/// screen stills are asked from there as well (<see cref="CaptureStill"/>).
+/// from the user channels. Screen and input stay in the service – unless <c>desktopInUserSession</c> says that only
+/// the user's session can reach the desktop (Wayland: the portal belongs to the user's session); then video, display
+/// and input are forwarded too (<see cref="ForwardsDesktop"/>), and the recording's screen stills are asked from there
+/// as well (<see cref="CaptureStill"/>). That is decided again whenever a session window connects and while there is
+/// none – a user who logs on to Wayland during a session, or a switch between X11 and Wayland users – and announced
+/// through <see cref="DesktopForwardingChanged"/>.
 /// </para>
 /// <para>
 /// While a session runs without a session window (nobody logged on yet, or the user logged off), the bridge tries again
@@ -102,17 +104,31 @@ public sealed class UserSessionBridge(
     public bool IsConnected => Volatile.Read(ref _connection) is not null;
 
     /// <summary>
-    /// The current session's screen and input are handled in the user's session (decided at the session start); the
-    /// service's own screen and input handlers stay idle then (see <see cref="Features.SwitchableHandler"/>).
+    /// The current session's screen and input are handled in the user's session (decided again when a session window
+    /// connects, see <see cref="DesktopForwardingChanged"/>); the service's own screen and input handlers stay idle then
+    /// (see <see cref="Features.SwitchableHandler"/>).
     /// </summary>
     public bool ForwardsDesktop => _forwardsDesktop;
+
+    /// <summary><see cref="ForwardsDesktop"/> changed: the service's own screen and input must start or stop.</summary>
+    public event EventHandler? DesktopForwardingChanged;
+
+    private void UpdateDesktopForwarding()
+    {
+        var forwards = desktopInUserSession?.Invoke() ?? false;
+        if (forwards != _forwardsDesktop)
+        {
+            _forwardsDesktop = forwards;
+            DesktopForwardingChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     // ------------------------------------------------------------------ IAgentUserInterface (called by the session engine)
 
     public void OnSessionAssigned(string operatorName, ConsentPolicy policy)
     {
         fallback.OnSessionAssigned(operatorName, policy);
-        _forwardsDesktop = desktopInUserSession?.Invoke() ?? false;
+        UpdateDesktopForwarding();
         _assigned = (operatorName, policy);
         _status = null;
         _supporters = [];
@@ -352,6 +368,7 @@ public sealed class UserSessionBridge(
             return null;
         }
 
+        UpdateDesktopForwarding(); // the window's session decides: Wayland → screen and input go through it
         _ = ReadLoopAsync(connection);
 
         // Catch up: the session may have started while the process was coming up.
@@ -404,6 +421,7 @@ public sealed class UserSessionBridge(
 
                 if (!IsConnected)
                 {
+                    UpdateDesktopForwarding(); // e.g. back at an X11 login screen: the service shows it again
                     await StartAsync().ConfigureAwait(false);
                 }
             }

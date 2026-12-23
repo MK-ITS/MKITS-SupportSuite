@@ -27,8 +27,10 @@ stream, input goes through portal D-Bus calls. The desktop always asks the user 
 - **Installed agent (ADR-0025):** the portal belongs to the user's session, so the session window process (started by
   the service with the session's `WAYLAND_DISPLAY`, D-Bus address and XWayland display) opens it when a session is
   assigned and runs the screen streamer and input handler there. For Wayland sessions the service's
-  `UserSessionBridge` forwards video, display and input as well (decided per session from logind's session type);
-  the service's own X11 screen/input handlers stay idle (`SwitchableHandler`). The session window asks for
+  `UserSessionBridge` forwards video, display and input as well (decided from logind's session type whenever a
+  session window connects and while there is none, so a session that starts at the login screen follows the user who
+  logs on, and a switch between X11 and Wayland users moves the screen); the service's own X11 screen/input handlers
+  stay idle meanwhile and get the ready viewers back when they take over again (`SwitchableHandler.RefreshAsync`). The session window asks for
   persistence (`persist_mode` 2) and keeps the restore token in `~/.local/state/mkits-agent` (0600), so desktops that
   support it skip their dialog next time. A frame from the user's process is no more trustworthy than that user's
   desktop – which is what the supporter is looking at anyway; consent, permissions and encryption stay in the service.
