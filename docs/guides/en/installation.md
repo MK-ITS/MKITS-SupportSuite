@@ -222,5 +222,5 @@ sudo systemctl reload nginx
 | Container restarts in a loop | configuration error – the log names the invalid setting (`OptionsValidationException`) |
 | `/health` returns `Unhealthy` | data volume not writable – check volume and ownership (`1654`) |
 | Agents/viewers cannot connect (WebSocket errors) | nginx `/ws/` block missing or modified (Upgrade/Connection headers) |
-| All requests appear to come from `172.30.80.1` | trusted proxy setting missing – keep `Mkits__ReverseProxy__KnownNetworks__0` from the compose file |
+| All requests appear to come from `172.30.80.1` | trusted proxy setting missing – keep `Mkits__ReverseProxy__KnownNetworks__0` from the compose file (the server log warns: "X-Forwarded-For from … which is not a trusted proxy"). Failed logins that still carry the address of a trusted proxy are never counted for IP bans, so a proxy that does not send `X-Forwarded-For` cannot get banned and lock everybody out |
 | Certificate errors | `sudo certbot certificates`, `sudo certbot renew --dry-run` |
