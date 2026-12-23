@@ -108,10 +108,16 @@
             return;
         }
 
-        // A locked-out account cannot use this form to keep guessing.
-        var result = await UserManager.IsLockedOutAsync(_user)
-            ? IdentityResult.Failed(UserManager.ErrorDescriber.PasswordMismatch())
-            : await UserManager.ChangePasswordAsync(_user, Password.Current ?? string.Empty, Password.New ?? string.Empty);
+        // A locked-out account cannot use this form to keep guessing – and its attempts are not counted, so they
+        // cannot keep extending the lockout either.
+        if (await UserManager.IsLockedOutAsync(_user))
+        {
+            _errors = [UserManager.ErrorDescriber.PasswordMismatch().Description];
+            Password = new();
+            return;
+        }
+
+        var result = await UserManager.ChangePasswordAsync(_user, Password.Current ?? string.Empty, Password.New ?? string.Empty);
         if (!result.Succeeded)
         {
             if (result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.PasswordMismatch)))

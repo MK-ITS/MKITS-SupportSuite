@@ -137,8 +137,16 @@
             return;
         }
 
+        if (await UserManager.IsLockedOutAsync(_user))
+        {
+            // Refused without checking or counting: further attempts must not extend the lockout.
+            _error = L["TwoFactor_Error_Invalid"];
+            Regenerate = new();
+            return;
+        }
+
         var code = (Regenerate.Code ?? string.Empty).Replace(" ", string.Empty, StringComparison.Ordinal).Trim();
-        var confirmed = !await UserManager.IsLockedOutAsync(_user) && code.Length > 0 && (code.Length <= 8
+        var confirmed = code.Length > 0 && (code.Length <= 8
             ? await UserManager.VerifyTwoFactorTokenAsync(_user, UserManager.Options.Tokens.AuthenticatorTokenProvider, code)
             : (await UserManager.RedeemTwoFactorRecoveryCodeAsync(_user, code)).Succeeded);
         if (!confirmed)

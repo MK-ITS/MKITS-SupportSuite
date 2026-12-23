@@ -188,6 +188,29 @@ public sealed class AuthenticationFlowTests
             new Dictionary<string, string> { ["Password.Current"] = "not the password", ["Password.New"] = "another long passphrase", ["Password.Confirm"] = "another long passphrase" });
         Assert.Equal(HttpStatusCode.OK, wrongPassword.StatusCode);
         Assert.Equal(1, await FailedCountAsync(factory));
+
+        // A locked-out account is refused without counting: attempts cannot keep extending the lockout.
+        DateTimeOffset? lockedUntil;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+            var admin = (await users.FindByNameAsync(AdminUser))!;
+            await users.SetLockoutEndDateAsync(admin, DateTimeOffset.UtcNow.AddMinutes(5));
+            lockedUntil = await users.GetLockoutEndDateAsync(admin);
+        }
+
+        using (await HtmlForms.SubmitAsync(client, "/account/manage", "password", new Dictionary<string, string> { ["Password.Current"] = "again wrong", ["Password.New"] = "another long passphrase", ["Password.Confirm"] = "another long passphrase" }))
+        using (await HtmlForms.SubmitAsync(client, "/account/manage/two-factor", "regenerate", new Dictionary<string, string> { ["Regenerate.Code"] = "123" }))
+        {
+        }
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+            var admin = (await users.FindByNameAsync(AdminUser))!;
+            Assert.Equal(1, await users.GetAccessFailedCountAsync(admin));
+            Assert.Equal(lockedUntil, await users.GetLockoutEndDateAsync(admin));
+        }
     }
 
     private static async Task<int> FailedCountAsync(MkitsWebApplicationFactory factory)
