@@ -463,7 +463,7 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
 
         // Shows the monitor the viewer has selected, streamed as it asked (the settings also ask for a keyframe: last).
         Assert.Equal(1, inner.Ready);
-        Assert.Equal([SessionPayload.BodyOneofCase.SelectMonitor, SessionPayload.BodyOneofCase.QualitySettings], inner.Received);
+        Assert.Equal(new[] { SessionPayload.BodyOneofCase.SelectMonitor, SessionPayload.BodyOneofCase.QualitySettings }, inner.Received);
     }
 
     [Fact]
