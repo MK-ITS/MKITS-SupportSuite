@@ -127,6 +127,11 @@ fills the relay's queue for the receiver until the relay disconnects it (16 MiB,
 than **512 KiB** are unacknowledged; otherwise the shell waits (as over SSH). There is no timeout – the shell is closed
 when the viewer closes it or leaves.
 
+**Shells and transfers in the user's session (installed agents):** when the agent's process in the user's session goes
+away during a session (the user logged off, it crashed), the service reports its open shells as ended with code
+**129** (128 + SIGHUP, "hung up") and its file transfers as `FileCancel{reason: "io"}`. Without a process in the user's
+session, `ShellOpen` is answered with code -1 and `FileOffer` with `FileDecision{accepted: false}`.
+
 **Flow control (video):** the viewer acknowledges every frame with `FrameAck{sequence}` – also one it cannot decode or does not show (acknowledgements are cumulative). The agent keeps at most **N = 3** unacknowledged frames in flight and skips capture otherwise; a full window without any acknowledgement for 15 s counts as lost, and the agent continues with a keyframe; after a skip it sends the next frame as a keyframe if the gap exceeded 1 s. The relay additionally drops video frames (never other channels) for a peer whose send queue exceeds 4 MiB, and disconnects a peer whose queue exceeds 16 MiB (it cannot keep up).
 
 **Input coordinates** are normalized to `0..65535` per monitor, so viewer scaling never needs agent-side knowledge.

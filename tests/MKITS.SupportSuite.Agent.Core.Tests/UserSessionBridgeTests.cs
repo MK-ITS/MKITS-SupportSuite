@@ -183,6 +183,41 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task SessionWindowLost_ViewersLearnThatItsShellsAndTransfersEnded()
+    {
+        await StartSessionAsync();
+        await _bridge.HandleAsync(_context, "v1", new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s1" } }, CancellationToken.None);
+        await _bridge.HandleAsync(_context, "v1", new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s2" } }, CancellationToken.None);
+        await _bridge.HandleAsync(_context, "v1", new SessionPayload { ShellExit = new ShellExit { ShellId = "s2" } }, CancellationToken.None); // closed
+        await _bridge.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = "t1", Name = "a.txt", Size = 1 } }, CancellationToken.None);
+        await _bridge.HandleAsync(_context, "v2", new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s3" } }, CancellationToken.None);
+        _bridge.OnViewerGone("v2"); // left: nobody to tell
+        Assert.Empty(_context.Sent);
+
+        _connector.Available = false;
+        await _connector.ClientStream!.DisposeAsync(); // the user logged off
+        await Eventually(() => _context.Sent.Count == 2);
+
+        Assert.All(_context.Sent, s => Assert.Equal("v1", s.ViewerId));
+        var exit = Assert.Single(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.ShellExit).Payload.ShellExit;
+        Assert.Equal(("s1", 129), (exit.ShellId, exit.ExitCode));
+        var cancel = Assert.Single(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileCancel).Payload.FileCancel;
+        Assert.Equal(("t1", "io"), (cancel.TransferId, cancel.Reason));
+    }
+
+    [Fact]
+    public async Task SessionEnded_NothingIsReportedForTheSessionWindow()
+    {
+        await StartSessionAsync();
+        await _bridge.HandleAsync(_context, "v1", new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s1" } }, CancellationToken.None);
+
+        _bridge.OnStatusChanged(AgentStatus.Ended, null); // the service closes the window itself
+        await Eventually(() => !_bridge.IsConnected);
+        await Task.Delay(200);
+        Assert.Empty(_context.Sent);
+    }
+
+    [Fact]
     public async Task SessionWindowStillStarting_ShellRequestWaitsForIt()
     {
         _bridge.OnSessionAssigned("ACME", ConsentPolicy.Notify);
