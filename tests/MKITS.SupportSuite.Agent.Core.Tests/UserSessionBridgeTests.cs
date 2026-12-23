@@ -425,6 +425,84 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task SwitchableHandler_Refresh_HandsReadyViewersOverAndTakesThemBack()
+    {
+        var enabled = false; // the session started on Wayland: the window has the desktop
+        var inner = new RecordingHandler();
+        var handler = new SwitchableHandler(() => enabled, inner);
+        await handler.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await handler.OnViewerReadyAsync(_context, "v2", CancellationToken.None);
+        handler.OnViewerGone("v2");
+        Assert.Equal((0, 1), (inner.Ready, inner.Gone));
+
+        enabled = true; // an X11 user now: the service shows the screen to the viewer who is still there
+        await handler.RefreshAsync(CancellationToken.None);
+        await handler.RefreshAsync(CancellationToken.None); // nothing changed since
+        Assert.Equal((1, 1), (inner.Ready, inner.Gone));
+
+        enabled = false; // Wayland again: the service lets go of it
+        await handler.RefreshAsync(CancellationToken.None);
+        Assert.Equal((1, 2), (inner.Ready, inner.Gone));
+    }
+
+    [Fact]
+    public async Task SwitchableHandler_Refresh_ViewerLeavingDuringTheHandOver_IsLetGoAgain()
+    {
+        var enabled = false;
+        var inner = new BlockingReadyHandler();
+        var handler = new SwitchableHandler(() => enabled, inner);
+        await handler.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+
+        enabled = true;
+        var refresh = handler.RefreshAsync(CancellationToken.None);
+        await inner.Entered.Task.WaitAsync(Timeout);
+        handler.OnViewerGone("v1"); // leaves while the hand-over is under way
+        inner.Release.SetResult();
+        await refresh.WaitAsync(Timeout);
+
+        Assert.False(inner.Registered); // not left registered for a departed viewer
+    }
+
+    [Fact]
+    public async Task SwitchableHandler_Refresh_FailedHandOver_IsTriedAgain()
+    {
+        var enabled = false;
+        var inner = new FailingOnceHandler();
+        var handler = new SwitchableHandler(() => enabled, inner);
+        await handler.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+
+        enabled = true;
+        await handler.RefreshAsync(CancellationToken.None); // the first hand-over fails …
+        Assert.False(inner.Registered);
+        await handler.RefreshAsync(CancellationToken.None); // … the next one tries again
+        Assert.True(inner.Registered);
+    }
+
+    [Fact]
+    public async Task DesktopForwarding_IsDecidedAgain_WhenTheUserLogsOnDuringTheSession()
+    {
+        var wayland = false;
+        var changes = 0;
+        _connector.Available = false; // the session starts at the login screen: the service has the screen
+        var bridge = new UserSessionBridge(_connector, _fallback, desktopInUserSession: () => wayland, userRetryInterval: TimeSpan.FromMilliseconds(50));
+        bridge.DesktopForwardingChanged += (_, _) => Interlocked.Increment(ref changes);
+        bridge.OnSessionAssigned("ACME", ConsentPolicy.Notify);
+        Assert.False(bridge.ForwardsDesktop);
+
+        wayland = true; // the user logs on to a Wayland session: its window gets screen and input
+        _connector.Available = true;
+        var stream = await _connector.ClientStreamReady.Task.WaitAsync(Timeout);
+        using var client = new BridgeClient(stream, new RecordingUi(answer: true), []);
+        var run = client.RunAsync(CancellationToken.None);
+        await Eventually(() => bridge.IsConnected);
+        Assert.True(bridge.ForwardsDesktop);
+        Assert.Equal(1, Volatile.Read(ref changes));
+
+        await bridge.DisposeAsync();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
     public async Task RecordingStills_ComeFromTheUserSession_OnlyWhileItHasTheDesktop()
     {
         var jpeg = new EncodedFrame(VideoCodec.Jpeg, 1920, 1080, JpegHeaderOf(1920, 1080), Keyframe: true);
@@ -705,6 +783,49 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         public EncodedFrame? CaptureStill(CancellationToken cancellationToken) => still;
 
         public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class BlockingReadyHandler : ISessionChannelHandler
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool Registered { get; private set; }
+
+        public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public async Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            await Release.Task;
+            Registered = true;
+        }
+
+        public void OnViewerGone(string viewerId) => Registered = false;
+    }
+
+    private sealed class FailingOnceHandler : ISessionChannelHandler
+    {
+        private bool _failed;
+
+        public bool Registered { get; private set; }
+
+        public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)
+        {
+            if (!_failed)
+            {
+                _failed = true;
+                throw new IOException("viewer connection hiccup");
+            }
+
+            Registered = true;
+            return Task.CompletedTask;
+        }
+
+        public void OnViewerGone(string viewerId) => Registered = false;
     }
 
     private sealed class RecordingHandler : ISessionChannelHandler
