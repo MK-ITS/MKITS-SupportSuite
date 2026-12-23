@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Net;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MKITS.SupportSuite.Server.Features.Audit;
@@ -29,6 +30,9 @@ public static class FailureKinds
 /// fail2ban-style protection (docs/security-concept.md §5): counts failures per client network,
 /// bans after <see cref="IpBanOptions.MaxFailures"/> failures within <see cref="IpBanOptions.Window"/>,
 /// and answers "may this address connect?" from an in-memory snapshot (no database access per request).
+/// A failure that still carries the address of a trusted reverse proxy (<paramref name="forwardedHeaders"/>) is never
+/// counted: the real client is unknown then – the proxy did not send <c>X-Forwarded-For</c> or is not configured as
+/// trusted – and banning the proxy would lock out everybody, Admins and agents included.
 /// </summary>
 public sealed partial class IpBanService(
     IDbContextFactory<MkitsDbContext> dbFactory,
@@ -38,7 +42,8 @@ public sealed partial class IpBanService(
     TimeProvider timeProvider,
     ILogger<IpBanService> logger,
     IAdminNotificationOutbox? notifications = null,
-    MkitsMetrics? metrics = null)
+    MkitsMetrics? metrics = null,
+    IOptions<ForwardedHeadersOptions>? forwardedHeaders = null)
 {
     private volatile Snapshot _snapshot = Snapshot.Empty;
     private volatile ConfiguredLists? _configuredLists;
@@ -121,6 +126,12 @@ public sealed partial class IpBanService(
         var settings = options.CurrentValue;
         if (IsAllowListed(ip, _snapshot, settings))
         {
+            return false;
+        }
+
+        if (IsTrustedProxy(ip))
+        {
+            LogFailureFromProxy(logger, failureKind, ip.ToString());
             return false;
         }
 
@@ -316,6 +327,11 @@ public sealed partial class IpBanService(
                 ["list"] = listType == IpListType.Allow ? "allow" : "deny",
             }), cancellationToken);
 
+    /// <summary>The address is one of the reverse proxies whose <c>X-Forwarded-For</c> is trusted (loopback included).</summary>
+    private bool IsTrustedProxy(IPAddress ip) =>
+        forwardedHeaders?.Value is { } trusted
+        && (trusted.KnownProxies.Any(p => IpNetworks.Normalize(p).Equals(ip)) || trusted.KnownIPNetworks.Any(n => n.Contains(ip)));
+
     private bool IsAllowListed(IPAddress ip, Snapshot snapshot, IpBanOptions settings) =>
         ContainsAny(GetConfiguredLists(settings).AllowList, ip) || ContainsAny(snapshot.AllowList, ip);
 
@@ -354,6 +370,9 @@ public sealed partial class IpBanService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Failed {FailureKind} attempt from {Network} ({Failures}/{MaxFailures})")]
     private static partial void LogFailure(ILogger logger, string failureKind, string network, int failures, int maxFailures);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed {FailureKind} attempt with the address of the trusted proxy {Proxy}: the client address is unknown, nothing is counted – check that the proxy sends X-Forwarded-For and Mkits:ReverseProxy")]
+    private static partial void LogFailureFromProxy(ILogger logger, string failureKind, string proxy);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Banned {Network} ({Reason}) until {ExpiresAt}")]
     private static partial void LogBanCreated(ILogger logger, string network, string reason, DateTimeOffset? expiresAt);

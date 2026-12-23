@@ -76,6 +76,7 @@ public static class InfrastructureExtensions
     {
         ArgumentNullException.ThrowIfNull(app);
         app.UseForwardedHeaders();
+        app.UseMiddleware<UntrustedProxyWarning>();
         return app;
     }
 

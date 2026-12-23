@@ -2,8 +2,10 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Net;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.IpBans;
 using MKITS.SupportSuite.Server.Tests.TestSupport;
@@ -33,6 +35,34 @@ public sealed class IpBanServiceTests : IDisposable
     {
         _auditLog.Dispose();
         _database.Dispose();
+    }
+
+    [Fact]
+    public async Task RecordFailure_FromATrustedProxyAddress_IsNeverCounted()
+    {
+        var forwarded = new ForwardedHeadersOptions(); // trusts loopback by default
+        forwarded.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("172.30.80.0/24"));
+        var service = new IpBanService(
+            _database, new StaticOptionsMonitor<IpBanOptions>(_options), new FailureTracker(), _auditLog, _time,
+            NullLogger<IpBanService>.Instance, _notifications, forwardedHeaders: Options.Create(forwarded));
+
+        // Misconfigured proxy: every client seems to come from the proxy – banning it would lock out everybody.
+        for (var i = 0; i < _options.MaxFailures * 2; i++)
+        {
+            Assert.False(await service.RecordFailureAsync(IPAddress.Parse("172.30.80.1"), FailureKinds.Login));
+            Assert.False(await service.RecordFailureAsync(IPAddress.Loopback, FailureKinds.Login));
+        }
+
+        Assert.True(service.IsAllowed(IPAddress.Parse("172.30.80.1")));
+        Assert.Empty(await service.GetActiveBansAsync());
+
+        // Real clients behind it are counted as before.
+        for (var i = 0; i < _options.MaxFailures; i++)
+        {
+            await service.RecordFailureAsync(IPAddress.Parse("203.0.113.9"), FailureKinds.Login);
+        }
+
+        Assert.False(service.IsAllowed(IPAddress.Parse("203.0.113.9")));
     }
 
     [Fact]
