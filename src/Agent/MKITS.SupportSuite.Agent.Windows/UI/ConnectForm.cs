@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using MKITS.SupportSuite.Agent.Core.Devices;
 using MKITS.SupportSuite.Common.Sessions;
 
 namespace MKITS.SupportSuite.Agent.Windows.UI;
@@ -59,7 +60,7 @@ internal sealed class ConnectForm : Form
         }
 
         var code = SessionCodeFormat.Normalize(_code.Text);
-        if (!AdHocClientFileName.IsValidHost(server) || code is null)
+        if (!AdHocClientFileName.IsValidHost(server) || code is null || !ServerAddress.IsPermitted(new Uri($"https://{server}/")))
         {
             _error.Text = UiText.Get("Connect_Invalid");
             return;

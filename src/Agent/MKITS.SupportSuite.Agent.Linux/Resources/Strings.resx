@@ -68,4 +68,5 @@ You can end the session at any time.</value></data>
   <data name="Permission_shell_admin" xml:space="preserve"><value>use a command line with administrator rights (root)</value></data>
   <data name="Recording_Consent" xml:space="preserve"><value>This session is recorded: screen, chat and file transfers are stored on the support server and can be viewed by its administrators.</value></data>
   <data name="Recording_Banner" xml:space="preserve"><value>● This session is being recorded.</value></data>
+  <data name="Error_ServerNotAllowed" xml:space="preserve"><value>This program only connects to the support servers it was made for – not to {0}. Please use the link from your support provider.</value></data>
 </root>

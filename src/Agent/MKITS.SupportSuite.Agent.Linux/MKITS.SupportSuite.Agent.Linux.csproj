@@ -34,4 +34,17 @@
   <ItemGroup>
     <ProjectReference Include="..\MKITS.SupportSuite.Agent.Core\MKITS.SupportSuite.Agent.Core.csproj" />
   </ItemGroup>
+
+  <!--
+    A build for one support provider: only these server hosts are accepted (ADR-0019), e.g.
+    dotnet publish ... -p:MkitsAllowedServers=support.example.com – or the environment variable MKITS_ALLOWED_SERVERS
+    (docker build: build argument MKITS_ALLOWED_SERVERS). Several hosts: separated by spaces.
+    Empty (default): any https server.
+  -->
+  <PropertyGroup>
+    <MkitsAllowedServers Condition="'$(MkitsAllowedServers)' == ''">$(MKITS_ALLOWED_SERVERS)</MkitsAllowedServers>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MkitsAllowedServers)' != ''">
+    <AssemblyMetadata Include="MkitsAllowedServers" Value="$(MkitsAllowedServers)" />
+  </ItemGroup>
 </Project>

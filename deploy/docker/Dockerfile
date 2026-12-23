@@ -63,6 +63,8 @@ ARG BUILD_NUMBER=0
 ARG VERSION_SUFFIX=dev
 # Shown to admins next to the update (release tags pass the version, e.g. "v0.1.0").
 ARG UPDATE_LABEL=
+# Own builds for one support provider: the clients accept only these server hosts (ADR-0019); empty: any.
+ARG MKITS_ALLOWED_SERVERS=
 RUN dotnet publish src/Agent/MKITS.SupportSuite.Agent.Windows/MKITS.SupportSuite.Agent.Windows.csproj \
     -c Release -r win-x64 --self-contained --no-restore -p:BuildNumber=${BUILD_NUMBER} -p:VersionSuffix=${VERSION_SUFFIX} \
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true \
@@ -123,6 +125,7 @@ COPY src/Viewer/desktop/MKITS.SupportSuite.Viewer.Desktop/ src/Viewer/desktop/MK
 ARG BUILD_NUMBER=0
 ARG VERSION_SUFFIX=dev
 ARG UPDATE_LABEL=
+ARG MKITS_ALLOWED_SERVERS=
 ENV VERSION_SUFFIX=${VERSION_SUFFIX}
 # No FUSE during image builds: appimagetool runs extracted.
 RUN APPIMAGE_EXTRACT_AND_RUN=1 BUILD_NUMBER=${BUILD_NUMBER} deploy/linux/build-appimage.sh /out/linux \

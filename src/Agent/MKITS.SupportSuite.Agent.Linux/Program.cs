@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Runtime.InteropServices;
+using MKITS.SupportSuite.Agent.Core.Devices;
 using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Agent.Linux;
@@ -39,7 +40,12 @@ var options = FromArguments(args) ?? FromFileName();
 var wayland = WaylandDesktop.IsWaylandSession;
 string? problem = null;
 X11Display? display = null;
-if (!JpegEncoder.IsAvailable)
+if (options is not null && !ServerAddress.IsPermitted(options.ServerUri))
+{
+    // A renamed file or --server: this build only connects to its own servers (or needs https).
+    problem = Ui.Format("Error_ServerNotAllowed", options.ServerUri.Host);
+}
+else if (!JpegEncoder.IsAvailable)
 {
     problem = Ui.Get("Error_NoTurboJpeg");
 }

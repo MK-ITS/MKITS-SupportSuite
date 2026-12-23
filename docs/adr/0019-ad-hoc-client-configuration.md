@@ -22,4 +22,13 @@ Option 1 may be added later as an improvement without changing the protocol.
 ## Consequences
 
 - One generic signed binary per platform, published with each release.
-- A renamed file could point to another server – no new risk, since an attacker could hand out any binary anyway; the visible host in the consent dialog mitigates confusion.
+- A renamed file (or a shortcut with `--server`) could point a signed client at another server. Correction (2026-12-24):
+  that is a new risk after all – an attacker's own binary is unsigned, while a renamed genuine one carries the
+  publisher's signature and name, which is exactly what made similar tools popular for phishing. Mitigations:
+  - the consent dialog always shows the server host and operator name;
+  - every client accepts only https (plain http just for `localhost`), also with `--server`;
+  - **builds for one support provider** can be made with `MkitsAllowedServers` (MSBuild property, environment
+    variable or `docker build --build-arg MKITS_ALLOWED_SERVERS=support.example.com`): the allowed hosts are assembly
+    metadata of the signed executable, so ad-hoc clients and installed agents refuse every other server (file name,
+    `--server`, connect dialog, `--install --server`). The generic public build keeps accepting any host – a provider
+    who signs their clients should build them this way.
