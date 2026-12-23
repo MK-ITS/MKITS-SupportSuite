@@ -30,7 +30,7 @@ stream, input goes through portal D-Bus calls. The desktop always asks the user 
   `UserSessionBridge` forwards video, display and input as well (decided from logind's session type whenever a
   session window connects and while there is none, so a session that starts at the login screen follows the user who
   logs on, and a switch between X11 and Wayland users moves the screen); the service's own X11 screen/input handlers
-  stay idle meanwhile and get the ready viewers back when they take over again (`SwitchableHandler.RefreshAsync`); either side gets each viewer's last quality settings (codec, frame rate) replayed. The session window asks for
+  stay idle meanwhile and get the ready viewers back when they take over again (`SwitchableHandler.RefreshAsync`); either side gets each viewer's last view settings (selected monitor, codec, frame rate) replayed. The session window asks for
   persistence (`persist_mode` 2) and keeps the restore token in `~/.local/state/mkits-agent` (0600), so desktops that
   support it skip their dialog next time. A frame from the user's process is no more trustworthy than that user's
   desktop – which is what the supporter is looking at anyway; consent, permissions and encryption stay in the service.
