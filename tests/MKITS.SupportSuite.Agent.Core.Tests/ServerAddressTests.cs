@@ -8,6 +8,7 @@ namespace MKITS.SupportSuite.Agent.Core.Tests;
 public sealed class ServerAddressTests
 {
     private static readonly string[] Pinned = ["support.example.com"];
+    private static readonly string[] FromProjectFile = ["a.example.com", "b.example.com"];
 
     [Theory]
     [InlineData("https://support.example.com/", true)]
@@ -37,7 +38,7 @@ public sealed class ServerAddressTests
     public void ReadAllowedHosts_TakesTheListFromAssemblyMetadata()
     {
         // This test assembly carries the metadata (see the project file) like a pinned agent build.
-        Assert.Equal(new[] { "a.example.com", "b.example.com" }, ServerAddress.ReadAllowedHosts(typeof(ServerAddressTests).Assembly));
+        Assert.Equal(FromProjectFile, ServerAddress.ReadAllowedHosts(typeof(ServerAddressTests).Assembly));
         Assert.Empty(ServerAddress.ReadAllowedHosts(typeof(ServerAddress).Assembly)); // a generic build
         Assert.Empty(ServerAddress.ReadAllowedHosts(null));
     }
