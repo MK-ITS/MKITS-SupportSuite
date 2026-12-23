@@ -140,6 +140,87 @@ public sealed class AuthenticationFlowTests
     }
 
     [Fact]
+    public async Task NewRecoveryCodes_NeedACurrentCode_AndAWrongCurrentPasswordCountsAsAFailedLogin()
+    {
+        using var factory = new MkitsWebApplicationFactory();
+        using var client = CreateClient(factory);
+        using (await CompleteSetupAsync(factory, client))
+        {
+        }
+
+        using (await LoginAsync(client, AdminUser, AdminPassword))
+        {
+        }
+
+        using (await client.GetAsync(new Uri("/account/manage/two-factor", UriKind.Relative)))
+        {
+        }
+
+        string key;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+            key = (await users.GetAuthenticatorKeyAsync((await users.FindByNameAsync(AdminUser))!))!;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        using (await HtmlForms.SubmitAsync(client, "/account/manage/two-factor", "verify", new Dictionary<string, string> { ["Verify.Code"] = Totp.Compute(key, now) }))
+        {
+        }
+
+        // An open browser or a stolen cookie alone cannot mint a new second factor.
+        using var refused = await HtmlForms.SubmitAsync(
+            client, "/account/manage/two-factor", "regenerate", new Dictionary<string, string> { ["Regenerate.Code"] = "123" });
+        var refusedHtml = await refused.Content.ReadAsStringAsync();
+        Assert.Contains("The code is invalid", refusedHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("class=\"recovery-codes\"", refusedHtml, StringComparison.Ordinal);
+        Assert.Equal(1, await FailedCountAsync(factory));
+
+        // With the current code (each code works once: the next one), new codes are shown and the count is reset.
+        using var regenerated = await HtmlForms.SubmitAsync(
+            client, "/account/manage/two-factor", "regenerate", new Dictionary<string, string> { ["Regenerate.Code"] = Totp.Compute(key, now.AddSeconds(30)) });
+        Assert.Contains("class=\"recovery-codes\"", await regenerated.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(0, await FailedCountAsync(factory));
+
+        // Guessing the current password on the account page counts like a failed login.
+        using var wrongPassword = await HtmlForms.SubmitAsync(
+            client, "/account/manage", "password",
+            new Dictionary<string, string> { ["Password.Current"] = "not the password", ["Password.New"] = "another long passphrase", ["Password.Confirm"] = "another long passphrase" });
+        Assert.Equal(HttpStatusCode.OK, wrongPassword.StatusCode);
+        Assert.Equal(1, await FailedCountAsync(factory));
+
+        // A locked-out account is refused without counting: attempts cannot keep extending the lockout.
+        DateTimeOffset? lockedUntil;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+            var admin = (await users.FindByNameAsync(AdminUser))!;
+            await users.SetLockoutEndDateAsync(admin, DateTimeOffset.UtcNow.AddMinutes(5));
+            lockedUntil = await users.GetLockoutEndDateAsync(admin);
+        }
+
+        using (await HtmlForms.SubmitAsync(client, "/account/manage", "password", new Dictionary<string, string> { ["Password.Current"] = "again wrong", ["Password.New"] = "another long passphrase", ["Password.Confirm"] = "another long passphrase" }))
+        using (await HtmlForms.SubmitAsync(client, "/account/manage/two-factor", "regenerate", new Dictionary<string, string> { ["Regenerate.Code"] = "123" }))
+        {
+        }
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+            var admin = (await users.FindByNameAsync(AdminUser))!;
+            Assert.Equal(1, await users.GetAccessFailedCountAsync(admin));
+            Assert.Equal(lockedUntil, await users.GetLockoutEndDateAsync(admin));
+        }
+    }
+
+    private static async Task<int> FailedCountAsync(MkitsWebApplicationFactory factory)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+        return await users.GetAccessFailedCountAsync((await users.FindByNameAsync(AdminUser))!);
+    }
+
+    [Fact]
     public async Task AdminWithoutTwoFactor_IsSentToSetup_AndAdminPagesAreDenied_UntilTotpIsEnabled()
     {
         using var factory = new MkitsWebApplicationFactory();

@@ -72,6 +72,7 @@
   <data name="TwoFactor_RecoveryCodes_Title" xml:space="preserve"><value>Recovery codes</value></data>
   <data name="TwoFactor_RecoveryCodes_Intro" xml:space="preserve"><value>Store these codes safely. Each code can be used once if you lose access to your authenticator app. They are shown only now.</value></data>
   <data name="TwoFactor_RecoveryCodesLeft" xml:space="preserve"><value>Recovery codes left: {0}</value></data>
+  <data name="TwoFactor_RegenerateCode" xml:space="preserve"><value>Current authenticator code (or a recovery code)</value></data>
   <data name="TwoFactor_RegenerateCodes" xml:space="preserve"><value>Generate new recovery codes</value></data>
   <data name="Manage_Title" xml:space="preserve"><value>My account</value></data>
   <data name="Manage_Profile" xml:space="preserve"><value>Profile</value></data>

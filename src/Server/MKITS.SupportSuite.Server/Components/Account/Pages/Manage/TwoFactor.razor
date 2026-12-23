@@ -4,6 +4,7 @@
 @using Microsoft.Extensions.Options
 @using MKITS.SupportSuite.Server.Infrastructure.Configuration
 @inject UserManager<MkitsUser> UserManager
+@inject IpBanService IpBans
 @inject SignInManager<MkitsUser> SignInManager
 @inject IAuditLog AuditLog
 @inject IOptions<MkitsOptions> MkitsOptions
@@ -36,6 +37,8 @@
         <StatusMessage Kind="success" Text="@L["TwoFactor_Enabled"]" />
         <p>@L["TwoFactor_RecoveryCodesLeft", _recoveryCodesLeft]</p>
         <EditForm Model="Regenerate" method="post" OnSubmit="RegenerateCodesAsync" FormName="regenerate" class="form">
+            <label for="regenerate-code">@L["TwoFactor_RegenerateCode"]</label>
+            <InputText id="regenerate-code" @bind-Value="Regenerate.Code" autocomplete="one-time-code" required />
             <button type="submit" class="secondary">@L["TwoFactor_RegenerateCodes"]</button>
         </EditForm>
     }
@@ -123,6 +126,10 @@
         await AuditAsync("enabled");
     }
 
+    /// <summary>
+    /// New recovery codes are a second factor of their own: they need a current authenticator code (or a recovery code),
+    /// so an open browser or a stolen cookie cannot mint them – and with them pass the confirmation of admin changes.
+    /// </summary>
     private async Task RegenerateCodesAsync()
     {
         if (_user is null || !_enabled)
@@ -130,6 +137,31 @@
             return;
         }
 
+        if (await UserManager.IsLockedOutAsync(_user))
+        {
+            // Refused without checking or counting: further attempts must not extend the lockout.
+            _error = L["TwoFactor_Error_Invalid"];
+            Regenerate = new();
+            return;
+        }
+
+        var code = (Regenerate.Code ?? string.Empty).Replace(" ", string.Empty, StringComparison.Ordinal).Trim();
+        var confirmed = code.Length > 0 && (code.Length <= 8
+            ? await UserManager.VerifyTwoFactorTokenAsync(_user, UserManager.Options.Tokens.AuthenticatorTokenProvider, code)
+            : (await UserManager.RedeemTwoFactorRecoveryCodeAsync(_user, code)).Succeeded);
+        if (!confirmed)
+        {
+            // Like a failed login: counts towards the account lockout and the IP ban.
+            await UserManager.AccessFailedAsync(_user);
+            await IpBans.RecordFailureAsync(HttpContext.Connection.RemoteIpAddress, FailureKinds.TwoFactor);
+            await AuditAsync("recovery_codes_refused");
+            _error = L["TwoFactor_Error_Invalid"];
+            Regenerate = new();
+            return;
+        }
+
+        await UserManager.ResetAccessFailedCountAsync(_user);
+        Regenerate = new();
         _recoveryCodes = (await UserManager.GenerateNewTwoFactorRecoveryCodesAsync(_user, RecoveryCodeCount))?.ToList();
         _recoveryCodesLeft = _recoveryCodes?.Count ?? 0;
         await AuditAsync("recovery_codes_regenerated");
@@ -166,6 +198,6 @@
 
     private sealed class RegenerateInput
     {
-        public bool Confirm { get; set; } = true;
+        public string? Code { get; set; }
     }
 }

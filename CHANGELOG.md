@@ -16,7 +16,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   nginx example with TLS, rate limits and WebSocket settings.
 - Users and roles (Admin, Supporter), ASP.NET Core Identity, TOTP two-factor authentication (mandatory for Admins,
   optionally for Users with `Mkits__Security__RequireTwoFactorForUsers`; every code works only once; changes of
-  users, devices, permissions, tokens and IP lists ask for a fresh code, valid 10 minutes),
+  users, devices, permissions, tokens and IP lists ask for a fresh code, valid 10 minutes; new recovery codes need a
+  current code, and a wrong current password when changing it counts as a failed login),
   recovery codes, IP bans after failed attempts, in-app rate limits; the last active Admin cannot be disabled or
   demoted, also not by two Admins at the same moment; disabling a user or reducing their permissions removes them from
   the sessions they are connected to right away.
