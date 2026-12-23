@@ -36,9 +36,15 @@ public interface IUserSessionConnector
 /// session); then video, display and input are forwarded too (<see cref="ForwardsDesktop"/>), and the recording's
 /// screen stills are asked from there as well (<see cref="CaptureStill"/>).
 /// </para>
+/// <para>
+/// While a session runs without a session window (nobody logged on yet, or the user logged off), the bridge tries again
+/// every <c>userRetryInterval</c> (default 10 s): a user who logs on during the session gets the window – with the
+/// banner of who is connected – and chat, clipboard and files work from then on.
+/// </para>
 /// </summary>
 public sealed class UserSessionBridge(
-    IUserSessionConnector connector, IAgentUserInterface fallback, IReadOnlyCollection<Channel>? forwardedChannels = null, Func<bool>? desktopInUserSession = null)
+    IUserSessionConnector connector, IAgentUserInterface fallback, IReadOnlyCollection<Channel>? forwardedChannels = null, Func<bool>? desktopInUserSession = null,
+    TimeSpan? userRetryInterval = null)
     : ISessionChannelHandler, IAgentUserInterface, IRecordingStillSource, IAsyncDisposable
 {
     /// <summary>How long a consent request waits for the user-session process to come up.</summary>
@@ -62,6 +68,10 @@ public sealed class UserSessionBridge(
     private readonly ConcurrentDictionary<int, TaskCompletionSource<EncodedFrame?>> _stills = new();
     private readonly CancellationTokenSource _disposed = new();
     private readonly SessionWindowWork _work = new();
+    private readonly TimeSpan _retryInterval = userRetryInterval ?? TimeSpan.FromSeconds(10);
+
+    /// <summary>Incremented when a session starts or ends; a retry loop of an older session stops.</summary>
+    private int _session;
     private Task<IUserSessionConnection?>? _starting;
     private IUserSessionConnection? _connection;
     private ISessionContext? _context;
@@ -101,6 +111,7 @@ public sealed class UserSessionBridge(
         _supporters = [];
         _ = StartAsync(); // the window (if any) and the user-rights handlers come up while the supporter connects
         _ = SendAsync(AssignedMessage(operatorName, policy));
+        _ = RetryWhileNobodyIsThereAsync(Interlocked.Increment(ref _session));
     }
 
     public void OnStatusChanged(AgentStatus status, string? detail)
@@ -108,6 +119,7 @@ public sealed class UserSessionBridge(
         fallback.OnStatusChanged(status, detail);
         if (status is AgentStatus.Idle or AgentStatus.Reconnecting or AgentStatus.Ended)
         {
+            Interlocked.Increment(ref _session); // no more retries for this session
             _ = StopAsync(); // no session: no process in the user's session
             return;
         }
@@ -254,11 +266,7 @@ public sealed class UserSessionBridge(
     public Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)
     {
         _context = context;
-        return SendAsync(BridgeProtocol.Build(BridgeMessageType.ViewerReady, w =>
-        {
-            w.Write(viewerId);
-            w.Write(context.DisplayNameOf(viewerId) ?? string.Empty); // the chat shows this name, not the one a viewer claims
-        }));
+        return SendAsync(ViewerReadyMessage(viewerId, context.DisplayNameOf(viewerId)));
     }
 
     public void OnViewerGone(string viewerId)
@@ -350,7 +358,44 @@ public sealed class UserSessionBridge(
 
         await SendAsync(SupportersMessage(_supporters)).ConfigureAwait(false);
         await SendAsync(RecordingMessage(_recording)).ConfigureAwait(false);
+
+        // Supporters who are already connected (the window came up late, or the user logged on during the session):
+        // without this, its chat would not know their names and "send file" would have nobody to send to.
+        if (_context is { } context)
+        {
+            foreach (var viewerId in context.ReadyViewerIds)
+            {
+                await SendAsync(ViewerReadyMessage(viewerId, context.DisplayNameOf(viewerId))).ConfigureAwait(false);
+            }
+        }
+
         return connection;
+    }
+
+    private static byte[] ViewerReadyMessage(string viewerId, string? displayName) => BridgeProtocol.Build(BridgeMessageType.ViewerReady, w =>
+    {
+        w.Write(viewerId);
+        w.Write(displayName ?? string.Empty); // the chat shows this name, not the one a viewer claims
+    });
+
+    /// <summary>Starts the session window as soon as somebody is there, for as long as this session lasts.</summary>
+    private async Task RetryWhileNobodyIsThereAsync(int session)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(_retryInterval);
+            while (await timer.WaitForNextTickAsync(_disposed.Token).ConfigureAwait(false) && Volatile.Read(ref _session) == session)
+            {
+                if (!IsConnected)
+                {
+                    await StartAsync().ConfigureAwait(false);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // disposed
+        }
     }
 
     private static byte[] PayloadMessage(string viewerId, SessionPayload payload) => BridgeProtocol.Build(BridgeMessageType.Payload, w =>
