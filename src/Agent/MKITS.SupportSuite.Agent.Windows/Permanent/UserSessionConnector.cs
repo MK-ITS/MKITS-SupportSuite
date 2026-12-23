@@ -50,7 +50,7 @@ internal sealed class UserSessionConnector : IUserSessionConnector
             }
 
             AgentLog.Write($"session window started for {user.Sid} in session {user.SessionId}");
-            return new Connection(pipe, process);
+            return new Connection(pipe, process, user.SessionId);
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException)
         {
@@ -92,9 +92,19 @@ internal sealed class UserSessionConnector : IUserSessionConnector
     }
 
     /// <summary>Closing the pipe ends the session window (it exits when the service disconnects).</summary>
-    private sealed class Connection(NamedPipeServerStream pipe, Process process) : IUserSessionConnection
+    private sealed class Connection(NamedPipeServerStream pipe, Process process, uint sessionId) : IUserSessionConnection
     {
         public Stream Stream => pipe;
+
+        /// <summary>Still the console session – a switch in progress (no session for a moment) does not count.</summary>
+        public bool IsCurrent
+        {
+            get
+            {
+                var active = ConsoleSessionLauncher.ActiveSessionId;
+                return active == sessionId || active == ConsoleSessionLauncher.NoSession;
+            }
+        }
 
         public async ValueTask DisposeAsync()
         {

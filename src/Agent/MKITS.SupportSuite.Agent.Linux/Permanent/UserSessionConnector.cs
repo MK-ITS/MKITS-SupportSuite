@@ -51,7 +51,7 @@ internal sealed class UserSessionConnector(
             _ = ForwardErrorsAsync(process);
             AgentLog.Write($"session window started for {desktop.User.Name} on {desktop.Display}");
             var stream = new DuplexStream(process.StandardOutput.BaseStream, process.StandardInput.BaseStream);
-            return Task.FromResult<IUserSessionConnection?>(new Connection(process, stream));
+            return Task.FromResult<IUserSessionConnection?>(new Connection(process, stream, () => IsCurrent(session.Id)));
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
@@ -106,10 +106,18 @@ internal sealed class UserSessionConnector(
         }
     }
 
+    /// <summary>
+    /// Whether the graphical session <paramref name="sessionId"/> is still the active one on the seat. Nobody active
+    /// (a switch in progress, the login screen) does not count: a window whose user logged off ends by itself.
+    /// </summary>
+    private bool IsCurrent(string sessionId) => findSession() is not { } active || active.Id == sessionId;
+
     /// <summary>Disposing closes the pipes (the window ends with the session) and stops the process if it lingers.</summary>
-    private sealed class Connection(Process process, Stream stream) : IUserSessionConnection
+    private sealed class Connection(Process process, Stream stream, Func<bool> isCurrent) : IUserSessionConnection
     {
         public Stream Stream => stream;
+
+        public bool IsCurrent => isCurrent();
 
         public async ValueTask DisposeAsync()
         {
