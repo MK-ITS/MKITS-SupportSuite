@@ -14,6 +14,12 @@ namespace MKITS.SupportSuite.Agent.Core.Bridge;
 public interface IUserSessionConnection : IAsyncDisposable
 {
     Stream Stream { get; }
+
+    /// <summary>
+    /// <c>false</c> once another session is the active one at the console or seat (fast user switching): the window
+    /// then shows nothing to whoever sits there now. <c>true</c> while that cannot be told (a switch in progress).
+    /// </summary>
+    bool IsCurrent => true;
 }
 
 /// <summary>Starts the user-session process and connects to it (platform-specific).</summary>
@@ -39,7 +45,8 @@ public interface IUserSessionConnector
 /// <para>
 /// While a session runs without a session window (nobody logged on yet, or the user logged off), the bridge tries again
 /// every <c>userRetryInterval</c> (default 10 s): a user who logs on during the session gets the window – with the
-/// banner of who is connected – and chat, clipboard and files work from then on.
+/// banner of who is connected – and chat, clipboard and files work from then on. At the same interval it checks that
+/// the window still runs in the active session; after a user switch it moves to the new user's session.
 /// </para>
 /// </summary>
 public sealed class UserSessionBridge(
@@ -388,6 +395,13 @@ public sealed class UserSessionBridge(
             using var timer = new PeriodicTimer(_retryInterval);
             while (await timer.WaitForNextTickAsync(_disposed.Token).ConfigureAwait(false) && Volatile.Read(ref _session) == session)
             {
+                if (Volatile.Read(ref _connection) is { IsCurrent: false } stale)
+                {
+                    // Another user is at the screen now: the old window (and what ran in it) goes, a new one comes up
+                    // in the active session, so whoever sits there sees who is connected.
+                    await LoseAsync(stale).ConfigureAwait(false);
+                }
+
                 if (!IsConnected)
                 {
                     await StartAsync().ConfigureAwait(false);
@@ -566,15 +580,25 @@ public sealed class UserSessionBridge(
             // closed, or the user-session process sent garbage: drop it
         }
 
-        if (ReferenceEquals(Volatile.Read(ref _connection), connection))
+        // Not stopped by the service: the user logged off or the process died.
+        await LoseAsync(connection).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The session window <paramref name="connection"/> is gone or no longer wanted while the session goes on: its
+    /// shells and transfers are gone too – tell the viewers, so no terminal or transfer waits for it forever.
+    /// </summary>
+    private async Task LoseAsync(IUserSessionConnection connection)
+    {
+        if (!ReferenceEquals(Volatile.Read(ref _connection), connection))
         {
-            // Not stopped by the service: the user logged off or the process died. Its shells and transfers are gone –
-            // tell the viewers, so no terminal or transfer waits for it forever.
-            var endings = _work.TakeEndings();
-            var context = _context;
-            await StopAsync(sessionGoesOn: true).ConfigureAwait(false);
-            await TellViewersAsync(context, endings).ConfigureAwait(false);
+            return; // already stopped or replaced
         }
+
+        var endings = _work.TakeEndings();
+        var context = _context;
+        await StopAsync(sessionGoesOn: true).ConfigureAwait(false);
+        await TellViewersAsync(context, endings).ConfigureAwait(false);
     }
 
     private async Task TellViewersAsync(ISessionContext? context, IReadOnlyList<(string ViewerId, SessionPayload Payload)> endings)

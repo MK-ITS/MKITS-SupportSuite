@@ -79,7 +79,8 @@ Nobody logged on? On Windows you see the login screen and can sign in; on Linux 
 on X11. Admin terminals work without anybody being logged on (on Linux, every terminal does). Chat, clipboard, file
 transfer and, on Windows, normal terminals need a logged-on user: until someone logs on, a terminal reports "could
 not be started" and a file you send is declined at once. Once somebody logs on, these work within about 10 seconds,
-and the user sees that you are connected (unless the group's policy is *Silent*).
+and the user sees that you are connected (unless the group's policy is *Silent*). The same applies after a user switch:
+the window moves to whoever is at the screen now, and terminals and transfers of the previous user end.
 
 ## 4. Good practice
 

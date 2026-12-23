@@ -274,6 +274,36 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task UserSwitch_WindowMovesToTheActiveSession_AndItsShellsAreReportedEnded()
+    {
+        var connector = new ReconnectingConnector();
+        var bridge = new UserSessionBridge(connector, _fallback, userRetryInterval: TimeSpan.FromMilliseconds(50));
+        bridge.OnSessionAssigned("ACME", ConsentPolicy.Notify);
+        _context.DisplayNames["v1"] = "Sam Supporter";
+
+        var first = await connector.Next().WaitAsync(Timeout);
+        using var firstClient = new BridgeClient(first, new RecordingUi(answer: true), []);
+        var firstRun = firstClient.RunAsync(CancellationToken.None);
+        await Eventually(() => bridge.IsConnected);
+        await bridge.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await bridge.HandleAsync(_context, "v1", new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s1" } }, CancellationToken.None);
+
+        connector.ActiveConnection = 2; // another user is at the console now
+        var second = await connector.Next().WaitAsync(Timeout);
+        await firstRun.WaitAsync(Timeout); // the old window was closed
+        using var secondClient = new BridgeClient(second, new RecordingUi(answer: true), []);
+        var secondRun = secondClient.RunAsync(CancellationToken.None);
+
+        await Eventually(() => secondClient.ReadyViewerIds.Contains("v1"));
+        var exit = Assert.Single(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.ShellExit).Payload.ShellExit;
+        Assert.Equal(("s1", 129), (exit.ShellId, exit.ExitCode));
+
+        await bridge.DisposeAsync();
+        await secondRun.WaitAsync(Timeout);
+        await connector.DisposeAsync();
+    }
+
+    [Fact]
     public async Task SessionOver_NoMoreAttemptsToStartTheWindow()
     {
         _connector.Available = false;
@@ -568,6 +598,10 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     {
         private readonly System.Threading.Channels.Channel<Stream> _clients = System.Threading.Channels.Channel.CreateUnbounded<Stream>();
         private readonly ConcurrentBag<IDisposable> _resources = [];
+        private int _connections;
+
+        /// <summary>Number (from 1) of the connection whose session is the active one; 0: every connection is.</summary>
+        public int ActiveConnection { get; set; }
 
         public Task<Stream> Next() => _clients.Reader.ReadAsync().AsTask();
 
@@ -582,7 +616,8 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
             _resources.Add(client);
             _resources.Add(server);
             _clients.Writer.TryWrite(client.GetStream());
-            return new ServerSide(server);
+            var number = Interlocked.Increment(ref _connections);
+            return new ServerSide(server, () => ActiveConnection == 0 || ActiveConnection == number);
         }
 
         public ValueTask DisposeAsync()
@@ -595,9 +630,11 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
             return ValueTask.CompletedTask;
         }
 
-        private sealed class ServerSide(TcpClient server) : IUserSessionConnection
+        private sealed class ServerSide(TcpClient server, Func<bool> isCurrent) : IUserSessionConnection
         {
             public Stream Stream { get; } = server.GetStream();
+
+            public bool IsCurrent => isCurrent();
 
             public ValueTask DisposeAsync()
             {

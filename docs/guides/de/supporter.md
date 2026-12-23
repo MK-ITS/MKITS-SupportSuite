@@ -85,7 +85,9 @@ Anmeldebildschirm, wenn er unter X11 läuft. Admin-Terminals funktionieren auch 
 Linux alle Terminals). Chat, Zwischenablage, Dateiübertragung und unter Windows normale Terminals brauchen einen
 angemeldeten Benutzer: Bis sich jemand anmeldet, meldet ein Terminal „konnte nicht gestartet werden“ und eine
 gesendete Datei wird sofort abgelehnt. Sobald sich jemand anmeldet, funktioniert das nach etwa 10 Sekunden, und der
-Benutzer sieht, dass Sie verbunden sind (außer bei der Richtlinie *Still*).
+Benutzer sieht, dass Sie verbunden sind (außer bei der Richtlinie *Still*). Dasselbe gilt nach einem Benutzerwechsel:
+Das Sitzungsfenster wechselt zu dem, der jetzt am Bildschirm sitzt; Terminals und Übertragungen des vorherigen
+Benutzers enden.
 
 ## 4. Gute Praxis
 
