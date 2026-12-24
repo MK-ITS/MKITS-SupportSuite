@@ -56,12 +56,14 @@ public sealed partial class ServerUpdateCheck(
             return null;
         }
 
+        var latestText = latest.ToString();
+        var currentText = _current.ToString();
         await auditLog.WriteAsync(new AuditEntry(
             AuditEventTypes.ServerUpdateAvailable, AuditActorType.System,
-            Details: new Dictionary<string, string?> { [VersionKey] = latest.ToString(), ["current"] = _current.ToString() }),
+            Details: new Dictionary<string, string?> { [VersionKey] = latestText, ["current"] = currentText }),
             cancellationToken).ConfigureAwait(false);
-        notifications?.Enqueue(AdminNotification.ServerUpdateAvailable(latest.ToString(), _current.ToString(), ReleasePage(latest)));
-        LogUpdateAvailable(logger, latest.ToString(), _current.ToString());
+        notifications?.Enqueue(AdminNotification.ServerUpdateAvailable(latestText, currentText, ReleasePage(latest)));
+        LogUpdateAvailable(logger, latestText, currentText);
         return latest;
     }
 
@@ -78,7 +80,7 @@ public sealed partial class ServerUpdateCheck(
             catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 // Offline, blocked by a firewall, rate limited, a timeout: next day. Never stops the server.
-                LogCheckFailed(logger, ex.Message);
+                LogCheckFailed(logger, ex);
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
@@ -93,7 +95,7 @@ public sealed partial class ServerUpdateCheck(
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            LogCheckFailed(logger, $"HTTP {(int)response.StatusCode}");
+            LogFeedRefused(logger, (int)response.StatusCode);
             return null;
         }
 
@@ -149,6 +151,9 @@ public sealed partial class ServerUpdateCheck(
     [LoggerMessage(Level = LogLevel.Information, Message = "A newer server release is available: {Latest} (running {Current})")]
     private static partial void LogUpdateAvailable(ILogger logger, string latest, string current);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Checking for a newer server release failed ({Reason}); trying again tomorrow. Set Mkits:Updates:CheckForServerUpdates=false where the server must not reach the internet")]
-    private static partial void LogCheckFailed(ILogger logger, string reason);
+    [LoggerMessage(Level = LogLevel.Information, Message = "The release feed answered with HTTP {Status}; trying again tomorrow")]
+    private static partial void LogFeedRefused(ILogger logger, int status);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Checking for a newer server release failed; trying again tomorrow. Set Mkits:Updates:CheckForServerUpdates=false where the server must not reach the internet")]
+    private static partial void LogCheckFailed(ILogger logger, Exception exception);
 }
