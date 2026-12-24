@@ -441,4 +441,9 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="StepUp_Confirm" xml:space="preserve"><value>Bestätigen</value></data>
   <data name="StepUp_Cancel" xml:space="preserve"><value>Abbrechen</value></data>
   <data name="StepUp_Error" xml:space="preserve"><value>Der Code ist ungültig (jeder Code gilt nur einmal). Bitte warten Sie auf den nächsten.</value></data>
+  <data name="Devices_PendingNotice" xml:space="preserve"><value>{0} Gerät(e) warten auf Freigabe.</value></data>
+  <data name="Devices_ShowPending" xml:space="preserve"><value>Anzeigen</value></data>
+  <data name="Devices_FilterStatus_All" xml:space="preserve"><value>Alle</value></data>
+  <data name="Devices_FilterCount" xml:space="preserve"><value>{0} von {1}</value></data>
+  <data name="Devices_NoMatch" xml:space="preserve"><value>Kein Gerät passt zur Suche.</value></data>
 </root>

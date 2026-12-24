@@ -441,4 +441,9 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="StepUp_Confirm" xml:space="preserve"><value>Confirm</value></data>
   <data name="StepUp_Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="StepUp_Error" xml:space="preserve"><value>The code is not valid (each code works only once). Please wait for the next one.</value></data>
+  <data name="Devices_PendingNotice" xml:space="preserve"><value>{0} device(s) awaiting approval.</value></data>
+  <data name="Devices_ShowPending" xml:space="preserve"><value>Show them</value></data>
+  <data name="Devices_FilterStatus_All" xml:space="preserve"><value>All</value></data>
+  <data name="Devices_FilterCount" xml:space="preserve"><value>{0} of {1}</value></data>
+  <data name="Devices_NoMatch" xml:space="preserve"><value>No device matches the search.</value></data>
 </root>
