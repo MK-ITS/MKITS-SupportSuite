@@ -24,7 +24,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - Ad-hoc sessions with single-use 8-digit codes (10 minutes), customer portal with client download, several supporters
   per session.
 - Installed devices: enrollment tokens, device groups with permissions and consent policies, online status, update
-  distribution.
+  distribution; the admin device list can be searched and filtered, and Admins get an e-mail when devices await
+  approval (at most one per 10 minutes); names reported by agents are stored without control or format characters.
 - Relay with end-to-end encryption (ECDH P-256, HKDF, AES-256-GCM), security code for comparison, per-channel
   permission checks.
 - Tamper-evident audit log with CSV export, health endpoints, Prometheus metrics (`/metrics`).

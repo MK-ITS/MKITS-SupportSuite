@@ -177,7 +177,7 @@ Mkits__Smtp__Password=…               # better: Docker secret / .env with chmo
 Mkits__Smtp__From=MKITS Support <mkits@example.com>
 ```
 
-Notifications are sent to every active Admin with an e-mail address, in the Admin's UI language. Currently: automatic IP bans. Planned: new devices pending approval, failed integrity check, server update available. At most `Mkits__Smtp__MaxNotificationsPerHour` (default 20) e-mails per hour are sent, so an attack cannot flood your mailbox.
+Notifications are sent to every active Admin with an e-mail address, in the Admin's UI language. Currently: automatic IP bans and devices awaiting approval (at most one e-mail per 10 minutes, with the number of all waiting devices – a roll-out does not send hundreds). Planned: failed integrity check, server update available. At most `Mkits__Smtp__MaxNotificationsPerHour` (default 20) e-mails per hour are sent, so an attack cannot flood your mailbox.
 
 ## 9. Audit log and recordings
 

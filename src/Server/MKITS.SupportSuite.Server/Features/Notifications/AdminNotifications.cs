@@ -20,6 +20,11 @@ public sealed record AdminNotification(string SubjectKey, string BodyKey, IReadO
         "Mail_IpBanned_Subject",
         "Mail_IpBanned_Body",
         [network, reason, expiresAt?.ToString("u", CultureInfo.InvariantCulture) ?? "∞"]);
+
+    public static AdminNotification DeviceAwaitingApproval(string deviceName, string groupName, int waiting) => new(
+        "Mail_DeviceAwaitingApproval_Subject",
+        "Mail_DeviceAwaitingApproval_Body",
+        [deviceName, groupName, waiting.ToString(CultureInfo.InvariantCulture)]);
 }
 
 /// <summary>Non-blocking hand-over of notifications; delivery happens in the background.</summary>

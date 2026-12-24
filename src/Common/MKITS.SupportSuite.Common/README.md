@@ -10,6 +10,7 @@ Code shared by the server, the agents and the native viewer. No dependencies on 
 | `Viewer` | `ViewerLaunchLink`: the `mkits-viewer://` link that starts the native viewer (ADR-0032) – built by the server, parsed and validated by the viewer |
 | `Files` | `TransferFiles`: rules for received files shared by the agents and the native viewer – name sanitizing, transfer ids, chunk and size limits, never overwriting |
 | `Imaging` | `JpegHeader`: reads a JPEG's size from its header without decoding (limits against decompression bombs) – used by the native viewer and for recording stills the agent service gets from the user's session |
+| `Text` | `DisplayText`: cleans text another party reports (machine and OS names) – no control or format characters, cut without splitting a character |
 | `Sessions` | session code format, ad-hoc client file names (code and host in the name) |
 | `ProductInfo.cs` | product name and version |
 
