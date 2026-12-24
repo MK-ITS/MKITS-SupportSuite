@@ -104,9 +104,15 @@ public sealed class HistoryRetentionTests : IDisposable
         Assert.Equal(0, (await retention.DeleteExpiredAsync(CancellationToken.None)).AuditEntries);
         Assert.Single(outbox.Items);
 
-        // After the hold the configured retention goes on: personal data is not kept forever.
-        _time.Advance(HistoryRetention.EvidenceHold);
-        Assert.True((await retention.DeleteExpiredAsync(CancellationToken.None)).AuditEntries > 0);
+        // A restart (a new instance) neither repeats the e-mail nor restarts the hold: the report is in the audit log.
+        var restarted = Create(new HistoryOptions(), outbox);
+        _time.Advance(HistoryRetention.AuditInterval);
+        Assert.Equal(0, (await restarted.DeleteExpiredAsync(CancellationToken.None)).AuditEntries);
+        Assert.Single(outbox.Items);
+
+        // After the hold – counted from the first report – the configured retention goes on: personal data is not kept forever.
+        _time.Advance(HistoryRetention.EvidenceHold - (2 * HistoryRetention.AuditInterval));
+        Assert.True((await restarted.DeleteExpiredAsync(CancellationToken.None)).AuditEntries > 0);
     }
 
     [Fact]

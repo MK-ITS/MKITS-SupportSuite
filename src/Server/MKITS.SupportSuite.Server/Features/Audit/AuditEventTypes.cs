@@ -60,4 +60,7 @@ public static class AuditEventTypes
 
     /// <summary>Entries older than the retention period were deleted; names the hash the remaining chain starts from.</summary>
     public const string AuditPurged = "audit.purged";
+
+    /// <summary>The daily check found the chain damaged; also the durable start of the evidence hold (ADR-0035).</summary>
+    public const string AuditIntegrityFailed = "audit.integrity_failed";
 }

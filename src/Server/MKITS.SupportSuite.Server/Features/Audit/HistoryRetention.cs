@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MKITS.SupportSuite.Server.Features.Notifications;
@@ -60,9 +61,9 @@ public sealed partial class HistoryRetention(
     /// <summary>How long old audit entries are kept after damage was found, so the evidence can be secured.</summary>
     internal static readonly TimeSpan EvidenceHold = TimeSpan.FromDays(30);
 
+    private const string FirstInvalidKey = "first_invalid_id";
+
     private DateTimeOffset? _lastAuditPass;
-    private long? _reportedDamage; // first invalid entry already reported
-    private DateTimeOffset _damageFound;
 
     /// <summary>One pass. Returns the numbers of deleted audit entries, sessions and IP bans.</summary>
     public async Task<(int AuditEntries, int Sessions, int IpBans)> DeleteExpiredAsync(CancellationToken cancellationToken)
@@ -106,28 +107,49 @@ public sealed partial class HistoryRetention(
     }
 
     /// <summary>
-    /// Checks the audit chain and reports damage (log always, e-mail once per damaged spot). Returns whether old audit
-    /// entries may be deleted: the chain is intact, or the evidence hold for the damage has passed.
+    /// Checks the audit chain and reports damage: logged every time; recorded in the audit log and e-mailed once per
+    /// damaged spot. The audit record is the durable start of the evidence hold, so a restart neither repeats the e-mail
+    /// nor restarts the hold. Returns whether old audit entries may be deleted: the chain is intact, or the hold is over.
     /// </summary>
     private async Task<bool> CheckIntegrityAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         var result = await auditLog.VerifyAsync(cancellationToken).ConfigureAwait(false);
         if (result.IsValid)
         {
-            _reportedDamage = null;
             return true;
         }
 
-        if (_reportedDamage != result.FirstInvalidId)
+        var spot = result.FirstInvalidId?.ToString(CultureInfo.InvariantCulture) ?? "?";
+        var found = await WhenReportedAsync(spot, cancellationToken).ConfigureAwait(false);
+        if (found is null)
         {
-            _reportedDamage = result.FirstInvalidId;
-            _damageFound = now;
+            found = now;
+            await auditLog.WriteAsync(new AuditEntry(
+                AuditEventTypes.AuditIntegrityFailed, AuditActorType.System,
+                Details: new Dictionary<string, string?>
+                {
+                    [FirstInvalidKey] = spot,
+                    ["checked_entries"] = result.CheckedEntries.ToString(CultureInfo.InvariantCulture),
+                }),
+                cancellationToken).ConfigureAwait(false);
             notifications?.Enqueue(AdminNotification.AuditIntegrityFailed(result.FirstInvalidId));
         }
 
-        var holdUntil = _damageFound + EvidenceHold;
+        var holdUntil = found.Value + EvidenceHold;
         LogChainDamaged(logger, result.FirstInvalidId, result.CheckedEntries, holdUntil);
         return now >= holdUntil;
+    }
+
+    /// <summary>When this damaged spot was first reported (its audit record), or <c>null</c>.</summary>
+    private async Task<DateTimeOffset?> WhenReportedAsync(string spot, CancellationToken cancellationToken)
+    {
+        var marker = $"\"{FirstInvalidKey}\":\"{spot}\"";
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var reports = await db.AuditEvents.AsNoTracking()
+            .Where(e => e.EventType == AuditEventTypes.AuditIntegrityFailed && e.Details != null && e.Details.Contains(marker))
+            .Select(e => e.Timestamp)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return reports.Count == 0 ? null : reports.Min(); // DateTimeOffset cannot be ordered by SQLite
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

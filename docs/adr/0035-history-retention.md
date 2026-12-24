@@ -27,7 +27,8 @@ keep forever. An hourly job deletes:
 
 - audit entries older than the period, once a day, after checking the whole chain (also with `0`) – the purge entry is
   written *before* the deletion, so a failed deletion leaves a whole chain and is retried. If the check fails, the job
-  logs an error, e-mails the Admins once per damaged spot and deletes no audit entries for 30 days, so the evidence can
+  logs an error, records `audit.integrity_failed` and e-mails the Admins once per damaged spot (the record is the durable
+  start of the hold, so restarts neither repeat nor extend it) and deletes no audit entries for 30 days, so the evidence can
   be exported (amended 2026-12-24 – before, retention could silently erase tampered entries once they were old);
 - ended sessions that ended before the period, unless a recording still names them (recordings keep their own period);
 - IP bans that expired or were lifted before the period (active and permanent bans stay).
