@@ -26,5 +26,9 @@ public sealed class DisplayTextTests
         Assert.Equal("abcd", DisplayText.Clean("abcd🙂", 5)); // the emoji takes two UTF-16 units: not cut in half
         Assert.Equal("ab", DisplayText.Clean("ab   cdef", 4)); // no trailing space after the cut
         Assert.Equal(10, DisplayText.Clean(new string('x', 100_000), 10)!.Length);
+
+        // Only the kept text counts: a long run of white space or removed characters before it does not hide it.
+        Assert.Equal("PC-1", DisplayText.Clean(new string(' ', 100) + "PC-1", 100));
+        Assert.Equal("PC-1", DisplayText.Clean(new string('\u202E', 500) + "PC-1", 100));
     }
 }

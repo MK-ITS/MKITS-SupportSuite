@@ -22,30 +22,30 @@ public static class DisplayText
             return null;
         }
 
-        var builder = new StringBuilder(value.Length);
+        // Only the kept text counts towards the limit: leading white space and removed characters are skipped, and a
+        // hostile input of any length costs at most maxLength + 2 units of memory.
+        var builder = new StringBuilder(Math.Min(value.Length, maxLength + 2));
         foreach (var rune in value.EnumerateRunes()) // by code point: format characters outside the BMP too
         {
-            if (Rune.IsControl(rune) || Rune.GetUnicodeCategory(rune) == UnicodeCategory.Format)
+            var kept = Rune.IsControl(rune) || Rune.GetUnicodeCategory(rune) == UnicodeCategory.Format ? new Rune(' ') : rune;
+            if (builder.Length == 0 && Rune.IsWhiteSpace(kept))
             {
-                builder.Append(' ');
                 continue;
             }
 
-            if (builder.Length + rune.Utf16SequenceLength > maxLength + 64)
+            builder.Append(kept.ToString());
+            if (builder.Length > maxLength)
             {
-                break; // enough to fill maxLength after trimming
+                break; // more than fits: cut below
             }
-
-            builder.Append(rune.ToString());
         }
 
-        var cleaned = builder.ToString().Trim();
-        if (cleaned.Length > maxLength)
+        if (builder.Length > maxLength)
         {
-            var cut = char.IsHighSurrogate(cleaned[maxLength - 1]) ? maxLength - 1 : maxLength;
-            cleaned = cleaned[..cut].TrimEnd();
+            builder.Length = char.IsHighSurrogate(builder[maxLength - 1]) ? maxLength - 1 : maxLength;
         }
 
+        var cleaned = builder.ToString().TrimEnd();
         return cleaned.Length == 0 ? null : cleaned;
     }
 }
