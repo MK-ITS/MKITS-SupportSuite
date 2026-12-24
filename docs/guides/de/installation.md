@@ -167,6 +167,8 @@ Entfernen Sie eine kopierte Datei wieder, um zur mitgelieferten Version zurückz
 
 ## 9. Updates
 
+Der Server prüft einmal täglich, ob es eine neuere Version gibt, und schreibt den Admins eine E-Mail (Abschnitt 8 des Administrationshandbuchs; `Mkits__Updates__CheckForServerUpdates=false` schaltet das ab, z. B. ohne Internetzugang).
+
 ```bash
 cd /opt/mkits
 # vorher sichern (Abschnitt 10)

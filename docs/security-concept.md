@@ -85,6 +85,7 @@
 ## 8. Privacy
 
 - Data minimization: only metadata needed for operation and audit is stored.
-- Retention defaults: audit log 365 days, recordings 30 days, failed-attempt records 30 days – all configurable.
+- Retention defaults: audit log, ended sessions and expired IP bans 90 days (ADR-0035), recordings 30 days – configurable; failed attempts are counted in memory only (10-minute window).
+- Outbound: besides e-mail, the server only asks the GitHub release feed once a day for a newer version (version only, no user data; `Mkits:Updates:CheckForServerUpdates`, on by default – decided by the owner).
 - Recording is visible to all participants before and during the session.
 - The operator is the data controller; the admin guide lists what is stored (see [guides](guides/en/administration.md)).

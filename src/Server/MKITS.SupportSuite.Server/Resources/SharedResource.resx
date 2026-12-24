@@ -458,4 +458,10 @@ Approve or remove them under Administration → Devices. Further enrollments wit
 For 30 days, old audit entries are not deleted, so the evidence is kept. Then retention goes on as configured.
 
 Export the audit log now (Audit log → Export CSV), compare it with your backups and check who had access to the server and its database. The check result is also shown under Audit log → Verify integrity.</value></data>
+  <data name="Mail_ServerUpdate_Subject" xml:space="preserve"><value>MKITS-SupportSuite: version {0} is available</value></data>
+  <data name="Mail_ServerUpdate_Body" xml:space="preserve"><value>A newer server version is available: {0} (this server runs {1}).
+
+Release notes: {2}
+
+Update as described in the installation guide (pull the new image and restart the container); back up the data volume first. Installed agents follow automatically.</value></data>
 </root>

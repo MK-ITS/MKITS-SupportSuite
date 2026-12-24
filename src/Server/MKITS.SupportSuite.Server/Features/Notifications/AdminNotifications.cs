@@ -26,6 +26,11 @@ public sealed record AdminNotification(string SubjectKey, string BodyKey, IReadO
         "Mail_DeviceAwaitingApproval_Body",
         [deviceName, groupName, waiting.ToString(CultureInfo.InvariantCulture)]);
 
+    public static AdminNotification ServerUpdateAvailable(string latest, string current, string releasePage) => new(
+        "Mail_ServerUpdate_Subject",
+        "Mail_ServerUpdate_Body",
+        [latest, current, releasePage]);
+
     public static AdminNotification AuditIntegrityFailed(long? firstInvalidId) => new(
         "Mail_AuditIntegrityFailed_Subject",
         "Mail_AuditIntegrityFailed_Body",
