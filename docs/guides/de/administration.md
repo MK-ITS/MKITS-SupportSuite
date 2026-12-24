@@ -177,7 +177,7 @@ Mkits__Smtp__Password=…               # besser: Docker-Secret / .env mit chmod
 Mkits__Smtp__From=MKITS Support <mkits@example.com>
 ```
 
-Benachrichtigungen gehen an jeden aktiven Admin mit E-Mail-Adresse, in dessen Oberflächensprache. Derzeit: automatische IP-Sperren. Geplant: neue Geräte warten auf Freigabe, fehlgeschlagene Integritätsprüfung, Server-Update verfügbar. Es werden höchstens `Mkits__Smtp__MaxNotificationsPerHour` (Standard 20) E-Mails pro Stunde versendet, damit ein Angriff Ihr Postfach nicht flutet.
+Benachrichtigungen gehen an jeden aktiven Admin mit E-Mail-Adresse, in dessen Oberflächensprache. Derzeit: automatische IP-Sperren und Geräte, die auf Freigabe warten (höchstens eine E-Mail pro 10 Minuten mit der Zahl aller wartenden Geräte – ein Rollout verschickt nicht Hunderte). Geplant: fehlgeschlagene Integritätsprüfung, Server-Update verfügbar. Es werden höchstens `Mkits__Smtp__MaxNotificationsPerHour` (Standard 20) E-Mails pro Stunde versendet, damit ein Angriff Ihr Postfach nicht flutet.
 
 ## 9. Audit-Log und Aufzeichnungen
 

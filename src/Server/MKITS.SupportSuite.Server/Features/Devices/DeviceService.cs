@@ -5,9 +5,11 @@ using System.Net;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using MKITS.SupportSuite.Common.Protocol;
+using MKITS.SupportSuite.Common.Text;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.Identity;
 using MKITS.SupportSuite.Server.Features.IpBans;
+using MKITS.SupportSuite.Server.Features.Notifications;
 using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
 
@@ -55,8 +57,14 @@ public sealed class DeviceService(
     IpBanService ipBans,
     IAuditLog auditLog,
     TimeProvider timeProvider,
-    AccessChanges? accessChanges = null)
+    AccessChanges? accessChanges = null,
+    IAdminNotificationOutbox? notifications = null)
 {
+    /// <summary>At most one "awaiting approval" e-mail per interval: a roll-out enrolls many devices at once.</summary>
+    internal static readonly TimeSpan ApprovalNoticeInterval = TimeSpan.FromMinutes(10);
+
+    private long _lastApprovalNotice; // UTC ticks
+
     public const string ErrorNameRequired = "Devices_Error_NameRequired";
     public const string ErrorNameTaken = "Devices_Error_NameTaken";
     public const string ErrorGroupNotEmpty = "Devices_Error_GroupNotEmpty";
@@ -358,7 +366,29 @@ public sealed class DeviceService(
             TargetType: "group", TargetId: group.Id.ToString(),
             Details: new Dictionary<string, string?> { ["name"] = device.Name, ["status"] = device.Status.ToString(), ["token_id"] = tokenEntity!.Id.ToString() }),
             cancellationToken).ConfigureAwait(false);
+        if (device.Status == DeviceStatus.PendingApproval)
+        {
+            await NotifyAwaitingApprovalAsync(db, device, group.Name, now, cancellationToken).ConfigureAwait(false);
+        }
+
         return new EnrollResult(device.Id, device.Status, null);
+    }
+
+    /// <summary>
+    /// Tells the Admins that a device waits for approval – at most once per <see cref="ApprovalNoticeInterval"/>, with
+    /// the number of all waiting devices, so a roll-out of hundreds of devices sends one e-mail, not hundreds.
+    /// </summary>
+    private async Task NotifyAwaitingApprovalAsync(MkitsDbContext db, Device device, string groupName, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var last = Interlocked.Read(ref _lastApprovalNotice);
+        if (notifications is null || now.UtcTicks - last < ApprovalNoticeInterval.Ticks
+            || Interlocked.CompareExchange(ref _lastApprovalNotice, now.UtcTicks, last) != last)
+        {
+            return;
+        }
+
+        var waiting = await db.Devices.CountAsync(d => d.Status == DeviceStatus.PendingApproval, cancellationToken).ConfigureAwait(false);
+        notifications.Enqueue(AdminNotification.DeviceAwaitingApproval(device.Name, groupName, waiting));
     }
 
     /// <summary>
@@ -577,14 +607,6 @@ public sealed class DeviceService(
     private Task AuditAsync(string type, Guid actorId, string targetType, Guid targetId, Dictionary<string, string?> details, CancellationToken cancellationToken) =>
         auditLog.WriteAsync(new AuditEntry(type, AuditActorType.User, ActorId: actorId.ToString(), TargetType: targetType, TargetId: targetId.ToString(), Details: details), cancellationToken);
 
-    private static string? Clean(string? value, int maxLength)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return null;
-        }
-
-        var trimmed = value.Trim();
-        return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
-    }
+    /// <summary>Names and descriptions – from Admins and from agents – without control or format characters.</summary>
+    private static string? Clean(string? value, int maxLength) => DisplayText.Clean(value, maxLength);
 }

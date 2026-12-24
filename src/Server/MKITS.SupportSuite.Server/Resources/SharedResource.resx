@@ -446,4 +446,10 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Devices_FilterStatus_All" xml:space="preserve"><value>All</value></data>
   <data name="Devices_FilterCount" xml:space="preserve"><value>{0} of {1}</value></data>
   <data name="Devices_NoMatch" xml:space="preserve"><value>No device matches the search.</value></data>
+  <data name="Mail_DeviceAwaitingApproval_Subject" xml:space="preserve"><value>MKITS-SupportSuite: device {0} awaiting approval</value></data>
+  <data name="Mail_DeviceAwaitingApproval_Body" xml:space="preserve"><value>The device {0} enrolled in the group {1} and waits for your approval.
+
+Devices awaiting approval: {2}
+
+Approve or remove them under Administration → Devices. Further enrollments within 10 minutes are not mailed separately.</value></data>
 </root>

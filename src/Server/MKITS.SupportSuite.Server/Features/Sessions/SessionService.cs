@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Sessions;
+using MKITS.SupportSuite.Common.Text;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.Devices;
 using MKITS.SupportSuite.Server.Features.Identity;
@@ -174,7 +175,7 @@ public sealed class SessionService(
             Status = SessionStatus.WaitingForAgent,
             OwnerUserId = ownerUserId,
             DeviceId = deviceId,
-            AgentMachineName = Truncate(deviceName, 100),
+            AgentMachineName = DisplayText.Clean(deviceName, 100),
             Recorded = recorded,
             CreatedAt = now,
         };
@@ -229,7 +230,7 @@ public sealed class SessionService(
 
         var now = timeProvider.GetUtcNow();
         var sessionId = lookup.SessionId!.Value;
-        var machineName = Truncate(agent.MachineName, 100);
+        var machineName = DisplayText.Clean(agent.MachineName, 100); // reported by the customer's client: shown to supporters
         var ip = agent.Address is null ? null : IpNetworks.Normalize(agent.Address).ToString();
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);

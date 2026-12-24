@@ -108,6 +108,58 @@ public sealed class DeviceServiceTests : IDisposable
         Assert.Equal(DevicePermissions.All, await _service.GetPermissionsAsync(_admin, isAdmin: true, result.DeviceId.Value));
     }
 
+    [Fact]
+    public async Task Enroll_AwaitingApproval_TellsTheAdmins_OncePerRollOut()
+    {
+        var outbox = new RecordingNotificationOutbox();
+        var service = new DeviceService(_database, _ipBans, _auditLog, _time, notifications: outbox);
+        var strict = (await service.CreateGroupAsync(_admin, "Strict", null, DeviceConsentPolicy.Ask, requireApproval: true)).Id!.Value;
+        var open = (await service.CreateGroupAsync(_admin, "Open", null, DeviceConsentPolicy.Ask, requireApproval: false)).Id!.Value;
+        var strictToken = (await service.CreateTokenAsync(_admin, strict, null, TimeSpan.FromDays(1), 10))!;
+        var openToken = (await service.CreateTokenAsync(_admin, open, null, TimeSpan.FromDays(1), 10))!;
+
+        await EnrollWithNewKeyAsync(service, openToken.Token, "OPEN-1"); // active right away: nothing to approve
+        Assert.Empty(outbox.Items);
+
+        // A roll-out: three devices within minutes – one e-mail.
+        await EnrollWithNewKeyAsync(service, strictToken.Token, "PC-1");
+        _time.Advance(TimeSpan.FromMinutes(2));
+        await EnrollWithNewKeyAsync(service, strictToken.Token, "PC-2");
+        await EnrollWithNewKeyAsync(service, strictToken.Token, "PC-3");
+        var first = Assert.Single(outbox.Items);
+        Assert.Equal("Mail_DeviceAwaitingApproval_Subject", first.SubjectKey);
+        Assert.Equal("PC-1|Strict|1", string.Join('|', first.Arguments));
+
+        // Later enrollments are mailed again, with all devices that are still waiting.
+        _time.Advance(DeviceService.ApprovalNoticeInterval);
+        await EnrollWithNewKeyAsync(service, strictToken.Token, "PC-4");
+        Assert.Equal(2, outbox.Items.Count);
+        Assert.Equal("PC-4|Strict|4", string.Join('|', outbox.Items.Last().Arguments));
+    }
+
+    [Fact]
+    public async Task Enroll_MachineNameWithControlOrFormatCharacters_IsCleaned()
+    {
+        var groupId = await CreateGroupAsync();
+        var token = (await _service.CreateTokenAsync(_admin, groupId, null, TimeSpan.FromDays(1), 1))!;
+
+        // A line break (e-mail subject) and a right-to-left override ("PC-\u202Etxt.exe" shows as "PC-exe.txt").
+        var info = Info with { MachineName = "PC-\r\nBcc: x\u202Etxt.exe", OsName = "Windows\u0000 11" };
+        var result = await _service.EnrollAsync(token.Token, PublicKey(), info, Agent);
+
+        await using var db = _database.CreateDbContext();
+        var device = await db.Devices.SingleAsync(d => d.Id == result.DeviceId);
+        Assert.Equal("PC-  Bcc: x txt.exe", device.Name);
+        Assert.Equal("Windows  11", device.OsName);
+    }
+
+    private static async Task EnrollWithNewKeyAsync(DeviceService service, string token, string name)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var result = await service.EnrollAsync(token, key.ExportSubjectPublicKeyInfo(), Info with { MachineName = name }, Agent);
+        Assert.Null(result.ErrorCode);
+    }
+
     [Theory]
     [InlineData("expired")]
     [InlineData("revoked")]

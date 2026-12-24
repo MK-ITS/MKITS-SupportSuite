@@ -446,4 +446,10 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Devices_FilterStatus_All" xml:space="preserve"><value>Alle</value></data>
   <data name="Devices_FilterCount" xml:space="preserve"><value>{0} von {1}</value></data>
   <data name="Devices_NoMatch" xml:space="preserve"><value>Kein Gerät passt zur Suche.</value></data>
+  <data name="Mail_DeviceAwaitingApproval_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Gerät {0} wartet auf Freigabe</value></data>
+  <data name="Mail_DeviceAwaitingApproval_Body" xml:space="preserve"><value>Das Gerät {0} hat sich in der Gruppe {1} registriert und wartet auf Ihre Freigabe.
+
+Geräte, die auf Freigabe warten: {2}
+
+Geben Sie sie unter Administration → Geräte frei oder entfernen Sie sie. Weitere Registrierungen innerhalb von 10 Minuten werden nicht einzeln gemeldet.</value></data>
 </root>
