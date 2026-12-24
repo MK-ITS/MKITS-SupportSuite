@@ -153,7 +153,7 @@ public sealed class DeviceServiceTests : IDisposable
         Assert.Equal("Windows  11", device.OsName);
     }
 
-    private async Task EnrollWithNewKeyAsync(DeviceService service, string token, string name)
+    private static async Task EnrollWithNewKeyAsync(DeviceService service, string token, string name)
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var result = await service.EnrollAsync(token, key.ExportSubjectPublicKeyInfo(), Info with { MachineName = name }, Agent);
