@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Runtime.InteropServices;
+using MKITS.SupportSuite.Agent.Core.Devices;
 using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Agent.Windows.UI;
 using MKITS.SupportSuite.Common.Protocol.V0;
@@ -56,6 +57,13 @@ internal static class Program
             return 1;
         }
 
+        if (!ServerAddress.IsPermitted(options.ServerUri))
+        {
+            // A renamed file or a shortcut with --server: this build only connects to its own servers (or needs https).
+            MessageBox.Show(UiText.Format("Error_ServerNotAllowed", options.ServerUri.Host), UiText.Get("App_Title"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+
         Application.Run(new MainForm(options));
         return 0;
     }
@@ -87,7 +95,7 @@ internal static class Program
             return null;
         }
 
-        return new AgentSessionOptions { ServerUri = uri, Code = code, Machine = Machine(), Platform = "windows" };
+        return new AgentSessionOptions { ServerUri = uri, Code = code, Machine = Machine(), Platform = "windows" }; // checked in Main
     }
 
     private static string? Value(string[] args, string name)

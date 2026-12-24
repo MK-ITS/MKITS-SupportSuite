@@ -4,6 +4,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using MKITS.SupportSuite.Agent.Core.Devices;
 using MKITS.SupportSuite.Common.Sessions;
 
 namespace MKITS.SupportSuite.Agent.Linux.Gui;
@@ -68,7 +69,8 @@ internal sealed class ConnectWindow : Window
             value = "https://" + value;
         }
 
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps || !AdHocClientFileName.IsValidHost(uri.Host))
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps || !AdHocClientFileName.IsValidHost(uri.Host)
+            || !ServerAddress.IsPermitted(uri))
         {
             return null;
         }

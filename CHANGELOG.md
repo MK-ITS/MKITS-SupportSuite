@@ -78,6 +78,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 ### Windows client and agent
 
 - Single EXE for ad-hoc sessions (no installation) and as installed service.
+- Windows and Linux clients connect only via https (http just for `localhost`); builds for one support provider
+  (`MkitsAllowedServers`, `docker build --build-arg MKITS_ALLOWED_SERVERS=…`) accept only its server hosts, so a
+  renamed signed client cannot be pointed at another server.
 - Screen capture with DXGI Desktop Duplication (GDI fallback), H.264 via Media Foundation, secure desktop and lock
   screen in administrator mode or as service, Ctrl+Alt+Del.
 - PowerShell and SYSTEM terminals, files, clipboard; signed automatic updates with rollback.

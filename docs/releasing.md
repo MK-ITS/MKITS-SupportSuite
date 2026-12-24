@@ -39,7 +39,10 @@ is for checking (hashes, attestations) and for distributing clients outside the 
 3. **Package visibility**: after the first publish, set the package `mkits-supportsuite-server` to *public*
    (*Packages → Package settings*) so that servers can pull it without logging in.
 4. Optional: **Authenticode certificate** for the Windows EXE (ADR-0009). Until then SmartScreen warns; signed builds can
-   be placed in `/data/agents/windows-x64/` on the server (see the installation guide).
+   be placed in `/data/agents/windows-x64/` on the server (see the installation guide). A client signed with your
+   certificate should be built for your servers only – `dotnet publish ... -p:MkitsAllowedServers=support.example.com`
+   (or `docker build --build-arg MKITS_ALLOWED_SERVERS=...`) – so a renamed copy cannot be pointed at somebody else's
+   server under your name (ADR-0019).
 
 ## Making a release
 
