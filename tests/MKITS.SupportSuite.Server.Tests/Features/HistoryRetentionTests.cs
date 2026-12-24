@@ -79,6 +79,58 @@ public sealed class HistoryRetentionTests : IDisposable
         Assert.Equal((0, 0, 0), await Create(new HistoryOptions { RetentionDays = 0 }).DeleteExpiredAsync(CancellationToken.None));
     }
 
+    [Fact]
+    public async Task DamagedChain_IsReportedOnce_AndOldEntriesAreKeptForTheEvidenceHold()
+    {
+        await _auditLog.WriteAsync(new AuditEntry(AuditEventTypes.LoginFailed, AuditActorType.Guest, Ip: "203.0.113.7"));
+        await _auditLog.WriteAsync(new AuditEntry(AuditEventTypes.LoginFailed, AuditActorType.Guest, Ip: "203.0.113.8"));
+        await using (var db = _database.CreateDbContext())
+        {
+            await db.Database.ExecuteSqlRawAsync("UPDATE AuditEvents SET Ip = '198.51.100.99' WHERE Id = 1"); // covering tracks
+        }
+
+        _time.Advance(TimeSpan.FromDays(91)); // both entries are past the retention period
+        var outbox = new RecordingNotificationOutbox();
+        var retention = Create(new HistoryOptions(), outbox);
+
+        // Found: reported, and deleting the old entries would erase the evidence.
+        Assert.Equal(0, (await retention.DeleteExpiredAsync(CancellationToken.None)).AuditEntries);
+        var notice = Assert.Single(outbox.Items);
+        Assert.Equal("Mail_AuditIntegrityFailed_Subject", notice.SubjectKey);
+        Assert.Equal("1", Assert.Single(notice.Arguments));
+
+        // Checked again the next day: still kept, not reported twice.
+        _time.Advance(HistoryRetention.AuditInterval);
+        Assert.Equal(0, (await retention.DeleteExpiredAsync(CancellationToken.None)).AuditEntries);
+        Assert.Single(outbox.Items);
+
+        // A restart (a new instance) neither repeats the e-mail nor restarts the hold: the report is in the audit log.
+        var restarted = Create(new HistoryOptions(), outbox);
+        _time.Advance(HistoryRetention.AuditInterval);
+        Assert.Equal(0, (await restarted.DeleteExpiredAsync(CancellationToken.None)).AuditEntries);
+        Assert.Single(outbox.Items);
+
+        // After the hold – counted from the first report – the configured retention goes on: personal data is not kept forever.
+        _time.Advance(HistoryRetention.EvidenceHold - (2 * HistoryRetention.AuditInterval));
+        Assert.True((await restarted.DeleteExpiredAsync(CancellationToken.None)).AuditEntries > 0);
+    }
+
+    [Fact]
+    public async Task DamagedChain_IsReportedAlsoWhenNothingIsEverDeleted()
+    {
+        await _auditLog.WriteAsync(new AuditEntry(AuditEventTypes.LoginFailed, AuditActorType.Guest, Ip: "203.0.113.7"));
+        await using (var db = _database.CreateDbContext())
+        {
+            await db.Database.ExecuteSqlRawAsync("UPDATE AuditEvents SET Ip = '198.51.100.99' WHERE Id = 1");
+        }
+
+        var outbox = new RecordingNotificationOutbox();
+
+        await Create(new HistoryOptions { RetentionDays = 0 }, outbox).DeleteExpiredAsync(CancellationToken.None);
+
+        Assert.Single(outbox.Items);
+    }
+
     [Theory]
     [InlineData(-1, false)]
     [InlineData(0, true)]
@@ -89,8 +141,8 @@ public sealed class HistoryRetentionTests : IDisposable
         Assert.Equal(valid, new HistoryOptionsValidator().Validate(null, new HistoryOptions { RetentionDays = days }).Succeeded);
     }
 
-    private HistoryRetention Create(HistoryOptions options) =>
-        new(_database, _auditLog, new StaticOptionsMonitor<HistoryOptions>(options), _time, NullLogger<HistoryRetention>.Instance);
+    private HistoryRetention Create(HistoryOptions options, RecordingNotificationOutbox? outbox = null) =>
+        new(_database, _auditLog, new StaticOptionsMonitor<HistoryOptions>(options), _time, NullLogger<HistoryRetention>.Instance, outbox);
 
     private async Task<Guid> AddSessionAsync(SessionStatus status, DateTimeOffset? endedAt, bool withRecording = false)
     {

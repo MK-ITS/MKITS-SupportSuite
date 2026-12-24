@@ -452,4 +452,10 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
 Geräte, die auf Freigabe warten: {2}
 
 Geben Sie sie unter Administration → Geräte frei oder entfernen Sie sie. Weitere Registrierungen innerhalb von 10 Minuten werden nicht einzeln gemeldet.</value></data>
+  <data name="Mail_AuditIntegrityFailed_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Integritätsprüfung des Audit-Logs fehlgeschlagen</value></data>
+  <data name="Mail_AuditIntegrityFailed_Body" xml:space="preserve"><value>Die tägliche Integritätsprüfung des Audit-Logs ist bei Eintrag {0} fehlgeschlagen: Ein Eintrag wurde außerhalb der Anwendung geändert oder entfernt.
+
+30 Tage lang werden alte Audit-Einträge nicht gelöscht, damit die Beweise erhalten bleiben. Danach läuft die Aufbewahrung wie eingestellt weiter.
+
+Exportieren Sie das Audit-Log jetzt (Audit-Log → Als CSV exportieren), vergleichen Sie es mit Ihren Sicherungen und prüfen Sie, wer Zugriff auf den Server und seine Datenbank hatte. Das Prüfergebnis zeigt auch Audit-Log → Integrität prüfen.</value></data>
 </root>
