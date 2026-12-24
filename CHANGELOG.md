@@ -28,7 +28,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   approval (at most one per 10 minutes); names reported by agents are stored without control or format characters.
 - Relay with end-to-end encryption (ECDH P-256, HKDF, AES-256-GCM), security code for comparison, per-channel
   permission checks.
-- Tamper-evident audit log with CSV export, health endpoints, Prometheus metrics (`/metrics`).
+- Tamper-evident audit log with CSV export, checked daily by the server (e-mail to the Admins if damaged; old entries
+  are then kept for 30 days as evidence), health endpoints, Prometheus metrics (`/metrics`).
 - Agent updates are checked: if a new version does not connect to the server within three minutes, the previous one is
   restored (Windows and – new – Linux) and that version is skipped for a day (ADR-0036).
 - The picture no longer freezes for the rest of a session when the browser viewer cannot decode a frame: every frame
