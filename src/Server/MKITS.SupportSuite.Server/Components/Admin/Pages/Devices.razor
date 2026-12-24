@@ -21,11 +21,40 @@
             <StatusMessage Kind="error" Text="@_error" />
 
             <h2>@L["Devices_List"]</h2>
+            @if (PendingCount > 0)
+            {
+                <p class="alert alert-info" role="status">
+                    @L["Devices_PendingNotice", PendingCount]
+                    <button type="button" class="secondary" @onclick="() => _statusFilter = DeviceStatus.PendingApproval">@L["Devices_ShowPending"]</button>
+                </p>
+            }
+
             @if (_devices.Count == 0)
             {
                 <p>@L["Devices_None"]</p>
             }
             else
+            {
+                @* Up to 1000 devices: search by name, group, system or address, and by status. *@
+                <div class="toolbar">
+                    <label for="admin-device-filter">@L["MyDevices_Filter"]</label>
+                    <input id="admin-device-filter" type="search" @bind="_filter" @bind:event="oninput" />
+                    <label for="admin-device-status">@L["Devices_Column_Status"]</label>
+                    <select id="admin-device-status" @bind="_statusFilter">
+                        <option value="">@L["Devices_FilterStatus_All"]</option>
+                        <option value="@DeviceStatus.PendingApproval">@L["Devices_Status_PendingApproval"]</option>
+                        <option value="@DeviceStatus.Active">@L["Devices_Status_Active"]</option>
+                        <option value="@DeviceStatus.Disabled">@L["Devices_Status_Disabled"]</option>
+                    </select>
+                    <span>@L["Devices_FilterCount", VisibleDevices.Count, _devices.Count]</span>
+                </div>
+            }
+
+            @if (_devices.Count > 0 && VisibleDevices.Count == 0)
+            {
+                <p>@L["Devices_NoMatch"]</p>
+            }
+            else if (_devices.Count > 0)
             {
                 <table class="table">
                     <thead>
@@ -39,7 +68,7 @@
                         </tr>
                     </thead>
                     <tbody @key="_formVersion">
-                        @foreach (var device in _devices)
+                        @foreach (var device in VisibleDevices)
                         {
                             <tr>
                                 <td>@device.Name</td>
@@ -234,6 +263,12 @@
         [DevicePermissions.View, DevicePermissions.Control, DevicePermissions.Files, DevicePermissions.Shell, DevicePermissions.ShellAdmin, DevicePermissions.Clipboard];
 
     private IReadOnlyList<DeviceSummary> _devices = [];
+    private string? _filter;
+    private DeviceStatus? _statusFilter;
+
+    private int PendingCount => _devices.Count(d => d.Status == DeviceStatus.PendingApproval);
+
+    private List<DeviceSummary> VisibleDevices => DeviceListFilter.Apply(_devices, _filter, _statusFilter);
     private IReadOnlyList<GroupSummary> _groups = [];
     private IReadOnlyList<UserSummary> _users = [];
     private IReadOnlyList<TokenSummary> _tokens = [];
