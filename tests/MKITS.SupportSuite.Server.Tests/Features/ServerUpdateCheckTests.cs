@@ -104,6 +104,7 @@ public sealed class ServerUpdateCheckTests : IDisposable
     [InlineData("0.1.0-alpha", "0.1.0-alpha.1", -1)]
     [InlineData("1.0.0", "0.99.99", 1)]
     [InlineData("v0.1.0+abc", "0.1.0", 0)]
+    [InlineData("0.1.0-rc.0", "0.1.0-rc", 1)] // "0" alone is a valid numeric identifier
     public void ReleaseVersion_FollowsSemanticVersioning(string left, string right, int expected) =>
         Assert.Equal(expected, Math.Sign(ReleaseVersion.Compare(ReleaseVersion.Parse(left)!, ReleaseVersion.Parse(right)!)));
 
@@ -114,6 +115,12 @@ public sealed class ServerUpdateCheckTests : IDisposable
     [InlineData("1.2.3-")]
     [InlineData("1.2.3-rc..1")]
     [InlineData("1.2.3-rc.1\nBcc: x")]
+    [InlineData("v01.2.3")] // leading zeroes are not SemVer
+    [InlineData("1.2.3-01")]
+    [InlineData("1.2.3+bad\nvalue")] // invalid build metadata
+    [InlineData("1.2.3+")]
+    [InlineData(" 1.2.3")] // nothing around it
+    [InlineData("1.2.3 ")]
     public void ReleaseVersion_RejectsWhatIsNoVersion(string value) => Assert.Null(ReleaseVersion.Parse(value));
 
     private static string Release(string tag) =>

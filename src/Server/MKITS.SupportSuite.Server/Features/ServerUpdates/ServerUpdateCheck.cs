@@ -15,7 +15,9 @@ namespace MKITS.SupportSuite.Server.Features.ServerUpdates;
 /// <summary>
 /// Once a day, asks the release feed (<see cref="ServerUpdateOptions.ReleasesUrl"/>) for the latest release and e-mails
 /// the Admins when it is newer than this server – once per release: the report is recorded in the audit log
-/// (<see cref="AuditEventTypes.ServerUpdateAvailable"/>), so restarts do not repeat it. The answer comes from the internet,
+/// (<see cref="AuditEventTypes.ServerUpdateAvailable"/>), so restarts do not repeat it. When the history retention has
+/// deleted that record and the server still runs the older version, the e-mail comes again – deliberately, as a
+/// reminder (by default every 90 days). The answer comes from the internet,
 /// so only a plausible version is taken from it and the link in the e-mail is built here, not copied.
 /// Network errors are logged and retried the next day.
 /// </summary>

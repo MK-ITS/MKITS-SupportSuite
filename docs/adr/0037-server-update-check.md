@@ -19,7 +19,9 @@ Owner's decision (2026-12-24): built in, **on by default**.
   (semantic versioning; pre-releases and drafts are ignored). A development build learns about the release of its
   version.
 - Each release is reported **once**: the report is recorded in the audit log (`server.update_available`), so restarts
-  do not repeat it.
+  do not repeat it. When the history retention (ADR-0035) has deleted that record and the server still runs the older
+  version, the e-mail comes again – deliberately, as a reminder (by default every 90 days).
+- Redirects are not followed: the feed must answer itself, over https.
 - The answer is untrusted: at most 256 KiB, only a plausible version tag is taken from it; the link in the e-mail is
   built from the official repository address, never copied from the answer.
 - Sent: a request with the server's version in the User-Agent (and thereby its IP address) – no user, device or session
