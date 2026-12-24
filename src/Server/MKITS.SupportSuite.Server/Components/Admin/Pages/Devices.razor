@@ -25,7 +25,7 @@
             {
                 <p class="alert alert-info" role="status">
                     @L["Devices_PendingNotice", PendingCount]
-                    <button type="button" class="secondary" @onclick="() => _statusFilter = DeviceStatus.PendingApproval">@L["Devices_ShowPending"]</button>
+                    <button type="button" class="secondary" @onclick="ShowPending">@L["Devices_ShowPending"]</button>
                 </p>
             }
 
@@ -269,6 +269,13 @@
     private int PendingCount => _devices.Count(d => d.Status == DeviceStatus.PendingApproval);
 
     private List<DeviceSummary> VisibleDevices => DeviceListFilter.Apply(_devices, _filter, _statusFilter);
+
+    /// <summary>All devices awaiting approval – a search text must not hide some of them.</summary>
+    private void ShowPending()
+    {
+        _filter = null;
+        _statusFilter = DeviceStatus.PendingApproval;
+    }
     private IReadOnlyList<GroupSummary> _groups = [];
     private IReadOnlyList<UserSummary> _users = [];
     private IReadOnlyList<TokenSummary> _tokens = [];
