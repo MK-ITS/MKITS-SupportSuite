@@ -4,7 +4,6 @@
 using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using MKITS.SupportSuite.Server.Features.Notifications;
 using MKITS.SupportSuite.Server.Infrastructure.Storage;
 using MKITS.SupportSuite.Server.Tests.TestSupport;
 
