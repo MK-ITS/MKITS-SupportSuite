@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +13,8 @@ namespace MKITS.SupportSuite.Server.Tests.Features;
 
 public sealed class NotificationTests : IDisposable
 {
+    private static readonly string[] ReachableAdmins = ["anna@example.test", "cora@example.test"];
+
     private readonly MkitsWebApplicationFactory _baseFactory = new();
 
     public void Dispose() => _baseFactory.Dispose();
@@ -52,6 +55,28 @@ public sealed class NotificationTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Delivery_RetriesAShortMailServerOutage_AndOneBadAddressDoesNotStopTheOthers()
+    {
+        var flaky = new FlakyEmailSender(failFirst: 1, alwaysFailFor: "broken@example.test");
+        var (factory, _) = CreateFactory(maxPerHour: 20, sender: flaky);
+        using (factory)
+        {
+            await CreateAdminAsync(factory, "anna", "anna@example.test", "en");
+            await CreateAdminAsync(factory, "bert", "broken@example.test", "en");
+            await CreateAdminAsync(factory, "cora", "cora@example.test", "en");
+            var dispatcher = factory.Services.GetRequiredService<AdminNotificationDispatcher>();
+            dispatcher.RetryDelays = [TimeSpan.Zero, TimeSpan.Zero];
+
+            await dispatcher.DeliverAsync(AdminNotification.AuditIntegrityFailed(7), CancellationToken.None);
+
+            // The first attempt failed (the server was down for a moment), the retry got through; the broken address
+            // was tried three times and given up – and the Admin after it still got the e-mail.
+            Assert.Equal(ReachableAdmins, flaky.Delivered.Order(StringComparer.Ordinal));
+            Assert.Equal(3, flaky.AttemptsFor("broken@example.test"));
+        }
+    }
+
     [Theory]
     [InlineData(null, null, true)]
     [InlineData("smtp.example.test", "MKITS <mkits@example.test>", true)]
@@ -64,7 +89,7 @@ public sealed class NotificationTests : IDisposable
         Assert.Equal(valid, result.Succeeded);
     }
 
-    private (FactoryHandle factory, FakeEmailSender mails) CreateFactory(int maxPerHour)
+    private (FactoryHandle factory, FakeEmailSender mails) CreateFactory(int maxPerHour, IEmailSender? sender = null)
     {
         var mails = new FakeEmailSender();
         var factory = _baseFactory.WithWebHostBuilder(builder =>
@@ -72,7 +97,7 @@ public sealed class NotificationTests : IDisposable
             builder.UseSetting("Mkits:Smtp:Host", "smtp.example.test");
             builder.UseSetting("Mkits:Smtp:From", "MKITS <mkits@example.test>");
             builder.UseSetting("Mkits:Smtp:MaxNotificationsPerHour", maxPerHour.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            builder.ConfigureTestServices(services => services.AddSingleton<IEmailSender>(mails));
+            builder.ConfigureTestServices(services => services.AddSingleton<IEmailSender>(sender ?? mails));
         });
 
         return (new FactoryHandle(factory), mails);
@@ -85,6 +110,29 @@ public sealed class NotificationTests : IDisposable
         var user = new MkitsUser { Id = Guid.NewGuid(), UserName = name, Email = email, DisplayName = name, UiCulture = culture, IsDisabled = disabled };
         Assert.True((await users.CreateAsync(user, "a long test passphrase")).Succeeded);
         Assert.True((await users.AddToRoleAsync(user, Roles.Admin)).Succeeded);
+    }
+
+    /// <summary>Fails the first <paramref name="failFirst"/> attempts overall, and every attempt for one address.</summary>
+    private sealed class FlakyEmailSender(int failFirst, string alwaysFailFor) : IEmailSender
+    {
+        private readonly ConcurrentQueue<string> _attempts = new();
+        private int _failuresLeft = failFirst;
+
+        public ConcurrentQueue<string> Delivered { get; } = new();
+
+        public int AttemptsFor(string address) => _attempts.Count(a => a == address);
+
+        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+        {
+            _attempts.Enqueue(message.To);
+            if (message.To == alwaysFailFor || Interlocked.Decrement(ref _failuresLeft) >= 0)
+            {
+                throw new IOException("421 Service not available");
+            }
+
+            Delivered.Enqueue(message.To);
+            return Task.CompletedTask;
+        }
     }
 
     /// <summary>Small wrapper so the derived factory can be used with <c>using</c> and passed around.</summary>

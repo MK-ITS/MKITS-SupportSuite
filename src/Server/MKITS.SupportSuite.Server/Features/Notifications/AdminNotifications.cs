@@ -70,6 +70,12 @@ public sealed partial class AdminNotificationDispatcher(
 {
     private readonly Queue<DateTimeOffset> _sent = new();
 
+    /// <summary>
+    /// Waits before the second and third attempt to reach one Admin. Several notifications (an integrity failure, a new
+    /// release) are reported only once, so a mail server that is down for a moment must not swallow them.
+    /// </summary>
+    internal IReadOnlyList<TimeSpan> RetryDelays { get; set; } = [TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2)];
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await foreach (var notification in queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
@@ -105,7 +111,31 @@ public sealed partial class AdminNotificationDispatcher(
                 return;
             }
 
-            await emailSender.SendAsync(Render(notification, admin), cancellationToken).ConfigureAwait(false);
+            // Each Admin on their own: one bad address or full mailbox must not keep the others from hearing about it.
+            await SendWithRetriesAsync(Render(notification, admin), notification.SubjectKey, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task SendWithRetriesAsync(EmailMessage message, string notification, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await emailSender.SendAsync(message, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (attempt >= RetryDelays.Count)
+                {
+                    LogDeliveryFailed(logger, notification, ex);
+                    return;
+                }
+
+                LogDeliveryRetrying(logger, notification, attempt + 1, ex.GetType().Name);
+                await Task.Delay(RetryDelays[attempt], timeProvider, cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 
@@ -141,6 +171,9 @@ public sealed partial class AdminNotificationDispatcher(
         _sent.Enqueue(now);
         return true;
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Sending notification {Notification} failed (attempt {Attempt}, {Error}); trying again")]
+    private static partial void LogDeliveryRetrying(ILogger logger, string notification, int attempt, string error);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Sending notification {Notification} failed")]
     private static partial void LogDeliveryFailed(ILogger logger, string notification, Exception exception);
