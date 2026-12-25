@@ -30,6 +30,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   permission checks.
 - Daily check for a newer server release with an e-mail to the Admins (once per release; `Mkits__Updates__CheckForServerUpdates`,
   on by default).
+- `recover-admin <user name>` on the server recovers an Admin who lost the password or the second factor: it sets a new
+  password, removes two-factor authentication, unlocks the account, audits `user.recovered` and e-mails all Admins
+  (ADR-0038).
 - Free space on the data volume is watched: below `Mkits__Storage__MinFreeMegabytes` (default 2048) recordings stop,
   the Admins get an e-mail (at most once a day) and `/health` reports `Degraded`, so a full volume cannot break logins
   and the audit log.

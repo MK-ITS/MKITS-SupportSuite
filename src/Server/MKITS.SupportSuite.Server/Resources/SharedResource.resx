@@ -468,4 +468,8 @@ Update as described in the installation guide (pull the new image and restart th
   <data name="Mail_DiskSpaceLow_Body" xml:space="preserve"><value>The data volume of the server has only {0} MB free (minimum: {1} MB, setting Mkits__Storage__MinFreeMegabytes).
 
 Session recordings have stopped, so the database keeps room for logins, the audit log and sessions; sessions go on without recording. Free space now: delete recordings you no longer need (Admin → Recordings), shorten Mkits__Recording__RetentionDays, or enlarge the volume. Once there is room again, new sessions are recorded as before.</value></data>
+  <data name="Mail_AdminRecovered_Subject" xml:space="preserve"><value>MKITS-SupportSuite: an administrator account was recovered</value></data>
+  <data name="Mail_AdminRecovered_Body" xml:space="preserve"><value>The administrator account "{0}" was recovered on the server's command line (recover-admin): its password was replaced, two-factor authentication was removed and its other logins were ended.
+
+If this was not you or a colleague, someone has access to your server – check the audit log (user.recovered) and the server itself at once.</value></data>
 </root>

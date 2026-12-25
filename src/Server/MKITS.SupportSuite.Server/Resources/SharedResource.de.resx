@@ -468,4 +468,8 @@ Aktualisieren Sie wie in der Installationsanleitung beschrieben (neues Image hol
   <data name="Mail_DiskSpaceLow_Body" xml:space="preserve"><value>Auf dem Datenvolume des Servers sind nur noch {0} MB frei (Minimum: {1} MB, Einstellung Mkits__Storage__MinFreeMegabytes).
 
 Sitzungsaufzeichnungen wurden angehalten, damit die Datenbank Platz für Anmeldungen, das Audit-Log und Sitzungen behält; Sitzungen laufen ohne Aufzeichnung weiter. Schaffen Sie jetzt Platz: Löschen Sie nicht mehr benötigte Aufzeichnungen (Admin → Aufzeichnungen), verkürzen Sie Mkits__Recording__RetentionDays oder vergrößern Sie das Volume. Sobald wieder Platz ist, werden neue Sitzungen wie gewohnt aufgezeichnet.</value></data>
+  <data name="Mail_AdminRecovered_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Ein Administratorkonto wurde wiederhergestellt</value></data>
+  <data name="Mail_AdminRecovered_Body" xml:space="preserve"><value>Das Administratorkonto „{0}“ wurde über die Kommandozeile des Servers wiederhergestellt (recover-admin): Das Passwort wurde ersetzt, die Zwei-Faktor-Authentifizierung entfernt und andere Anmeldungen des Kontos beendet.
+
+Waren das weder Sie noch eine Kollegin oder ein Kollege, hat jemand Zugriff auf Ihren Server – prüfen Sie sofort das Audit-Log (user.recovered) und den Server selbst.</value></data>
 </root>

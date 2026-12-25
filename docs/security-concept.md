@@ -55,6 +55,7 @@
 
 - **Accounts:** ASP.NET Core Identity on SQLite. Roles: `User`, `Admin` (`Guest` = unauthenticated, not stored).
 - **First run:** if no Admin exists, the server prints a one-time **setup token** to the log; `/setup` requires it to create the first Admin (prevents takeover of fresh installs).
+- **Admin recovery (ADR-0038):** an Admin who lost the password or the second factor is recovered with the command `recover-admin <user name>` on the server. There is no web route; the command needs a shell on the server, which is the same trust as the setup token. It sets a new password, removes the second factor and ends the account's other logins. It is audited as `user.recovered`, and all Admins get an e-mail.
 - **TOTP (RFC 6238):** 30-s steps, ±2 steps tolerance (ASP.NET Core Identity), every code accepted only once per user (`SingleUseAuthenticatorTokenProvider`, RFC 6238 §5.2), 10 single-use recovery codes (hashed). Mandatory for Admins; `Mkits:Security:RequireTwoFactorForUsers` makes it mandatory for Users (Supporter policy, checked against the database).
 - **Failed attempts** of all kinds (password, TOTP, session code, enrollment token, viewer ticket, device signature) feed the IP ban service with a `kind` tag.
 
