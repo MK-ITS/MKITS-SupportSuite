@@ -464,4 +464,8 @@ Exportieren Sie das Audit-Log jetzt (Audit-Log → Als CSV exportieren), verglei
 Versionshinweise: {2}
 
 Aktualisieren Sie wie in der Installationsanleitung beschrieben (neues Image holen und den Container neu starten); sichern Sie vorher das Daten-Volume. Installierte Agents folgen automatisch.</value></data>
+  <data name="Mail_DiskSpaceLow_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Das Datenvolume ist fast voll</value></data>
+  <data name="Mail_DiskSpaceLow_Body" xml:space="preserve"><value>Auf dem Datenvolume des Servers sind nur noch {0} MB frei (Minimum: {1} MB, Einstellung Mkits__Storage__MinFreeMegabytes).
+
+Sitzungsaufzeichnungen wurden angehalten, damit die Datenbank Platz für Anmeldungen, das Audit-Log und Sitzungen behält; Sitzungen laufen ohne Aufzeichnung weiter. Schaffen Sie jetzt Platz: Löschen Sie nicht mehr benötigte Aufzeichnungen (Admin → Aufzeichnungen), verkürzen Sie Mkits__Recording__RetentionDays oder vergrößern Sie das Volume. Sobald wieder Platz ist, werden neue Sitzungen wie gewohnt aufgezeichnet.</value></data>
 </root>

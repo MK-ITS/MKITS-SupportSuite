@@ -10,6 +10,7 @@ using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Infrastructure.Configuration;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
+using MKITS.SupportSuite.Server.Infrastructure.Storage;
 
 namespace MKITS.SupportSuite.Server.Features.Recordings;
 
@@ -18,7 +19,7 @@ public enum RecordingAppendResult
 {
     Stored,
 
-    /// <summary>The recording reached its size limit; the chunk was dropped.</summary>
+    /// <summary>The recording reached its size limit or the data volume is low on space; the chunk was dropped.</summary>
     Truncated,
 
     /// <summary>Malformed, out of order or for an unknown key – a misbehaving agent.</summary>
@@ -31,7 +32,8 @@ public enum RecordingAppendResult
 /// here; it only checks the framing: the first chunk is sequence 1 with a header for a key the server has, the
 /// following ones strictly increase. A new sequence 1 (an agent that restarted) starts a new recording – the size limit
 /// counts all recordings of a session together, and a session gets at most <see cref="MaxRecordingsPerSession"/>, so an
-/// agent cannot get around the limit by restarting (security review F5).
+/// agent cannot get around the limit by restarting (security review F5). Below <c>Mkits:Storage:MinFreeMegabytes</c> of
+/// free space a recording stops for good, so it cannot fill the volume the database needs.
 /// </summary>
 public sealed class RecordingStore(
     DataDirectory dataDirectory,
@@ -39,6 +41,7 @@ public sealed class RecordingStore(
     IOptionsMonitor<RecordingOptions> options,
     RecordingKeyStore keys,
     IAuditLog auditLog,
+    IDiskSpace diskSpace,
     TimeProvider timeProvider) : IAsyncDisposable
 {
     /// <summary>Same as the largest frame (docs/protocol.md §1); a still image of a large screen fits.</summary>
@@ -91,18 +94,19 @@ public sealed class RecordingStore(
             return RecordingAppendResult.Truncated; // the file may end in a partial chunk: nothing is appended after it
         }
 
+        if (diskSpace.Check().IsLow)
+        {
+            // Stops for good, even if space comes back: the room left belongs to the database (logins, audit, sessions).
+            writer.Failed = true;
+            await MarkTruncatedAsync(writer, sessionId, "disk_space", cancellationToken).ConfigureAwait(false);
+            return RecordingAppendResult.Truncated;
+        }
+
         var bytes = data.ToByteArray();
         var used = _budgets.GetOrAdd(sessionId, _ => new SessionBudget());
         if (used.Bytes + 4 + bytes.Length > options.CurrentValue.MaxBytesPerSession)
         {
-            if (!writer.Truncated)
-            {
-                writer.Truncated = true;
-                await auditLog.WriteAsync(new AuditEntry(
-                    AuditEventTypes.RecordingTruncated, AuditActorType.System, TargetType: "recording", TargetId: writer.Id.ToString(),
-                    Details: new Dictionary<string, string?> { ["session"] = sessionId.ToString() }), cancellationToken).ConfigureAwait(false);
-            }
-
+            await MarkTruncatedAsync(writer, sessionId, "size_limit", cancellationToken).ConfigureAwait(false);
             return RecordingAppendResult.Truncated;
         }
 
@@ -168,6 +172,20 @@ public sealed class RecordingStore(
     }
 
     internal string PathOf(Recording recording) => Path.Combine(dataDirectory.RecordingsPath, recording.FileName);
+
+    /// <summary>Marks the recording as truncated; audited once per recording with the reason.</summary>
+    private async Task MarkTruncatedAsync(Writer writer, Guid sessionId, string reason, CancellationToken cancellationToken)
+    {
+        if (writer.Truncated)
+        {
+            return;
+        }
+
+        writer.Truncated = true;
+        await auditLog.WriteAsync(new AuditEntry(
+            AuditEventTypes.RecordingTruncated, AuditActorType.System, TargetType: "recording", TargetId: writer.Id.ToString(),
+            Details: new Dictionary<string, string?> { ["session"] = sessionId.ToString(), ["reason"] = reason }), cancellationToken).ConfigureAwait(false);
+    }
 
     private bool IsValidHeader(RecordingHeader? header) =>
         header is not null
@@ -235,7 +253,7 @@ public sealed class RecordingStore(
 
         public bool Truncated { get; set; }
 
-        /// <summary>Writing failed (disk full): nothing more is appended.</summary>
+        /// <summary>Writing failed (disk full) or stopped to keep free space: nothing more is appended.</summary>
         public bool Failed { get; set; }
     }
 }

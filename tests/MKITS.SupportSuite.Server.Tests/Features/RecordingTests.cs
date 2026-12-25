@@ -15,6 +15,7 @@ using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Features.Sessions;
 using MKITS.SupportSuite.Server.Infrastructure.Configuration;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
+using MKITS.SupportSuite.Server.Infrastructure.Storage;
 using MKITS.SupportSuite.Server.Tests.TestSupport;
 
 namespace MKITS.SupportSuite.Server.Tests.Features;
@@ -23,6 +24,7 @@ namespace MKITS.SupportSuite.Server.Tests.Features;
 public sealed class RecordingTests : IAsyncLifetime, IDisposable
 {
     private readonly ManualTimeProvider _time = new(DateTimeOffset.UtcNow);
+    private readonly FakeDiskSpace _disk = new();
     private MkitsWebApplicationFactory _factory = default!;
     private Guid _supporterId;
 
@@ -30,7 +32,11 @@ public sealed class RecordingTests : IAsyncLifetime, IDisposable
     {
         _factory = new MkitsWebApplicationFactory
         {
-            ConfigureServices = services => services.AddSingleton<TimeProvider>(_time),
+            ConfigureServices = services =>
+            {
+                services.AddSingleton<TimeProvider>(_time);
+                services.AddSingleton<IDiskSpace>(_disk);
+            },
             Settings = new Dictionary<string, string>
             {
                 ["Mkits:Recording:AdHoc"] = "Required",
@@ -312,6 +318,30 @@ public sealed class RecordingTests : IAsyncLifetime, IDisposable
             var file = Path.Combine(_factory.DataDirectory, "keys", "recording", current.KeyId + ".pem");
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file));
         }
+    }
+
+    [Fact]
+    public async Task Store_LowOnDiskSpace_StopsTheRecordingForGood()
+    {
+        var store = _factory.Services.GetRequiredService<RecordingStore>();
+        var key = _factory.Services.GetRequiredService<RecordingKeyStore>().Current();
+        var sessionId = Guid.NewGuid();
+        using var sealer = RecordingCrypto.Seal(sessionId.ToString(), key);
+        Assert.Equal(RecordingAppendResult.Stored, await store.AppendAsync(sessionId, Chunk(sealer, sessionId, 1_000, header: true), CancellationToken.None));
+
+        _disk.Low = true;
+        Assert.Equal(RecordingAppendResult.Truncated, await store.AppendAsync(sessionId, Chunk(sealer, sessionId, 1_000, header: false), CancellationToken.None));
+
+        // Space comes back: the recording stays stopped (the room was meant for the database).
+        _disk.Low = false;
+        Assert.Equal(RecordingAppendResult.Truncated, await store.AppendAsync(sessionId, Chunk(sealer, sessionId, 1_000, header: false), CancellationToken.None));
+
+        await store.EndSessionAsync(sessionId);
+        var recording = await WaitForEndedRecordingAsync(sessionId);
+        Assert.True(recording.Truncated);
+        await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
+        var truncated = await db.AuditEvents.SingleAsync(e => e.EventType == AuditEventTypes.RecordingTruncated && e.TargetId == recording.Id.ToString());
+        Assert.Contains("disk_space", truncated.Details, StringComparison.Ordinal);
     }
 
     private static RecordingData Chunk(RecordingSealer sealer, Guid sessionId, int size, bool header)

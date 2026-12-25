@@ -11,6 +11,7 @@ using MKITS.SupportSuite.Server.Infrastructure.Health;
 using MKITS.SupportSuite.Server.Infrastructure.Localization;
 using MKITS.SupportSuite.Server.Infrastructure.ReverseProxy;
 using MKITS.SupportSuite.Server.Infrastructure.Security;
+using MKITS.SupportSuite.Server.Infrastructure.Storage;
 
 namespace MKITS.SupportSuite.Server.Infrastructure;
 
@@ -43,6 +44,15 @@ public static class InfrastructureExtensions
         services.ConfigureOptions<ReverseProxyConfiguration>();
 
         services.AddSingleton<DataDirectory>();
+
+        // ---- free space on the data volume: recordings stop and the Admins are warned before it is full ----
+        services.AddOptions<StorageOptions>()
+            .Bind(configuration.GetSection(StorageOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<StorageOptions>, StorageOptionsValidator>();
+        services.AddSingleton<IDiskSpace, DataDirectoryDiskSpace>();
+        services.AddSingleton<DiskSpaceMonitor>();
+        services.AddHostedService(provider => provider.GetRequiredService<DiskSpaceMonitor>());
         services.AddSingleton(TimeProvider.System);
 
         // ---- Data Protection: keys persist on the data volume so cookies survive restarts ----
