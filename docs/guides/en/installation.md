@@ -223,6 +223,7 @@ sudo systemctl reload nginx
 | `502 Bad Gateway` | container not running: `sudo docker compose ps`, `sudo docker compose logs server` |
 | Container restarts in a loop | configuration error – the log names the invalid setting (`OptionsValidationException`) |
 | `/health` returns `Unhealthy` | data volume not writable – check volume and ownership (`1654`) |
+| the only Admin is locked out (password or authenticator lost) | `sudo docker compose exec server dotnet MKITS.SupportSuite.Server.dll recover-admin <user name>` (administration guide § 4) |
 | `/health` returns `Degraded` | data volume almost full, recordings have stopped – free space (`sudo docker system df -v`, delete old recordings) or enlarge the volume (administration guide § 9) |
 | Agents/viewers cannot connect (WebSocket errors) | nginx `/ws/` block missing or modified (Upgrade/Connection headers) |
 | All requests appear to come from `172.30.80.1` | trusted proxy setting missing – keep `Mkits__ReverseProxy__KnownNetworks__0` from the compose file (the server log warns: "X-Forwarded-For from … which is not a trusted proxy"). Failed logins that still carry the address of a trusted proxy are never counted for IP bans, so a proxy that does not send `X-Forwarded-For` cannot get banned and lock everybody out |

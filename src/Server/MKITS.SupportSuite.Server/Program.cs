@@ -47,6 +47,12 @@ var app = builder.Build();
 // ---- startup tasks ----
 app.PrepareDataDirectory();
 await app.InitializeDatabaseAsync().ConfigureAwait(false);
+if (AdminRecoveryCommand.IsRequested(args))
+{
+    // Emergency access from the server's command line (ADR-0038); the web server is not started.
+    return await AdminRecoveryCommand.RunAsync(app.Services, args, Console.Out).ConfigureAwait(false);
+}
+
 await app.InitializeIdentityAsync().ConfigureAwait(false);
 await app.InitializeSessionsAsync().ConfigureAwait(false);
 await app.Services.GetRequiredService<IpBanService>().ReloadAsync().ConfigureAwait(false);
@@ -79,6 +85,7 @@ app.MapStaticAssets();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 await app.RunAsync().ConfigureAwait(false);
+return 0;
 
 /// <summary>
 /// Entry point type. Declared partial so integration tests can use <c>WebApplicationFactory&lt;Program&gt;</c>.

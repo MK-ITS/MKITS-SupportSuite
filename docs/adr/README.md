@@ -45,3 +45,4 @@ Statuses: Proposed · Accepted · Superseded by ADR-XXXX · Deprecated
 | [ADR-0035](0035-history-retention.md) | History retention – audit log, ended sessions, IP bans (default 90 days) | Accepted |
 | [ADR-0036](0036-update-health-check.md) | Update health check – the new build must connect, or the previous one returns (Windows and Linux) | Accepted |
 | [ADR-0037](0037-server-update-check.md) | Server update check – ask the release feed daily, on by default | Accepted |
+| [ADR-0038](0038-admin-recovery-command.md) | Admin recovery – a command on the server, not a web page | Accepted |

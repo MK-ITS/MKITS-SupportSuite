@@ -31,6 +31,11 @@ public sealed record AdminNotification(string SubjectKey, string BodyKey, IReadO
         "Mail_ServerUpdate_Body",
         [latest, current, releasePage]);
 
+    public static AdminNotification AdminRecovered(string userName) => new(
+        "Mail_AdminRecovered_Subject",
+        "Mail_AdminRecovered_Body",
+        [userName]);
+
     public static AdminNotification DiskSpaceLow(string freeMegabytes, string minimumMegabytes) => new(
         "Mail_DiskSpaceLow_Subject",
         "Mail_DiskSpaceLow_Body",

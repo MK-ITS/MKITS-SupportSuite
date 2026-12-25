@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Buffers.Binary;
+using System.Data;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -118,6 +119,11 @@ public sealed class AuditLog(IDbContextFactory<MkitsDbContext> dbFactory, TimePr
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
+        // Reading the last hash and appending happen in one write transaction that takes the write lock first (SQLite:
+        // Serializable = BEGIN IMMEDIATE, waiting up to the busy timeout). The lock above only covers this process; the
+        // recover-admin command (ADR-0038) writes from a second one, and two entries with the same predecessor would
+        // break the chain.
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken).ConfigureAwait(false);
         var previousHash = await db.AuditEvents
             .OrderByDescending(e => e.Id)
             .Select(e => e.Hash)
@@ -142,6 +148,7 @@ public sealed class AuditLog(IDbContextFactory<MkitsDbContext> dbFactory, TimePr
 
         db.AuditEvents.Add(auditEvent);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<AuditVerificationResult> VerifyAsync(CancellationToken cancellationToken = default)
