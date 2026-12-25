@@ -162,8 +162,8 @@ public sealed class FileTransferTests : IDisposable
     [Fact]
     public async Task Receive_NoAnswerInTime_GivesUp_AndFreesTheSlot()
     {
-        // The viewer stops waiting after DecisionTimeout without a word; so does the agent.
-        var handler = new FileTransferHandler(_ui, new TimesOutAtOnce(FileTransferHandler.DecisionTimeout));
+        // The viewer stops waiting after DecisionTimeout without a word; the agent stops asking a little earlier.
+        var handler = new FileTransferHandler(_ui, new TimesOutAtOnce(FileTransferHandler.QuestionTimeout));
         _ui.Pending = new TaskCompletionSource<bool>();
         for (var i = 0; i < FileTransferHandler.MaxConcurrentIncoming; i++)
         {

@@ -3,7 +3,17 @@
 
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
-import { ACK_TIMEOUT_MS, ACK_WINDOW, CHUNK_SIZE, FileTransfers, type FileUi, MAX_CONCURRENT_INCOMING, safeName } from "../src/files";
+import {
+  ACK_TIMEOUT_MS,
+  ACK_WINDOW,
+  CHUNK_SIZE,
+  DECISION_TIMEOUT_MS,
+  FileTransfers,
+  type FileUi,
+  MAX_CONCURRENT_INCOMING,
+  QUESTION_TIMEOUT_MS,
+  safeName,
+} from "../src/files";
 import { type SessionPayload, SessionPayloadSchema } from "../src/gen/mkits/v0/session_pb";
 
 const sha = async (data: Uint8Array) => new Uint8Array(await crypto.subtle.digest("SHA-256", data as BufferSource));
@@ -107,14 +117,48 @@ describe("FileTransfers", () => {
       const transfers = new FileTransfers(async (p) => void sent.push(p), ui);
 
       const offered = transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "t", name: "x.bin", size: 1n } } }));
-      await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
+      await vi.advanceTimersByTimeAsync(QUESTION_TIMEOUT_MS);
       await offered;
 
+      // Before the customer's side gives up, so a last-moment answer would still have reached it.
+      expect(QUESTION_TIMEOUT_MS).toBeLessThan(DECISION_TIMEOUT_MS);
       expect(events).toEqual(["failed x.bin timeout"]);
       expect(sent[0]?.body.case === "fileDecision" && sent[0].body.value.accepted).toBe(false);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("withdraws the question when the customer's side cancels its offer", async () => {
+    const sent: SessionPayload[] = [];
+    const events: string[] = [];
+    let answer: (accepted: boolean) => void = () => undefined;
+    let signal: AbortSignal | undefined;
+    const ui: FileUi = {
+      confirm: (_name, _size, withdrawn) => {
+        signal = withdrawn;
+        return new Promise<boolean>((resolve) => (answer = resolve));
+      },
+      received: () => undefined,
+      progress: () => undefined,
+      failed: (name, reason) => events.push(`failed ${name} ${reason}`),
+    };
+    const transfers = new FileTransfers(async (p) => void sent.push(p), ui);
+
+    const offered = transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "w", name: "x.bin", size: 1n } } }));
+    await transfers.handle(payload({ body: { case: "fileCancel", value: { transferId: "w", reason: "cancelled" } } }));
+    answer(true); // a late "accept" does not count
+    await offered;
+
+    expect(signal?.aborted).toBe(true);
+    expect(events).toEqual(["failed x.bin cancelled"]);
+    expect(sent).toHaveLength(0);
+
+    // The place is free again.
+    const next = transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "w2", name: "y.bin", size: 1n } } }));
+    answer(true);
+    await next;
+    expect(sent[0]?.body.case === "fileDecision" && sent[0].body.value.accepted).toBe(true);
   });
 
   it("declines without storing when the supporter says no", async () => {

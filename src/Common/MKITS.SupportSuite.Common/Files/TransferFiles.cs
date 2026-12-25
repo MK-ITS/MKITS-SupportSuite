@@ -21,6 +21,16 @@ public static class TransferFiles
     /// </summary>
     public const long AckWindow = 2 * 1024 * 1024;
 
+    /// <summary>A sender waits this long for the receiver's <c>FileDecision</c>; no answer counts as "no".</summary>
+    public static readonly TimeSpan DecisionTimeout = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// A receiver stops asking its user this much earlier than <see cref="DecisionTimeout"/>, so that an answer given at
+    /// the last moment still reaches a sender that is still waiting – otherwise network delay could turn a late "accept"
+    /// into a transfer the sender gave up on (a partial file that never receives data and holds a slot).
+    /// </summary>
+    public static readonly TimeSpan QuestionTimeout = DecisionTimeout - TimeSpan.FromSeconds(10);
+
     /// <summary>A sender gives up (reason <c>timeout</c>) when no acknowledgment arrives for this long.</summary>
     public static readonly TimeSpan AckTimeout = TimeSpan.FromSeconds(60);
 
