@@ -31,6 +31,11 @@ public sealed record AdminNotification(string SubjectKey, string BodyKey, IReadO
         "Mail_ServerUpdate_Body",
         [latest, current, releasePage]);
 
+    public static AdminNotification DiskSpaceLow(string freeMegabytes, string minimumMegabytes) => new(
+        "Mail_DiskSpaceLow_Subject",
+        "Mail_DiskSpaceLow_Body",
+        [freeMegabytes, minimumMegabytes]);
+
     public static AdminNotification AuditIntegrityFailed(long? firstInvalidId) => new(
         "Mail_AuditIntegrityFailed_Subject",
         "Mail_AuditIntegrityFailed_Body",

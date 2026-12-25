@@ -464,4 +464,8 @@ Export the audit log now (Audit log → Export CSV), compare it with your backup
 Release notes: {2}
 
 Update as described in the installation guide (pull the new image and restart the container); back up the data volume first. Installed agents follow automatically.</value></data>
+  <data name="Mail_DiskSpaceLow_Subject" xml:space="preserve"><value>MKITS-SupportSuite: the data volume is almost full</value></data>
+  <data name="Mail_DiskSpaceLow_Body" xml:space="preserve"><value>The data volume of the server has only {0} MB free (minimum: {1} MB, setting Mkits__Storage__MinFreeMegabytes).
+
+Session recordings have stopped, so the database keeps room for logins, the audit log and sessions; sessions go on without recording. Free space now: delete recordings you no longer need (Admin → Recordings), shorten Mkits__Recording__RetentionDays, or enlarge the volume. Once there is room again, new sessions are recorded as before.</value></data>
 </root>

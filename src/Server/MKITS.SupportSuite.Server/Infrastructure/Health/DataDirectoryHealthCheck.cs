@@ -3,13 +3,16 @@
 
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using MKITS.SupportSuite.Server.Infrastructure.Configuration;
+using MKITS.SupportSuite.Server.Infrastructure.Storage;
 
 namespace MKITS.SupportSuite.Server.Infrastructure.Health;
 
 /// <summary>
-/// Reports unhealthy if the data directory is missing or not writable (e.g. volume not mounted, wrong permissions).
+/// Reports unhealthy if the data directory is missing or not writable (e.g. volume not mounted, wrong permissions), and
+/// degraded while it has less free space than <c>Mkits:Storage:MinFreeMegabytes</c> (still HTTP 200: the server works,
+/// but recordings have stopped).
 /// </summary>
-public sealed class DataDirectoryHealthCheck(DataDirectory dataDirectory) : IHealthCheck
+public sealed class DataDirectoryHealthCheck(DataDirectory dataDirectory, IDiskSpace diskSpace) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
@@ -18,7 +21,7 @@ public sealed class DataDirectoryHealthCheck(DataDirectory dataDirectory) : IHea
             var probe = Path.Combine(dataDirectory.RootPath, $".health-{Guid.NewGuid():N}");
             await File.WriteAllTextAsync(probe, "ok", cancellationToken).ConfigureAwait(false);
             File.Delete(probe);
-            return HealthCheckResult.Healthy();
+            return diskSpace.Check().IsLow ? HealthCheckResult.Degraded("Data directory is low on free space.") : HealthCheckResult.Healthy();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

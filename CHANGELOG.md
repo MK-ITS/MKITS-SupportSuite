@@ -30,6 +30,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   permission checks.
 - Daily check for a newer server release with an e-mail to the Admins (once per release; `Mkits__Updates__CheckForServerUpdates`,
   on by default).
+- Free space on the data volume is watched: below `Mkits__Storage__MinFreeMegabytes` (default 2048) recordings stop,
+  the Admins get an e-mail (at most once a day) and `/health` reports `Degraded`, so a full volume cannot break logins
+  and the audit log.
 - Tamper-evident audit log with CSV export, checked daily by the server (e-mail to the Admins if damaged; old entries
   are then kept for 30 days as evidence), health endpoints, Prometheus metrics (`/metrics`).
 - Agent updates are checked: if a new version does not connect to the server within three minutes, the previous one is
