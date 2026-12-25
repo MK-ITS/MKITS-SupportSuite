@@ -71,7 +71,7 @@ public sealed class AdminRecoveryTests : IDisposable
     [Fact]
     public async Task Command_RefusesAccountsThatAreNotAdmins()
     {
-        await CreateUserAsync("sven", Roles.Supporter);
+        await CreateUserAsync("sven", Roles.User);
         var output = new StringWriter();
 
         Assert.Equal(1, await AdminRecoveryCommand.RunAsync(_factory.Services, ["recover-admin", "sven"], output));
