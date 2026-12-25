@@ -23,10 +23,13 @@ public sealed class RetryDelayTests
     [Fact]
     public void Jitter_OfLongIntervals_DoesNotOverflow()
     {
-        var hour = TimeSpan.FromHours(1);
+        foreach (var nominal in new[] { TimeSpan.FromHours(1), TimeSpan.FromDays(60), TimeSpan.MaxValue })
+        {
+            var samples = Enumerable.Range(0, 200).Select(_ => RetryDelay.Jitter(nominal)).ToList();
 
-        Assert.InRange(RetryDelay.Jitter(hour), hour / 2, hour);
-        Assert.InRange(RetryDelay.Jitter(TimeSpan.FromDays(60)), TimeSpan.FromDays(60) - TimeSpan.FromMilliseconds(int.MaxValue), TimeSpan.FromDays(60));
+            Assert.All(samples, d => Assert.InRange(d, nominal / 2, nominal));
+            Assert.Contains(samples, d => d < nominal * 0.6); // the whole lower half is used, also for very long waits
+        }
     }
 
     [Fact]

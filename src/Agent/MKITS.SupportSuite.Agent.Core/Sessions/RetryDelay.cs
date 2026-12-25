@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 
 namespace MKITS.SupportSuite.Agent.Core.Sessions;
@@ -21,7 +22,12 @@ public static class RetryDelay
             return TimeSpan.Zero;
         }
 
-        var halfMilliseconds = (int)Math.Min(nominal.TotalMilliseconds / 2, int.MaxValue - 1);
-        return nominal - TimeSpan.FromMilliseconds(RandomNumberGenerator.GetInt32(halfMilliseconds + 1));
+        // 64-bit ticks, so the whole lower half is available for every TimeSpan; the modulo bias of a 64-bit random value
+        // is negligible for spreading retries.
+        var half = (ulong)(nominal.Ticks / 2);
+        Span<byte> random = stackalloc byte[sizeof(ulong)];
+        RandomNumberGenerator.Fill(random);
+        var offset = BinaryPrimitives.ReadUInt64LittleEndian(random) % (half + 1);
+        return nominal - TimeSpan.FromTicks((long)offset);
     }
 }
