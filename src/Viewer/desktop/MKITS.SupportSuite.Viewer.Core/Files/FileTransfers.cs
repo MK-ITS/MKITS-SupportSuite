@@ -48,7 +48,13 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
     private readonly ConcurrentDictionary<string, Incoming> _incoming = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _decisions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Upload> _uploads = new(StringComparer.Ordinal);
-    private int _offers;
+    private readonly ConcurrentDictionary<string, Question> _asking = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Guards the move of an offer from <see cref="_asking"/> to <see cref="_incoming"/> against withdrawals and duplicate
+    /// offers: a <c>FileCancel</c> or a reset finds the offer in exactly one of the two.
+    /// </summary>
+    private readonly Lock _gate = new();
     private int _generation;
 
     /// <summary>Handles a file payload from the agent.</summary>
@@ -82,9 +88,23 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
 
                 break;
             case SessionPayload.BodyOneofCase.FileCancel:
-                if (_incoming.TryRemove(payload.FileCancel.TransferId, out var cancelled))
+                bool asked, started;
+                Question? withdrawn;
+                Incoming? cancelled;
+                lock (_gate)
                 {
-                    cancelled.Discard();
+                    asked = _asking.TryRemove(payload.FileCancel.TransferId, out withdrawn);
+                    started = _incoming.TryRemove(payload.FileCancel.TransferId, out cancelled);
+                }
+
+                if (asked)
+                {
+                    withdrawn!.Withdraw(); // closes the question: the customer's side no longer offers this file
+                }
+
+                if (started)
+                {
+                    cancelled!.Discard();
                     ui.OnTransferFailed(cancelled.FileName, CancelReason(payload.FileCancel.Reason));
                 }
 
@@ -156,13 +176,10 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
     public void Reset(string reason = "connection")
     {
         Interlocked.Increment(ref _generation);
-        foreach (var key in _incoming.Keys.ToList())
+        foreach (var transfer in TakeAll())
         {
-            if (_incoming.TryRemove(key, out var transfer))
-            {
-                transfer.Discard();
-                ui.OnTransferFailed(transfer.FileName, reason);
-            }
+            transfer.Discard();
+            ui.OnTransferFailed(transfer.FileName, reason);
         }
 
         foreach (var key in _decisions.Keys.ToList())
@@ -182,12 +199,9 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
     /// <summary>Deletes partly received files (session over or window closed).</summary>
     public void Dispose()
     {
-        foreach (var key in _incoming.Keys.ToList())
+        foreach (var transfer in TakeAll())
         {
-            if (_incoming.TryRemove(key, out var transfer))
-            {
-                transfer.Discard();
-            }
+            transfer.Discard();
         }
 
         foreach (var decision in _decisions.Values)
@@ -283,42 +297,129 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
     private async Task OnOfferAsync(FileOffer offer, CancellationToken cancellationToken)
     {
         var name = TransferFiles.SanitizeFileName(offer.Name);
-
-        // Open questions and running transfers are limited together: a flood of offers must not open a flood of dialogs.
-        var acceptable = TransferFiles.IsValidTransferId(offer.TransferId) && !_incoming.ContainsKey(offer.TransferId)
-            && offer.Size <= TransferFiles.MaxFileSize && _incoming.Count + Volatile.Read(ref _offers) < MaxConcurrentIncoming;
-        var accepted = false;
-        if (acceptable)
+        using var question = new Question();
+        bool admitted;
+        lock (_gate)
         {
-            Interlocked.Increment(ref _offers);
-            try
+            // Open questions and running transfers are limited together: a flood of offers must not open a flood of
+            // dialogs, and the same transfer is asked about only once.
+            admitted = TransferFiles.IsValidTransferId(offer.TransferId) && offer.Size <= TransferFiles.MaxFileSize
+                && !_incoming.ContainsKey(offer.TransferId) && _incoming.Count + _asking.Count < MaxConcurrentIncoming
+                && _asking.TryAdd(offer.TransferId, question);
+        }
+
+        if (!admitted)
+        {
+            await send(new SessionPayload { FileDecision = new FileDecision { TransferId = offer.TransferId, Accepted = false } }, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            var generation = Volatile.Read(ref _generation);
+
+            // The agent stops waiting after DecisionTimeout without a word: close the question then, so a late
+            // "accept" cannot create a file that never arrives (and hold one of the few slots). A FileCancel closes it too.
+            using var expiry = new CancellationTokenSource(DecisionTimeout, _timeProvider);
+            using var asking = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token, question.Withdrawn);
+            var accepted = await ui.ConfirmIncomingAsync(name, (long)offer.Size, asking.Token).ConfigureAwait(false);
+            if (generation != Volatile.Read(ref _generation))
             {
-                var generation = Volatile.Read(ref _generation);
-                accepted = await ui.ConfirmIncomingAsync(name, (long)offer.Size, cancellationToken).ConfigureAwait(false);
-                if (generation != Volatile.Read(ref _generation))
+                // The keys were reset while the supporter decided: the agent no longer waits for this answer.
+                ui.OnTransferFailed(name, "connection");
+                return;
+            }
+
+            bool withdrawn, timedOut = false, failed = false;
+            lock (_gate)
+            {
+                // Still ours only if no FileCancel took it meanwhile; the file is created in the same step, so a later
+                // cancel finds it in _incoming.
+                withdrawn = !_asking.TryRemove(KeyValuePair.Create(offer.TransferId, question));
+                if (!withdrawn && expiry.IsCancellationRequested)
                 {
-                    // The keys were reset while the supporter decided: the agent no longer waits for this answer.
-                    ui.OnTransferFailed(name, "connection");
-                    return;
+                    accepted = false; // an answer after the agent gave up does not count
+                    timedOut = true;
                 }
 
-                if (accepted)
+                if (!withdrawn && accepted)
                 {
-                    var directory = ui.DownloadDirectory;
-                    Directory.CreateDirectory(directory);
-                    // The temporary name contains nothing from the peer except the sanitized file name.
-                    var partPath = Path.Combine(directory, $"{name}.{Guid.NewGuid():N}{TransferFiles.PartSuffix}");
-                    var stream = new FileStream(partPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, TransferFiles.ChunkSize, useAsync: true);
-                    _incoming[offer.TransferId] = new Incoming(name, (long)offer.Size, partPath, stream, directory);
+                    accepted = TryCreateIncoming(offer, name);
+                    failed = !accepted;
                 }
             }
-            finally
+
+            if (withdrawn)
             {
-                Interlocked.Decrement(ref _offers);
+                ui.OnTransferFailed(name, "cancelled");
+                return;
+            }
+
+            if (timedOut)
+            {
+                ui.OnTransferFailed(name, "timeout");
+            }
+            else if (failed)
+            {
+                ui.OnTransferFailed(name, "io"); // the agent hears "no" at once
+            }
+
+            await send(new SessionPayload { FileDecision = new FileDecision { TransferId = offer.TransferId, Accepted = accepted } }, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _asking.TryRemove(KeyValuePair.Create(offer.TransferId, question)); // the dialog threw (e.g. the window closed)
+            }
+        }
+    }
+
+    /// <summary>Removes every open question (they close) and every running incoming transfer, which are returned.</summary>
+    private List<Incoming> TakeAll()
+    {
+        var questions = new List<Question>();
+        var transfers = new List<Incoming>();
+        lock (_gate)
+        {
+            foreach (var key in _asking.Keys.ToList())
+            {
+                if (_asking.TryRemove(key, out var question))
+                {
+                    questions.Add(question);
+                }
+            }
+
+            foreach (var key in _incoming.Keys.ToList())
+            {
+                if (_incoming.TryRemove(key, out var transfer))
+                {
+                    transfers.Add(transfer);
+                }
             }
         }
 
-        await send(new SessionPayload { FileDecision = new FileDecision { TransferId = offer.TransferId, Accepted = accepted } }, cancellationToken).ConfigureAwait(false);
+        questions.ForEach(q => q.Withdraw());
+        return transfers;
+    }
+
+    /// <summary>Opens the temporary file; <c>false</c> if the Downloads folder cannot be written (the agent is told at once).</summary>
+    private bool TryCreateIncoming(FileOffer offer, string name)
+    {
+        try
+        {
+            var directory = ui.DownloadDirectory;
+            Directory.CreateDirectory(directory);
+            // The temporary name contains nothing from the peer except the sanitized file name.
+            var partPath = Path.Combine(directory, $"{name}.{Guid.NewGuid():N}{TransferFiles.PartSuffix}");
+            var stream = new FileStream(partPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, TransferFiles.ChunkSize, useAsync: true);
+            _incoming[offer.TransferId] = new Incoming(name, (long)offer.Size, partPath, stream, directory);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private async Task OnChunkAsync(FileChunk chunk, CancellationToken cancellationToken)
@@ -462,6 +563,28 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         }
 
         public void Dispose() => _cts.Dispose();
+    }
+
+    /// <summary>An open question to the supporter; <see cref="Withdraw"/> closes it (FileCancel, reset).</summary>
+    private sealed class Question : IDisposable
+    {
+        private readonly CancellationTokenSource _withdrawn = new();
+
+        public CancellationToken Withdrawn => _withdrawn.Token;
+
+        public void Withdraw()
+        {
+            try
+            {
+                _withdrawn.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The question ended at the same moment: nothing left to close.
+            }
+        }
+
+        public void Dispose() => _withdrawn.Dispose();
     }
 
     private sealed class Incoming(string fileName, long size, string partPath, FileStream stream, string directory) : IDisposable
