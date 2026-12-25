@@ -20,6 +20,9 @@ undocumented. A small installation often has a single Admin.
   - is unlocked and enabled;
   - has its two-factor authentication removed, so the Admin must set it up again at the next login;
   - has its security stamp renewed, which ends its other logins.
+- The account changes are made in one transaction, the new password last. A failure leaves the account as it was;
+  once the password is changed, it is always printed, even if the audit entry or the e-mail fails afterwards (that
+  is printed as a warning).
 - It is audited as `user.recovered` (actor: system), and **every Admin is told by e-mail**. A recovery nobody asked for
   therefore points to someone with access to the server.
 - There is deliberately **no web route**. Running the command needs a shell on the server or in the container. That is

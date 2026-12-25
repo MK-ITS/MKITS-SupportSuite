@@ -48,6 +48,14 @@ public static class AdminRecoveryCommand
             _ => "Recovery failed: " + string.Join("; ", result.Errors ?? []),
         };
         await output.WriteLineAsync(message).ConfigureAwait(false);
+        if (result.Status == AdminRecoveryStatus.Recovered)
+        {
+            foreach (var warning in result.Errors ?? [])
+            {
+                await output.WriteLineAsync("Warning: " + warning).ConfigureAwait(false);
+            }
+        }
+
         return result.Status == AdminRecoveryStatus.Recovered ? 0 : 1;
     }
 }
