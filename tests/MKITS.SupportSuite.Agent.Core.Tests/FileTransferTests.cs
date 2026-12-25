@@ -207,6 +207,20 @@ public sealed class FileTransferTests : IDisposable
     }
 
     [Fact]
+    public async Task Receive_SameOfferTwiceWhileAsking_IsAskedOnlyOnce()
+    {
+        _ui.Pending = new TaskCompletionSource<bool>();
+        await _handler.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = "t1", Name = "x.bin", Size = 10 } }, CancellationToken.None);
+
+        await OfferAsync("t1", "x.bin", 10);
+
+        Assert.False(Decision("t1"));
+        Assert.Equal(1, _ui.Questions);
+        _handler.OnViewerGone("v1");
+        await WaitForQuestionsClosedAsync();
+    }
+
+    [Fact]
     public async Task Receive_DownloadFolderNotWritable_RefusesAtOnce()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_directory)!);

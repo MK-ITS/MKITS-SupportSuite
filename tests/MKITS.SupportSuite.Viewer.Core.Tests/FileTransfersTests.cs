@@ -129,6 +129,37 @@ public sealed class FileTransfersTests : IDisposable
     }
 
     [Fact]
+    public async Task Incoming_CustomerWithdrawsTheOffer_ClosesTheQuestion_AndWritesNothing()
+    {
+        _ui.Pending = new TaskCompletionSource<bool>();
+        _ui.ClosesOnCancel = true;
+        await OfferAsync("w1", "a.bin", 10);
+
+        await _files.HandleAsync(new SessionPayload { FileCancel = new FileCancel { TransferId = "w1", Reason = "cancelled" } }, CancellationToken.None);
+
+        for (var i = 0; i < 200 && _ui.Failed.IsEmpty; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.Equal(("a.bin", "cancelled"), Assert.Single(_ui.Failed));
+        Assert.False(_sent.TryTake(out _, TimeSpan.FromMilliseconds(100))); // no decision for a withdrawn offer
+        Assert.False(Directory.Exists(_directory) && Directory.GetFiles(_directory).Length > 0);
+    }
+
+    [Fact]
+    public async Task Incoming_SameOfferTwiceWhileAsking_IsAskedOnlyOnce()
+    {
+        _ui.Pending = new TaskCompletionSource<bool>();
+        await OfferAsync("d1", "a.bin", 10);
+        await OfferAsync("d1", "a.bin", 10);
+
+        Assert.False(Next().FileDecision.Accepted);
+        Assert.Single(_ui.Confirmed);
+        _files.Reset();
+    }
+
+    [Fact]
     public async Task Incoming_DownloadFolderNotWritable_IsDeclinedAtOnce()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_directory)!);
