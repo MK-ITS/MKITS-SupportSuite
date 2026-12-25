@@ -79,10 +79,22 @@ public sealed class AdminRecoveryTests : IDisposable
         Assert.Empty(_mails.Sent);
     }
 
+    public static TheoryData<string[]> WrongUsages => new()
+    {
+        { ["recover-admin"] },
+        { ["recover-admin", " "] },
+        { ["recover-admin", "anna", "extra"] },
+    };
+
+    public static TheoryData<string[], bool> Verbs => new()
+    {
+        { ["recover-admin", "anna"], true },
+        { ["--urls=http://+:5080"], false },
+        { [], false },
+    };
+
     [Theory]
-    [InlineData(new[] { "recover-admin" })]
-    [InlineData(new[] { "recover-admin", " " })]
-    [InlineData(new[] { "recover-admin", "anna", "extra" })]
+    [MemberData(nameof(WrongUsages))]
     public async Task Command_WrongUsage_ExitsWithTwo(string[] args)
     {
         var output = new StringWriter();
@@ -92,9 +104,7 @@ public sealed class AdminRecoveryTests : IDisposable
     }
 
     [Theory]
-    [InlineData(new[] { "recover-admin", "anna" }, true)]
-    [InlineData(new[] { "--urls=http://+:5080" }, false)]
-    [InlineData(new string[0], false)]
+    [MemberData(nameof(Verbs))]
     public void IsRequested_OnlyForTheVerb(string[] args, bool expected) =>
         Assert.Equal(expected, AdminRecoveryCommand.IsRequested(args));
 
