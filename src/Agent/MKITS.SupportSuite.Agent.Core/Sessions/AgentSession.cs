@@ -240,7 +240,7 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
                 return lastError; // the session is gone – retrying cannot help
             }
 
-            await Task.Delay(delay, _timeProvider, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(RetryDelay.Jitter(delay), _timeProvider, cancellationToken).ConfigureAwait(false);
             delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, TimeSpan.FromSeconds(10).Ticks));
         }
 

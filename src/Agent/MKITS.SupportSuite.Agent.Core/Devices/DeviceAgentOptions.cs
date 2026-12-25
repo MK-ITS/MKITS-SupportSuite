@@ -31,7 +31,11 @@ public sealed class DeviceAgentOptions
     /// <summary>Where the agent core logs (7.2); <c>null</c> logs nothing.</summary>
     public Microsoft.Extensions.Logging.ILoggerFactory? LoggerFactory { get; init; }
 
-    /// <summary>First retry delay after a connection loss; doubles up to <see cref="MaxReconnectDelay"/>.</summary>
+    /// <summary>
+    /// First retry delay after a connection loss; doubles up to <see cref="MaxReconnectDelay"/>. Every wait (also the
+    /// intervals below) is spread over its second half (<see cref="Sessions.RetryDelay"/>), so agents that lost the
+    /// server together do not all come back in the same second.
+    /// </summary>
     public TimeSpan MinReconnectDelay { get; init; } = TimeSpan.FromSeconds(1);
 
     public TimeSpan MaxReconnectDelay { get; init; } = TimeSpan.FromMinutes(1);

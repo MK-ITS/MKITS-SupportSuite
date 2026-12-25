@@ -83,7 +83,7 @@ Agent.Core (platform-independent)
 ├── Connection/     WebSocket client, frame codec, protocol negotiation
 ├── Sessions/       AgentSession (ad-hoc), SessionEngine (frames, E2E key exchange, consent, permissions),
 │                   IAgentUserInterface / ISessionContext
-├── Devices/        DeviceAgent (installed agents: enrollment, identity key, reconnect with backoff)
+├── Devices/        DeviceAgent (installed agents: enrollment, identity key, reconnect with jittered backoff)
 ├── Features/       channel handlers: ScreenStreamer (JPEG/H.264 per viewer), InputHandler, ChatHandler,
 │                   ClipboardHandler, FileTransferHandler, ShellHandler (+ ElevatedShellRouter);
 │                   platform interfaces IScreenSource, IInputInjector, IClipboard, IShellHost, …

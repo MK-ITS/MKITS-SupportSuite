@@ -19,6 +19,10 @@
   Clients (agents, viewers) in turn treat **90 s** without any frame from the server as a lost connection and
   reconnect (agents) or report it (viewers) – a dead NAT mapping or a network switch often leaves a TCP connection
   that fails silently for many minutes.
+- Reconnect: agents retry after 1 s, doubling up to 1 min (permanent devices; ad-hoc sessions up to 10 s within the
+  resume window). Every wait – also the approval poll and the wait after `NOT_AUTHORIZED`, `AUTH_FAILED` or
+  `SUPERSEDED` – is a random time in its second half (`d/2` to `d`), so agents that lost the server together (a restart
+  or update) do not all come back in the same second and hit the connection limit together.
 
 ## 2. Two planes
 

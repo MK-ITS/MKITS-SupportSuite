@@ -122,7 +122,7 @@ public sealed class DeviceAgent : IAsyncDisposable
                             // waiting costs nothing; on a cloned machine, reconnecting at once would push the twin out
                             // every second.
                             _log.Superseded(_options.RejectedRetryInterval); // the UI heard "Ended" with the error already
-                            await Task.Delay(_options.RejectedRetryInterval, _timeProvider, cancellationToken).ConfigureAwait(false);
+                            await Task.Delay(RetryDelay.Jitter(_options.RejectedRetryInterval), _timeProvider, cancellationToken).ConfigureAwait(false);
                             continue;
                         }
 
@@ -132,12 +132,12 @@ public sealed class DeviceAgent : IAsyncDisposable
                     case ErrorCodes.NotAuthorized:
                         _log.ServerRefused(outcome); // waiting for approval, or disabled
                         _ui.OnStatusChanged(AgentStatus.PendingApproval, null);
-                        await Task.Delay(_options.ApprovalPollInterval, _timeProvider, cancellationToken).ConfigureAwait(false);
+                        await Task.Delay(RetryDelay.Jitter(_options.ApprovalPollInterval), _timeProvider, cancellationToken).ConfigureAwait(false);
                         continue;
                     case ErrorCodes.AuthFailed:
                         _log.ServerRefused(outcome);
                         _ui.OnStatusChanged(AgentStatus.Ended, outcome);
-                        await Task.Delay(_options.RejectedRetryInterval, _timeProvider, cancellationToken).ConfigureAwait(false);
+                        await Task.Delay(RetryDelay.Jitter(_options.RejectedRetryInterval), _timeProvider, cancellationToken).ConfigureAwait(false);
                         continue;
                     default:
                         _ui.OnStatusChanged(AgentStatus.Reconnecting, outcome);
@@ -145,7 +145,7 @@ public sealed class DeviceAgent : IAsyncDisposable
                         break;
                 }
 
-                await Task.Delay(delay, _timeProvider, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(RetryDelay.Jitter(delay), _timeProvider, cancellationToken).ConfigureAwait(false);
                 delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, _options.MaxReconnectDelay.Ticks));
             }
         }
@@ -212,7 +212,7 @@ public sealed class DeviceAgent : IAsyncDisposable
                 return null;
             }
 
-            await Task.Delay(delay, _timeProvider, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(RetryDelay.Jitter(delay), _timeProvider, cancellationToken).ConfigureAwait(false);
             delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, _options.MaxReconnectDelay.Ticks));
         }
     }
