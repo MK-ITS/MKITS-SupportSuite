@@ -117,7 +117,7 @@ public sealed class FileTransfersTests : IDisposable
         {
             _sent.Add(payload, cancellationToken);
             return Task.FromResult(true);
-        }, _ui, new TimesOutAtOnce(FileTransfers.DecisionTimeout));
+        }, _ui, new TimesOutAtOnce(FileTransfers.QuestionTimeout));
         _ui.Pending = new TaskCompletionSource<bool>();
         _ui.ClosesOnCancel = true;
 

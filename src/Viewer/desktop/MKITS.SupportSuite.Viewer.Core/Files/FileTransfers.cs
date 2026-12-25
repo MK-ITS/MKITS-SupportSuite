@@ -42,7 +42,8 @@ public interface IFileTransferUi
 public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<bool>> send, IFileTransferUi ui, TimeProvider? timeProvider = null) : IDisposable
 {
     internal const int MaxConcurrentIncoming = 3;
-    internal static readonly TimeSpan DecisionTimeout = TimeSpan.FromMinutes(2);
+    internal static readonly TimeSpan DecisionTimeout = TransferFiles.DecisionTimeout;
+    internal static readonly TimeSpan QuestionTimeout = TransferFiles.QuestionTimeout;
 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, Incoming> _incoming = new(StringComparer.Ordinal);
@@ -318,9 +319,9 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         {
             var generation = Volatile.Read(ref _generation);
 
-            // The agent stops waiting after DecisionTimeout without a word: close the question then, so a late
+            // The agent stops waiting after DecisionTimeout without a word: close the question a little earlier, so a late
             // "accept" cannot create a file that never arrives (and hold one of the few slots). A FileCancel closes it too.
-            using var expiry = new CancellationTokenSource(DecisionTimeout, _timeProvider);
+            using var expiry = new CancellationTokenSource(QuestionTimeout, _timeProvider);
             using var asking = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token, question.Withdrawn);
             var accepted = await ui.ConfirmIncomingAsync(name, (long)offer.Size, asking.Token).ConfigureAwait(false);
             if (generation != Volatile.Read(ref _generation))

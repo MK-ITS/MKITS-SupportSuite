@@ -110,8 +110,9 @@ parts (larger images are skipped). The viewer joins them and handles the result 
 out-of-order part (the relay may drop video under load) is discarded – the next frame shows a gap in `frame_sequence`.
 
 **File transfer:** the sender offers a file (`FileOffer`); content follows only after `FileDecision{accepted: true}`
-from the receiver, unanswered within two minutes counts as no (on both sides: the receiver withdraws its question too, so a
-late "accept" cannot start a transfer the sender gave up on; the same holds when the sender withdraws the offer with
+from the receiver, unanswered within two minutes counts as no (on both sides: the receiver withdraws its question after
+110 seconds – a little earlier, so an answer given at the last moment still arrives while the sender waits – and a late
+"accept" cannot start a transfer the sender gave up on; the same holds when the sender withdraws the offer with
 `FileCancel` or leaves while the receiver is still asking). A receiver has at most three open questions and incoming
 transfers together; further offers are declined without asking. A receiver that accepted but cannot create the file
 (folder not writable, disk full) answers `accepted: false` at once. Either side may send `FileCancel{reason}` at any time –

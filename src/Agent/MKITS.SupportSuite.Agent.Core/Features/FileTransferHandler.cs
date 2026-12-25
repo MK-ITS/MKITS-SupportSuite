@@ -40,7 +40,8 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     public const int ChunkSize = TransferFiles.ChunkSize;
     public const long MaxFileSize = TransferFiles.MaxFileSize;
     internal const int MaxConcurrentIncoming = 3;
-    internal static readonly TimeSpan DecisionTimeout = TimeSpan.FromMinutes(2);
+    internal static readonly TimeSpan DecisionTimeout = TransferFiles.DecisionTimeout;
+    internal static readonly TimeSpan QuestionTimeout = TransferFiles.QuestionTimeout;
 
     private const string PartSuffix = TransferFiles.PartSuffix;
 
@@ -396,9 +397,9 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
 
     /// <summary>
     /// Asks the end user. No answer if it no longer matters – with the reason to show (<c>null</c>: the session ended): the
-    /// viewer withdrew the offer or left, or nobody answered within <see cref="DecisionTimeout"/>. The viewer gives up
-    /// after the same time without telling the agent, so a later "accept" would create a file that never arrives (and
-    /// hold one of the few slots). A dialog that stays open after that is ignored when it is answered.
+    /// viewer withdrew the offer or left, or nobody answered within <see cref="QuestionTimeout"/>. The viewer gives up
+    /// after <see cref="DecisionTimeout"/> without telling the agent, so a later "accept" would create a file that never
+    /// arrives (and hold one of the few slots); asking a little shorter leaves room for the network delay. A dialog that stays open after that is ignored when it is answered.
     /// </summary>
     private async Task<(bool? Answer, string? GaveUp)> AskAsync(string name, long size, TaskCompletionSource question, CancellationToken cancellationToken)
     {
@@ -410,7 +411,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
             using (CustomerQuestions.Open()) // no supporter input while the customer decides
             {
                 confirm = ui.ConfirmIncomingAsync(name, size, cancellationToken);
-                first = await Task.WhenAny(confirm, question.Task, Task.Delay(DecisionTimeout, _timeProvider, timeout.Token)).ConfigureAwait(false);
+                first = await Task.WhenAny(confirm, question.Task, Task.Delay(QuestionTimeout, _timeProvider, timeout.Token)).ConfigureAwait(false);
             }
 
             if (first == confirm)

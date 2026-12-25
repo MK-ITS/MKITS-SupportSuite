@@ -10,7 +10,13 @@ export const CHUNK_SIZE = 64 * 1024;
 export const MAX_RECEIVE_SIZE = 2 * 1024 * 1024 * 1024;
 /** Open questions and running downloads together, as in the desktop viewer: a flood of offers must not flood the chat. */
 export const MAX_CONCURRENT_INCOMING = 3;
-const DECISION_TIMEOUT_MS = 2 * 60 * 1000;
+/** An upload waits this long for the customer's decision – mirrors TransferFiles.DecisionTimeout. */
+export const DECISION_TIMEOUT_MS = 2 * 60 * 1000;
+/**
+ * The supporter is asked a little shorter (TransferFiles.QuestionTimeout): an answer given at the last moment must still
+ * reach the customer's side while it waits, or network delay turns a late "accept" into a download that never starts.
+ */
+export const QUESTION_TIMEOUT_MS = DECISION_TIMEOUT_MS - 10 * 1000;
 /** Most bytes sent ahead of the customer's acknowledgment (`FileAck`) – mirrors TransferFiles.AckWindow. */
 export const ACK_WINDOW = 2 * 1024 * 1024;
 /** An upload gives up (reason `timeout`) when no acknowledgment arrives for this long. */
@@ -25,7 +31,7 @@ interface Upload {
 
 /** What the page shows; implemented in main.ts. */
 export interface FileUi {
-  /** The customer offers a file; resolve true to accept. `withdrawn` aborts when the answer no longer counts (timeout, reset). */
+  /** The customer offers a file; resolve true to accept. `withdrawn` aborts when the answer no longer counts (timeout, the customer withdrew the offer, reset). */
   confirm(name: string, size: number, withdrawn: AbortSignal): Promise<boolean>;
   /** A received file is complete and verified. */
   received(name: string, data: Blob): void;
@@ -100,6 +106,12 @@ export class FileTransfers {
         break;
       case "fileCancel": {
         const reason = payload.body.value.reason || "cancelled";
+        const question = this.asking.get(payload.body.value.transferId);
+        if (question) {
+          // The customer's side withdrew its offer while the supporter is still asked: a later "accept" must not count.
+          this.asking.delete(payload.body.value.transferId);
+          question.abort();
+        }
         const transfer = this.incoming.get(payload.body.value.transferId);
         if (transfer) {
           this.incoming.delete(payload.body.value.transferId);
@@ -202,24 +214,28 @@ export class FileTransfers {
       && this.incoming.size + this.asking.size < MAX_CONCURRENT_INCOMING;
     const generation = this.generation;
     let accepted = false;
+    let withdrawn = false;
     if (acceptable) {
       const question = new AbortController();
       this.asking.set(offer.transferId, question);
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        // The customer's side waits as long and then gives up without a word: a later "accept" would wait forever.
+        // The customer's side waits a little longer and then gives up without a word: a later "accept" would wait forever.
         const answer = await Promise.race([
           this.ui.confirm(name, size, question.signal),
-          new Promise<"timeout">((resolve) => (timer = setTimeout(() => resolve("timeout"), DECISION_TIMEOUT_MS))),
+          new Promise<"timeout">((resolve) => (timer = setTimeout(() => resolve("timeout"), QUESTION_TIMEOUT_MS))),
+          new Promise<"withdrawn">((resolve) => question.signal.addEventListener("abort", () => resolve("withdrawn"), { once: true })),
         ]);
-        if (answer === "timeout") {
+        // Withdrawn by a FileCancel (a reset is told apart by the generation below), whatever the answer was.
+        withdrawn = generation === this.generation && this.asking.get(offer.transferId) !== question;
+        if (answer === "timeout" && !withdrawn) {
           question.abort();
           this.ui.failed(name, "timeout");
         }
         accepted = answer === true;
       } finally {
         clearTimeout(timer);
-        if (generation === this.generation) {
+        if (generation === this.generation && this.asking.get(offer.transferId) === question) {
           this.asking.delete(offer.transferId);
         }
       }
@@ -227,6 +243,10 @@ export class FileTransfers {
     if (generation !== this.generation) {
       // The keys were reset while the supporter was deciding: the agent no longer waits for this answer.
       this.ui.failed(name, "connection");
+      return;
+    }
+    if (withdrawn) {
+      this.ui.failed(name, "cancelled"); // nobody waits for the answer: no decision, no download
       return;
     }
     if (accepted) {
