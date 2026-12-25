@@ -56,9 +56,10 @@ internal static class AgentUpdater
                     AgentLog.Write("update download did not match the signed manifest – discarded");
                 }
             }
-            catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException
-                or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
+                // Every failure, not only the expected ones: the updater runs unobserved, and an exception escaping it would
+                // end it silently – the device would never update again until the service restarts. Next try at the next check.
                 AgentLog.Write($"update check failed: {ex.GetType().Name}: {ex.Message}");
             }
 

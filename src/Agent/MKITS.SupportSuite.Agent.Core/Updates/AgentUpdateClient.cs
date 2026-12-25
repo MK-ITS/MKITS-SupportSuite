@@ -19,6 +19,12 @@ public sealed record UpdateOffer(
 /// </summary>
 public sealed class AgentUpdateClient(HttpClient http, Uri serverUri, string platform, long currentBuild, byte[]? trustedKey)
 {
+    /// <summary>
+    /// Longest time a download may take. <see cref="HttpClient.Timeout"/> ends when the headers have arrived; a server or
+    /// proxy that then stops sending would hold the updater forever, and the device would never update again.
+    /// </summary>
+    public TimeSpan DownloadTimeout { get; init; } = TimeSpan.FromMinutes(10);
+
     /// <summary>Whether this build can update itself at all (release key present, not a local build).</summary>
     public bool Enabled => trustedKey is not null && currentBuild > 0;
 
@@ -62,47 +68,21 @@ public sealed class AgentUpdateClient(HttpClient http, Uri serverUri, string pla
     /// Downloads the file to <paramref name="targetPath"/> (via a temporary file next to it). Returns <c>false</c> – and
     /// leaves nothing behind – if the size or the SHA-256 does not match the signed manifest.
     /// </summary>
+    /// <exception cref="TimeoutException">The download took longer than <see cref="DownloadTimeout"/>.</exception>
     public async Task<bool> DownloadAsync(UpdateManifest manifest, string targetPath, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(manifest);
 
         var temp = targetPath + ".download";
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(DownloadTimeout);
         try
         {
-            using var response = await http.GetAsync(
-                new Uri(serverUri, $"api/agent-updates/{platform}/file"), HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode || (response.Content.Headers.ContentLength is { } length && length != manifest.Size))
-            {
-                return false;
-            }
-
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            long total = 0;
-            await using (var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
-            await using (var target = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                var buffer = new byte[81920];
-                int read;
-                while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
-                {
-                    total += read;
-                    if (total > manifest.Size)
-                    {
-                        return false;
-                    }
-
-                    hash.AppendData(buffer, 0, read);
-                    await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                }
-            }
-
-            if (total != manifest.Size || Convert.ToHexStringLower(hash.GetHashAndReset()) != manifest.Sha256)
-            {
-                return false;
-            }
-
-            File.Move(temp, targetPath, overwrite: true);
-            return true;
+            return await DownloadCoreAsync(manifest, targetPath, temp, deadline.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The update download did not finish within {DownloadTimeout}.");
         }
         finally
         {
@@ -111,5 +91,43 @@ public sealed class AgentUpdateClient(HttpClient http, Uri serverUri, string pla
                 File.Delete(temp);
             }
         }
+    }
+
+    private async Task<bool> DownloadCoreAsync(UpdateManifest manifest, string targetPath, string temp, CancellationToken cancellationToken)
+    {
+        using var response = await http.GetAsync(
+            new Uri(serverUri, $"api/agent-updates/{platform}/file"), HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode || (response.Content.Headers.ContentLength is { } length && length != manifest.Size))
+        {
+            return false;
+        }
+
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        long total = 0;
+        await using (var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
+        await using (var target = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                total += read;
+                if (total > manifest.Size)
+                {
+                    return false;
+                }
+
+                hash.AppendData(buffer, 0, read);
+                await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        if (total != manifest.Size || Convert.ToHexStringLower(hash.GetHashAndReset()) != manifest.Sha256)
+        {
+            return false;
+        }
+
+        File.Move(temp, targetPath, overwrite: true);
+        return true;
     }
 }
