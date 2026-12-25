@@ -167,6 +167,8 @@ Remove a copied file again to return to the bundled version (otherwise an old co
 
 ## 9. Updates
 
+The server checks once a day whether a newer release exists and e-mails the Admins (section 8 of the administration guide; `Mkits__Updates__CheckForServerUpdates=false` turns this off, e.g. without internet access).
+
 ```bash
 cd /opt/mkits
 # make a backup first (section 10)

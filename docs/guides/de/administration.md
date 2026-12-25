@@ -177,7 +177,7 @@ Mkits__Smtp__Password=…               # besser: Docker-Secret / .env mit chmod
 Mkits__Smtp__From=MKITS Support <mkits@example.com>
 ```
 
-Benachrichtigungen gehen an jeden aktiven Admin mit E-Mail-Adresse, in dessen Oberflächensprache. Derzeit: automatische IP-Sperren, Geräte, die auf Freigabe warten (höchstens eine E-Mail pro 10 Minuten mit der Zahl aller wartenden Geräte – ein Rollout verschickt nicht Hunderte), und eine fehlgeschlagene Integritätsprüfung des Audit-Logs (täglich geprüft, siehe Abschnitt 9). Geplant: Server-Update verfügbar. Es werden höchstens `Mkits__Smtp__MaxNotificationsPerHour` (Standard 20) E-Mails pro Stunde versendet, damit ein Angriff Ihr Postfach nicht flutet.
+Benachrichtigungen gehen an jeden aktiven Admin mit E-Mail-Adresse, in dessen Oberflächensprache. Derzeit: automatische IP-Sperren, Geräte, die auf Freigabe warten (höchstens eine E-Mail pro 10 Minuten mit der Zahl aller wartenden Geräte – ein Rollout verschickt nicht Hunderte), eine fehlgeschlagene Integritätsprüfung des Audit-Logs (täglich geprüft, siehe Abschnitt 9) und eine neuere Server-Version (täglich geprüft, einmal je Version – nach Ablauf der Verlaufs-Aufbewahrung als Erinnerung erneut, falls der Server noch die ältere Version hat; abschalten mit `Mkits__Updates__CheckForServerUpdates=false`). Es werden höchstens `Mkits__Smtp__MaxNotificationsPerHour` (Standard 20) E-Mails pro Stunde versendet, damit ein Angriff Ihr Postfach nicht flutet.
 
 ## 9. Audit-Log und Aufzeichnungen
 
@@ -216,6 +216,8 @@ Umgebungsvariablen (`Abschnitt__Schlüssel`) haben Vorrang vor Einstellungen aus
 | `Mkits__Security__RequireTwoFactorForUsers` | `false` | ✅ | 2FA auch für User: ohne sie werden sie nach der Anmeldung zur Einrichtung geleitet und können keine Sitzung, Geräteliste und keinen Viewer öffnen |
 | `Mkits__Smtp__Host`, `__Port` (587), `__Security` (StartTls), `__UserName`, `__Password`, `__From` | – | ✅ | E-Mail (Abschnitt 8); leerer Host = deaktiviert |
 | `Mkits__Smtp__MaxNotificationsPerHour` | `20` | ✅ | Schutz vor Mail-Fluten |
+| `Mkits__Updates__CheckForServerUpdates` | `true` | ✅ | fragt einmal täglich den GitHub-Release-Feed ab (ausgehendes https zu `api.github.com`) und schreibt den Admins bei einer neueren Version; `false`, wo der Server nicht ins Internet darf |
+| `Mkits__Updates__ReleasesUrl` | GitHub-API, neueste Version von MK-ITS/MKITS-SupportSuite | ✅ | Release-Feed (https) – für einen Fork |
 | `Mkits__Recording__AdHoc` | `Off` | ✅ | Ad-hoc-Sitzungen: `Off`, `Optional` (der Supporter wählt beim Erstellen des Codes *Sitzung aufzeichnen*) oder `Required` (jede Sitzung; ADR-0031). Installierte Geräte folgen der Einstellung *Aufzeichnung* ihrer Gruppe |
 | `Mkits__Recording__RetentionDays` | `30` | ✅ | Aufzeichnungen werden nach so vielen Tagen gelöscht |
 | `Mkits__History__RetentionDays` | `90` | ✅ | Audit-Einträge, beendete Sitzungen und abgelaufene oder aufgehobene IP-Sperren werden nach so vielen Tagen gelöscht (`0` = unbegrenzt aufbewahren; die Löschung selbst bleibt im Audit-Log, die Integritätsprüfung besteht weiter – ADR-0035). Wer länger aufbewahren muss, exportiert das Audit-Log vorher |
@@ -231,12 +233,13 @@ Umgebungsvariablen (`Abschnitt__Schlüssel`) haben Vorrang vor Einstellungen aus
 |---|---|---|
 | Benutzerkonten (Name, E-Mail, Passwort-Hash, 2FA-Geheimnis) | Anmeldung | bis zur Löschung |
 | Geräte (Name, Betriebssystem, Agent-Version, letzte IP, zuletzt gesehen) | dauerhafter Zugriff | bis zur Entfernung |
-| Sitzungsmetadaten (wer, wann, welches Gerät, Dauer, IPs, Zustimmungsergebnis) | Betrieb, Nachvollziehbarkeit | Audit-Aufbewahrung |
-| Audit-Log | Nachvollziehbarkeit | 365 Tage (einstellbar) |
-| Fehlversuche und IP-Sperren | Schutz vor Brute-Force-Angriffen | 30 Tage / Sperrdauer |
+| Sitzungsmetadaten (wer, wann, welches Gerät, Dauer, IPs, Zustimmungsergebnis) | Betrieb, Nachvollziehbarkeit | 90 Tage nach dem Ende (`Mkits__History__RetentionDays`); so lange wie ihre Aufzeichnung |
+| Audit-Log | Nachvollziehbarkeit | 90 Tage (`Mkits__History__RetentionDays`; 30 Tage länger, wenn die tägliche Integritätsprüfung einen Schaden findet) |
+| Fehlversuche | Schutz vor Brute-Force-Angriffen | nur im Arbeitsspeicher, für das Zählfenster (Standard 10 Minuten) |
+| IP-Sperren | Schutz vor Brute-Force-Angriffen | solange aktiv, danach 90 Tage (`Mkits__History__RetentionDays`) |
 | Aufzeichnungen (nur wenn aktiviert und allen Beteiligten angekündigt) | Dokumentation | 30 Tage (einstellbar) |
 
-Sitzungsinhalte (Bildschirm, Tastatureingaben, Dateien, Chat, Shell) nicht aufgezeichneter Sitzungen sind Ende-zu-Ende-verschlüsselt und werden auf dem Server **nicht** gespeichert. Sie sind Verantwortlicher im Sinne der DSGVO; informieren Sie Ihre Benutzer und Kunden entsprechend.
+Sitzungsinhalte (Bildschirm, Tastatureingaben, Dateien, Chat, Shell) nicht aufgezeichneter Sitzungen sind Ende-zu-Ende-verschlüsselt und werden auf dem Server **nicht** gespeichert. Die tägliche Update-Prüfung (`Mkits__Updates__CheckForServerUpdates`) sendet nur die Server-Version an GitHub (und damit seine IP-Adresse) – keine Benutzer-, Geräte- oder Sitzungsdaten. Sie sind Verantwortlicher im Sinne der DSGVO; informieren Sie Ihre Benutzer und Kunden entsprechend.
 
 ## 12. Überwachung und Logs
 

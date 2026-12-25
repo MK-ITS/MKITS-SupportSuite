@@ -37,6 +37,7 @@ public sealed class MkitsWebApplicationFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Testing");
         builder.UseSetting("Mkits:DataDirectory", DataDirectory);
         builder.UseSetting("Mkits:PublicBaseUrl", "https://support.example.test");
+        builder.UseSetting("Mkits:Updates:CheckForServerUpdates", "false"); // tests never reach out to the internet
         foreach (var (key, value) in Settings ?? new Dictionary<string, string>())
         {
             builder.UseSetting(key, value);

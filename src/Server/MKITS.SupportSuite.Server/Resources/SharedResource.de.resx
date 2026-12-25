@@ -458,4 +458,10 @@ Geben Sie sie unter Administration → Geräte frei oder entfernen Sie sie. Weit
 30 Tage lang werden alte Audit-Einträge nicht gelöscht, damit die Beweise erhalten bleiben. Danach läuft die Aufbewahrung wie eingestellt weiter.
 
 Exportieren Sie das Audit-Log jetzt (Audit-Log → Als CSV exportieren), vergleichen Sie es mit Ihren Sicherungen und prüfen Sie, wer Zugriff auf den Server und seine Datenbank hatte. Das Prüfergebnis zeigt auch Audit-Log → Integrität prüfen.</value></data>
+  <data name="Mail_ServerUpdate_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Version {0} ist verfügbar</value></data>
+  <data name="Mail_ServerUpdate_Body" xml:space="preserve"><value>Eine neuere Server-Version ist verfügbar: {0} (dieser Server läuft mit {1}).
+
+Versionshinweise: {2}
+
+Aktualisieren Sie wie in der Installationsanleitung beschrieben (neues Image holen und den Container neu starten); sichern Sie vorher das Daten-Volume. Installierte Agents folgen automatisch.</value></data>
 </root>

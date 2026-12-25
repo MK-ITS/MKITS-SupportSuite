@@ -177,7 +177,7 @@ Mkits__Smtp__Password=…               # better: Docker secret / .env with chmo
 Mkits__Smtp__From=MKITS Support <mkits@example.com>
 ```
 
-Notifications are sent to every active Admin with an e-mail address, in the Admin's UI language. Currently: automatic IP bans, devices awaiting approval (at most one e-mail per 10 minutes, with the number of all waiting devices – a roll-out does not send hundreds) and a failed integrity check of the audit log (checked daily, see section 9). Planned: server update available. At most `Mkits__Smtp__MaxNotificationsPerHour` (default 20) e-mails per hour are sent, so an attack cannot flood your mailbox.
+Notifications are sent to every active Admin with an e-mail address, in the Admin's UI language. Currently: automatic IP bans, devices awaiting approval (at most one e-mail per 10 minutes, with the number of all waiting devices – a roll-out does not send hundreds), a failed integrity check of the audit log (checked daily, see section 9) and a newer server release (checked daily, once per release – repeated as a reminder after the history retention period if the server still runs the older version; turn off with `Mkits__Updates__CheckForServerUpdates=false`). At most `Mkits__Smtp__MaxNotificationsPerHour` (default 20) e-mails per hour are sent, so an attack cannot flood your mailbox.
 
 ## 9. Audit log and recordings
 
@@ -216,6 +216,8 @@ Environment variables (`Section__Key`) override settings from the admin UI. ✅ 
 | `Mkits__Security__RequireTwoFactorForUsers` | `false` | ✅ | 2FA also for Users: without it they are sent to the set-up page after login and can open no session, device list or viewer |
 | `Mkits__Smtp__Host`, `__Port` (587), `__Security` (StartTls), `__UserName`, `__Password`, `__From` | – | ✅ | e-mail (section 8); empty Host = disabled |
 | `Mkits__Smtp__MaxNotificationsPerHour` | `20` | ✅ | flood protection |
+| `Mkits__Updates__CheckForServerUpdates` | `true` | ✅ | asks the GitHub release feed once a day (outbound https to `api.github.com`) and e-mails the Admins about a newer release; `false` where the server must not reach the internet |
+| `Mkits__Updates__ReleasesUrl` | GitHub API, latest release of MK-ITS/MKITS-SupportSuite | ✅ | release feed (https) – for a fork |
 | `Mkits__Recording__AdHoc` | `Off` | ✅ | ad-hoc sessions: `Off`, `Optional` (the supporter ticks *Record this session* when creating the code) or `Required` (every session; ADR-0031). Installed devices follow their group's *Recording* setting |
 | `Mkits__Recording__RetentionDays` | `30` | ✅ | recordings are deleted after this many days |
 | `Mkits__History__RetentionDays` | `90` | ✅ | audit entries, ended sessions and expired or lifted IP bans are deleted after this many days (`0` = keep forever; the deletion itself stays in the audit log, the integrity check still passes – ADR-0035). Export the audit log first if you must keep it longer |
@@ -231,12 +233,13 @@ Environment variables (`Section__Key`) override settings from the admin UI. ✅ 
 |---|---|---|
 | User accounts (name, e-mail, password hash, 2FA secret) | login | until deleted |
 | Devices (name, OS, agent version, last IP, last seen) | permanent access | until removed |
-| Session metadata (who, when, which device, duration, IPs, consent result) | operation, audit | audit retention |
-| Audit log | accountability | 365 days (configurable) |
-| Failed attempts and IP bans | brute-force protection | 30 days / ban duration |
+| Session metadata (who, when, which device, duration, IPs, consent result) | operation, audit | 90 days after the end (`Mkits__History__RetentionDays`); as long as its recording |
+| Audit log | accountability | 90 days (`Mkits__History__RetentionDays`; 30 days longer if the daily integrity check finds damage) |
+| Failed attempts | brute-force protection | in memory only, for the counting window (default 10 minutes) |
+| IP bans | brute-force protection | while active, then 90 days (`Mkits__History__RetentionDays`) |
 | Recordings (only if enabled, announced to participants) | documentation | 30 days (configurable) |
 
-Session content (screen, keystrokes, files, chat, shell) of non-recorded sessions is end-to-end encrypted and **not** stored on the server. You are the data controller; inform your users and customers accordingly.
+Session content (screen, keystrokes, files, chat, shell) of non-recorded sessions is end-to-end encrypted and **not** stored on the server. The daily update check (`Mkits__Updates__CheckForServerUpdates`) sends only the server's version to GitHub (and thereby its IP address) – no user, device or session data. You are the data controller; inform your users and customers accordingly.
 
 ## 12. Monitoring and logs
 

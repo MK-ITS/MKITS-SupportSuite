@@ -12,6 +12,7 @@ using MKITS.SupportSuite.Server.Features.IpBans;
 using MKITS.SupportSuite.Server.Features.Notifications;
 using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Features.Relay;
+using MKITS.SupportSuite.Server.Features.ServerUpdates;
 using MKITS.SupportSuite.Server.Features.Sessions;
 using MKITS.SupportSuite.Server.Infrastructure;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
@@ -29,6 +30,7 @@ builder.Services
     .AddMkitsRateLimits(builder.Configuration)
     .AddMkitsMetrics(builder.Configuration)
     .AddMkitsNotifications(builder.Configuration)
+    .AddMkitsServerUpdates(builder.Configuration)
     .AddMkitsSessions(builder.Configuration)
     .AddMkitsRecordings(builder.Configuration)
     .AddMkitsDevices()
