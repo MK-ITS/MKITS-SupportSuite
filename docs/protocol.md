@@ -111,8 +111,10 @@ out-of-order part (the relay may drop video under load) is discarded – the nex
 
 **File transfer:** the sender offers a file (`FileOffer`); content follows only after `FileDecision{accepted: true}`
 from the receiver, unanswered within two minutes counts as no (on both sides: the receiver withdraws its question too, so a
-late "accept" cannot start a transfer the sender gave up on). A receiver asks at most three questions and runs at most
-three incoming transfers together; further offers are declined without asking. Either side may send `FileCancel{reason}` at any time –
+late "accept" cannot start a transfer the sender gave up on; the same holds when the sender withdraws the offer with
+`FileCancel` or leaves while the receiver is still asking). A receiver has at most three open questions and incoming
+transfers together; further offers are declined without asking. A receiver that accepted but cannot create the file
+(folder not writable, disk full) answers `accepted: false` at once. Either side may send `FileCancel{reason}` at any time –
 also after accepting (e.g. `io` when the receiver cannot store the file, `checksum`, `invalid_chunk`); the sender then
 stops streaming and does not send `FileComplete`. A transfer also ends when the other side leaves or the keys are
 renewed (`connection`): partly received files are deleted, open questions count as declined, nothing is resumed.

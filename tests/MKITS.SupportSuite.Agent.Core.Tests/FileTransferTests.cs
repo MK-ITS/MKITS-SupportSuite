@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Google.Protobuf;
 using MKITS.SupportSuite.Agent.Core.Features;
+using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Common.Files;
 using MKITS.SupportSuite.Common.Protocol.V0;
 
@@ -125,6 +127,101 @@ public sealed class FileTransferTests : IDisposable
 
         Assert.False(Decision("t1"));
         Assert.Equal(0, _ui.Questions);
+    }
+
+    [Fact]
+    public async Task Receive_ViewerLeavesWhileTheCustomerDecides_LaterAcceptCreatesNoFile()
+    {
+        _ui.Pending = new TaskCompletionSource<bool>();
+        await _handler.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = "t1", Name = "x.bin", Size = 100 } }, CancellationToken.None);
+
+        _handler.OnViewerGone("v1");
+        _ui.Pending.SetResult(true);
+        await WaitForFailureAsync("x.bin", "cancelled");
+
+        Assert.DoesNotContain(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileDecision);
+        Assert.False(Directory.Exists(_directory) && Directory.EnumerateFileSystemEntries(_directory).Any());
+        await WaitForQuestionsClosedAsync();
+    }
+
+    [Fact]
+    public async Task Receive_ViewerWithdrawsTheOffer_LaterAcceptCreatesNoFile()
+    {
+        _ui.Pending = new TaskCompletionSource<bool>();
+        await _handler.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = "t1", Name = "x.bin", Size = 100 } }, CancellationToken.None);
+
+        await _handler.HandleAsync(_context, "v1", new SessionPayload { FileCancel = new FileCancel { TransferId = "t1", Reason = "cancelled" } }, CancellationToken.None);
+        _ui.Pending.SetResult(true);
+        await WaitForFailureAsync("x.bin", "cancelled");
+
+        Assert.DoesNotContain(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileDecision);
+        Assert.False(Directory.Exists(_directory) && Directory.EnumerateFileSystemEntries(_directory).Any());
+        await WaitForQuestionsClosedAsync();
+    }
+
+    [Fact]
+    public async Task Receive_NoAnswerInTime_GivesUp_AndFreesTheSlot()
+    {
+        // The viewer stops waiting after DecisionTimeout without a word; so does the agent.
+        var handler = new FileTransferHandler(_ui, new TimesOutAtOnce(FileTransferHandler.DecisionTimeout));
+        _ui.Pending = new TaskCompletionSource<bool>();
+        for (var i = 0; i < FileTransferHandler.MaxConcurrentIncoming; i++)
+        {
+            await handler.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = $"t{i}", Name = "x.bin", Size = 100 } }, CancellationToken.None);
+        }
+
+        for (var i = 0; i < 200 && _ui.Failures.Count(f => f.Reason == "timeout") < FileTransferHandler.MaxConcurrentIncoming; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        _ui.Pending.SetResult(true); // the customer answers the stale dialogs after all
+        Assert.Equal(FileTransferHandler.MaxConcurrentIncoming, _ui.Failures.Count(f => f.Reason == "timeout"));
+        Assert.DoesNotContain(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileDecision);
+
+        // The slots are free again: a new offer is asked about and accepted.
+        _ui.Pending = null;
+        await handler.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = "fresh", Name = "y.bin", Size = 10 } }, CancellationToken.None);
+        await WaitForDecisionAsync("fresh");
+        Assert.True(Decision("fresh"));
+        Assert.Single(Directory.GetFiles(_directory));
+        handler.OnViewerGone("v1");
+        await WaitForQuestionsClosedAsync();
+    }
+
+    [Fact]
+    public async Task Receive_OpenQuestionsCountTowardTheLimit()
+    {
+        _ui.Pending = new TaskCompletionSource<bool>();
+        for (var i = 0; i < FileTransferHandler.MaxConcurrentIncoming; i++)
+        {
+            await _handler.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = $"t{i}", Name = "x.bin", Size = 100 } }, CancellationToken.None);
+        }
+
+        await OfferAsync("one-too-many", "y.bin", 10);
+
+        Assert.False(Decision("one-too-many"));
+        Assert.Equal(FileTransferHandler.MaxConcurrentIncoming, _ui.Questions);
+        _handler.OnViewerGone("v1");
+        await WaitForQuestionsClosedAsync();
+    }
+
+    [Fact]
+    public async Task Receive_DownloadFolderNotWritable_RefusesAtOnce()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_directory)!);
+        await File.WriteAllTextAsync(_directory, "a file where the folder should be");
+        try
+        {
+            await OfferAsync("t1", "x.bin", 10);
+
+            Assert.False(Decision("t1"));
+            Assert.Contains(("x.bin", "io"), _ui.Failures);
+        }
+        finally
+        {
+            File.Delete(_directory);
+        }
     }
 
     [Fact]
@@ -341,7 +438,7 @@ public sealed class FileTransferTests : IDisposable
     [Fact]
     public async Task Send_ViewerStopsAcknowledging_TimesOut_AndCancels()
     {
-        var handler = new FileTransferHandler(_ui, new AckTimeoutNow());
+        var handler = new FileTransferHandler(_ui, new TimesOutAtOnce(TransferFiles.AckTimeout));
         Directory.CreateDirectory(_directory);
         var path = Path.Combine(_directory, "big.bin");
         await File.WriteAllBytesAsync(path, new byte[TransferFiles.AckWindow + FileTransferHandler.ChunkSize]);
@@ -378,6 +475,27 @@ public sealed class FileTransferTests : IDisposable
     private bool Decision(string transferId) =>
         _context.Sent.Single(s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileDecision && s.Payload.FileDecision.TransferId == transferId).Payload.FileDecision.Accepted;
 
+    /// <summary>The questions of a test are answered or given up: supporter input is no longer paused for later tests.</summary>
+    private static async Task WaitForQuestionsClosedAsync()
+    {
+        for (var i = 0; i < 200 && CustomerQuestions.IsOpen; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.False(CustomerQuestions.IsOpen);
+    }
+
+    private async Task WaitForFailureAsync(string name, string reason)
+    {
+        for (var i = 0; i < 200 && !_ui.Failures.Contains((name, reason)); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.Contains((name, reason), _ui.Failures);
+    }
+
     private async Task WaitForDecisionAsync(string transferId)
     {
         for (var i = 0; i < 200 && !_context.Sent.Any(s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileDecision && s.Payload.FileDecision.TransferId == transferId); i++)
@@ -404,32 +522,37 @@ public sealed class FileTransferTests : IDisposable
 
     private sealed class FakeUi(string directory) : IFileTransferUi
     {
+        private int _questions;
+
         public bool Accept { get; set; } = true;
 
-        public int Questions { get; private set; }
+        public int Questions => Volatile.Read(ref _questions);
 
         public List<string> Received { get; } = [];
 
-        public List<(string Name, string Reason)> Failures { get; } = [];
+        public ConcurrentQueue<(string Name, string Reason)> Failures { get; } = new();
 
         public string DownloadDirectory => directory;
 
+        /// <summary>When set, questions wait for this answer (a dialog the customer has not answered yet).</summary>
+        public TaskCompletionSource<bool>? Pending { get; set; }
+
         public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken)
         {
-            Questions++;
-            return Task.FromResult(Accept);
+            Interlocked.Increment(ref _questions);
+            return Pending?.Task ?? Task.FromResult(Accept);
         }
 
         public void OnFileReceived(string path) => Received.Add(path);
 
-        public void OnTransferFailed(string fileName, string reason) => Failures.Add((fileName, reason));
+        public void OnTransferFailed(string fileName, string reason) => Failures.Enqueue((fileName, reason));
     }
 
-    /// <summary>Waiting for an acknowledgment times out at once; every other timer never fires.</summary>
-    private sealed class AckTimeoutNow : TimeProvider
+    /// <summary>Timers of the given length fire at once; every other timer never fires.</summary>
+    private sealed class TimesOutAtOnce(TimeSpan which) : TimeProvider
     {
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
-            new Timer(dueTime == TransferFiles.AckTimeout ? () => callback(state) : null);
+            new Timer(dueTime == which ? () => callback(state) : null);
 
         private sealed class Timer : ITimer
         {

@@ -46,6 +46,9 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, Incoming> _incoming = new(StringComparer.Ordinal);
+
+    /// <summary>Offers the end user is being asked about; completed when the viewer withdraws the offer or leaves.</summary>
+    private readonly ConcurrentDictionary<string, TaskCompletionSource> _asking = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _pendingDecisions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Outgoing> _outgoing = new(StringComparer.Ordinal);
 
@@ -67,6 +70,11 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
                 await OnCompleteAsync(context, viewerId, payload.FileComplete, cancellationToken).ConfigureAwait(false);
                 break;
             case SessionPayload.BodyOneofCase.FileCancel:
+                if (_asking.TryRemove(Key(viewerId, payload.FileCancel.TransferId), out var withdrawn))
+                {
+                    withdrawn.TrySetResult();
+                }
+
                 if (TryTake(viewerId, payload.FileCancel.TransferId, out var cancelled))
                 {
                     cancelled.Discard();
@@ -108,6 +116,14 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     public void OnViewerGone(string viewerId)
     {
         var prefix = viewerId + "/";
+        foreach (var key in _asking.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+        {
+            if (_asking.TryRemove(key, out var question))
+            {
+                question.TrySetResult(); // a later "accept" must not create a file nobody sends
+            }
+        }
+
         foreach (var key in _incoming.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
         {
             if (_incoming.TryRemove(key, out var transfer))
@@ -269,6 +285,10 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         {
             await OnOfferAsync(context, viewerId, offer, cancellationToken).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The session ended while the customer was asked: nothing to report.
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
         {
             ui.OnTransferFailed(SanitizeFileName(offer.Name), "io");
@@ -279,30 +299,84 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     {
         var key = Key(viewerId, offer.TransferId);
         var name = SanitizeFileName(offer.Name);
-        if (!IsValidTransferId(offer.TransferId) || _incoming.ContainsKey(key)
-            || offer.Size > MaxFileSize || _incoming.Count >= MaxConcurrentIncoming)
+        var question = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Open questions count toward the limit too: a viewer cannot queue up dialogs on the customer's screen.
+        if (!IsValidTransferId(offer.TransferId) || _incoming.ContainsKey(key) || offer.Size > MaxFileSize
+            || _incoming.Count + _asking.Count >= MaxConcurrentIncoming || !_asking.TryAdd(key, question))
         {
             await DecideAsync(context, viewerId, offer.TransferId, accepted: false, cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        bool accepted;
-        using (CustomerQuestions.Open()) // no supporter input while the customer decides
+        var answer = await AskAsync(key, name, (long)offer.Size, question, cancellationToken).ConfigureAwait(false);
+        if (answer is null)
         {
-            accepted = await ui.ConfirmIncomingAsync(name, (long)offer.Size, cancellationToken).ConfigureAwait(false);
+            return; // nobody waits for the answer any more: no decision, no file
         }
 
+        var accepted = answer.Value;
         if (accepted)
         {
-            var directory = ui.DownloadDirectory;
-            Directory.CreateDirectory(directory);
-            // The temporary name never contains peer-supplied characters beyond the sanitized file name.
-            var partPath = Path.Combine(directory, $"{name}.{Guid.NewGuid():N}{PartSuffix}");
-            var stream = new FileStream(partPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, ChunkSize, useAsync: true);
-            _incoming[key] = new Incoming(name, (long)offer.Size, partPath, stream, directory);
+            try
+            {
+                var directory = ui.DownloadDirectory;
+                Directory.CreateDirectory(directory);
+                // The temporary name never contains peer-supplied characters beyond the sanitized file name.
+                var partPath = Path.Combine(directory, $"{name}.{Guid.NewGuid():N}{PartSuffix}");
+                var stream = new FileStream(partPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, ChunkSize, useAsync: true);
+                _incoming[key] = new Incoming(name, (long)offer.Size, partPath, stream, directory);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Downloads folder not writable, disk full: tell the viewer at once instead of leaving it waiting.
+                accepted = false;
+                ui.OnTransferFailed(name, "io");
+            }
         }
 
         await DecideAsync(context, viewerId, offer.TransferId, accepted, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Asks the end user. <c>null</c> if the answer no longer matters: the viewer withdrew the offer or left, the session
+    /// ended, or nobody answered within <see cref="DecisionTimeout"/> – the viewer gives up after the same time without
+    /// telling the agent, so a later "accept" would create a file that never arrives (and hold one of the few slots).
+    /// A dialog that stays open after that is ignored when it is answered.
+    /// </summary>
+    private async Task<bool?> AskAsync(string key, string name, long size, TaskCompletionSource question, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        try
+        {
+            using (CustomerQuestions.Open()) // no supporter input while the customer decides
+            {
+                var confirm = ui.ConfirmIncomingAsync(name, size, cancellationToken);
+                var expired = Task.Delay(DecisionTimeout, _timeProvider, timeout.Token);
+                var first = await Task.WhenAny(confirm, question.Task, expired).ConfigureAwait(false);
+                if (!_asking.TryRemove(key, out _))
+                {
+                    // Whoever removed it withdrew the offer (FileCancel, viewer gone) – also if the answer came at the same moment.
+                    ui.OnTransferFailed(name, "cancelled");
+                    return null;
+                }
+
+                if (first == confirm)
+                {
+                    return await confirm.ConfigureAwait(false);
+                }
+
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    ui.OnTransferFailed(name, Outgoing.TimeoutReason);
+                }
+
+                return null; // timed out, or the session ended
+            }
+        }
+        finally
+        {
+            await timeout.CancelAsync().ConfigureAwait(false);
+        }
     }
 
     private async Task OnChunkAsync(ISessionContext context, string viewerId, FileChunk chunk, CancellationToken cancellationToken)

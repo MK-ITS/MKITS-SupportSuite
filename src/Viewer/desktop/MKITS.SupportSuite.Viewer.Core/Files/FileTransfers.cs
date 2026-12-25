@@ -294,7 +294,12 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
             try
             {
                 var generation = Volatile.Read(ref _generation);
-                accepted = await ui.ConfirmIncomingAsync(name, (long)offer.Size, cancellationToken).ConfigureAwait(false);
+
+                // The agent stops waiting after DecisionTimeout without a word: close the question then, so a late
+                // "accept" cannot create a file that never arrives (and hold one of the few slots).
+                using var expiry = new CancellationTokenSource(DecisionTimeout, _timeProvider);
+                using var question = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
+                accepted = await ui.ConfirmIncomingAsync(name, (long)offer.Size, question.Token).ConfigureAwait(false);
                 if (generation != Volatile.Read(ref _generation))
                 {
                     // The keys were reset while the supporter decided: the agent no longer waits for this answer.
@@ -302,14 +307,16 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
                     return;
                 }
 
-                if (accepted)
+                if (expiry.IsCancellationRequested)
                 {
-                    var directory = ui.DownloadDirectory;
-                    Directory.CreateDirectory(directory);
-                    // The temporary name contains nothing from the peer except the sanitized file name.
-                    var partPath = Path.Combine(directory, $"{name}.{Guid.NewGuid():N}{TransferFiles.PartSuffix}");
-                    var stream = new FileStream(partPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, TransferFiles.ChunkSize, useAsync: true);
-                    _incoming[offer.TransferId] = new Incoming(name, (long)offer.Size, partPath, stream, directory);
+                    accepted = false;
+                    ui.OnTransferFailed(name, "timeout");
+                }
+
+                if (accepted && !TryCreateIncoming(offer, name))
+                {
+                    accepted = false;
+                    ui.OnTransferFailed(name, "io");
                 }
             }
             finally
@@ -319,6 +326,25 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         }
 
         await send(new SessionPayload { FileDecision = new FileDecision { TransferId = offer.TransferId, Accepted = accepted } }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Opens the temporary file; <c>false</c> if the Downloads folder cannot be written (the agent is told at once).</summary>
+    private bool TryCreateIncoming(FileOffer offer, string name)
+    {
+        try
+        {
+            var directory = ui.DownloadDirectory;
+            Directory.CreateDirectory(directory);
+            // The temporary name contains nothing from the peer except the sanitized file name.
+            var partPath = Path.Combine(directory, $"{name}.{Guid.NewGuid():N}{TransferFiles.PartSuffix}");
+            var stream = new FileStream(partPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, TransferFiles.ChunkSize, useAsync: true);
+            _incoming[offer.TransferId] = new Incoming(name, (long)offer.Size, partPath, stream, directory);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private async Task OnChunkAsync(FileChunk chunk, CancellationToken cancellationToken)

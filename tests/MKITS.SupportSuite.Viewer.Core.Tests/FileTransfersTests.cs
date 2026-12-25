@@ -110,6 +110,43 @@ public sealed class FileTransfersTests : IDisposable
     }
 
     [Fact]
+    public async Task Incoming_NoAnswerInTime_ClosesTheQuestion_AndWritesNothing()
+    {
+        // The agent stops waiting after the decision timeout without a word: the supporter's question closes then.
+        using var files = new FileTransfers((payload, cancellationToken) =>
+        {
+            _sent.Add(payload, cancellationToken);
+            return Task.FromResult(true);
+        }, _ui, new TimesOutAtOnce(FileTransfers.DecisionTimeout));
+        _ui.Pending = new TaskCompletionSource<bool>();
+        _ui.ClosesOnCancel = true;
+
+        await files.HandleAsync(new SessionPayload { FileOffer = new FileOffer { TransferId = "late", Name = "a.bin", Size = 10 } }, CancellationToken.None);
+
+        Assert.False(Next().FileDecision.Accepted);
+        Assert.Equal(("a.bin", "timeout"), Assert.Single(_ui.Failed));
+        Assert.False(Directory.Exists(_directory) && Directory.GetFiles(_directory).Length > 0);
+    }
+
+    [Fact]
+    public async Task Incoming_DownloadFolderNotWritable_IsDeclinedAtOnce()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_directory)!);
+        await File.WriteAllTextAsync(_directory, "a file where the folder should be");
+        try
+        {
+            await OfferAsync("t6", "a.bin", 10);
+
+            Assert.False(Next().FileDecision.Accepted);
+            Assert.Equal(("a.bin", "io"), Assert.Single(_ui.Failed));
+        }
+        finally
+        {
+            File.Delete(_directory);
+        }
+    }
+
+    [Fact]
     public async Task Incoming_Declined_WritesNothing()
     {
         _ui.Accept = false;
@@ -337,6 +374,31 @@ public sealed class FileTransfersTests : IDisposable
         return payload;
     }
 
+    /// <summary>Timers of the given length fire at once; every other timer never fires.</summary>
+    private sealed class TimesOutAtOnce(TimeSpan which) : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            if (dueTime == which)
+            {
+                _ = Task.Run(() => callback(state));
+            }
+
+            return new NeverTimer();
+        }
+
+        private sealed class NeverTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose()
+            {
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
     private sealed class FakeUi(string directory) : IFileTransferUi
     {
         public bool Accept { get; set; } = true;
@@ -352,9 +414,17 @@ public sealed class FileTransfersTests : IDisposable
 
         public string DownloadDirectory => directory;
 
+        /// <summary>Like the real dialog: a cancelled question closes and counts as "no".</summary>
+        public bool ClosesOnCancel { get; set; }
+
         public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken)
         {
             Confirmed.Enqueue(fileName);
+            if (ClosesOnCancel && Pending is { } pending)
+            {
+                cancellationToken.Register(() => pending.TrySetResult(false));
+            }
+
             return Pending?.Task ?? Task.FromResult(Accept);
         }
 
