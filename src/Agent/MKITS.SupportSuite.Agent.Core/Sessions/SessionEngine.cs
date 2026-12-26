@@ -277,9 +277,17 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
                 new ConsentPrompt(_serverHost, _operatorName, request.SupporterDisplayName, request.RequestedPermissions.ToList(), _recorder is not null),
                 asking.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (asking.IsCancellationRequested)
         {
-            return;
+            return; // closed on purpose (viewer left, session over): nobody waits for an answer
+        }
+        catch (Exception ex)
+        {
+            // The question could not be shown (the window or the user-session process failed). Without an answer the
+            // supporter would wait for the server's consent timeout and then read "the customer did not answer":
+            // decline at once instead – no access without a "yes".
+            _log.ConsentFailed(request.SupporterDisplayName, ex);
+            granted = false;
         }
         finally
         {

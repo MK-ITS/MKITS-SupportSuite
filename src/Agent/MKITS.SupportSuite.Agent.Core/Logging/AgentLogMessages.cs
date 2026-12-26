@@ -53,6 +53,9 @@ internal static partial class AgentLogMessages
     [LoggerMessage(Level = LogLevel.Information, Message = "Consent for {Name}: {Decision}")]
     public static partial void ConsentAnswered(this ILogger logger, string name, string decision);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "Asking the customer about {Name} failed: declined")]
+    public static partial void ConsentFailed(this ILogger logger, string name, Exception exception);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Key exchange with {Name} failed (invalid key)")]
     public static partial void KeyExchangeFailed(this ILogger logger, string name);
 
