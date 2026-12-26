@@ -99,8 +99,12 @@ sudo rm /etc/nginx/sites-enabled/default
 
 # 3) Platz für viele Verbindungen: Jeder Agent und jeder Viewer hält einen WebSocket, der zwei nginx-Verbindungen belegt
 #    (Client- und Serverseite). Ubuntus Vorgabe (768 je Worker, 1024 offene Dateien) reicht nicht für einige hundert Geräte.
-sudo sed -i 's/worker_connections [0-9]*;/worker_connections 8192;/' /etc/nginx/nginx.conf
-grep -q '^worker_rlimit_nofile' /etc/nginx/nginx.conf || sudo sed -i '/^worker_processes/a worker_rlimit_nofile 16384;' /etc/nginx/nginx.conf
+sudo sed -i -E 's/^([[:space:]]*)worker_connections[[:space:]]+[0-9]+;/\1worker_connections 8192;/' /etc/nginx/nginx.conf
+if grep -qE '^[[:space:]]*worker_rlimit_nofile[[:space:]]' /etc/nginx/nginx.conf; then
+  sudo sed -i -E 's/^([[:space:]]*)worker_rlimit_nofile[[:space:]]+[0-9]+;/\1worker_rlimit_nofile 16384;/' /etc/nginx/nginx.conf
+else
+  sudo sed -i '1i worker_rlimit_nofile 16384;' /etc/nginx/nginx.conf
+fi
 
 # 4) Prüfen und aktivieren
 sudo nginx -t && sudo systemctl reload nginx
