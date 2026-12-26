@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.IpBans;
+using MKITS.SupportSuite.Server.Infrastructure.Data;
 using MKITS.SupportSuite.Server.Tests.TestSupport;
 
 namespace MKITS.SupportSuite.Server.Tests.Features;
@@ -35,6 +36,25 @@ public sealed class IpBanServiceTests : IDisposable
     {
         _auditLog.Dispose();
         _database.Dispose();
+    }
+
+    [Fact]
+    public async Task Maintenance_WhenTheDatabaseFails_LogsAndKeepsTheServerRunning()
+    {
+        // An exception escaping a background service stops the whole host (.NET's default) – every session would end.
+        var broken = new IpBanService(
+            new FailingDatabase(), new StaticOptionsMonitor<IpBanOptions>(_options), new FailureTracker(), _auditLog, _time,
+            NullLogger<IpBanService>.Instance);
+        var maintenance = new IpBanMaintenance(
+            broken, new FailureTracker(), new StaticOptionsMonitor<IpBanOptions>(_options), _time, NullLogger<IpBanMaintenance>.Instance);
+
+        await maintenance.RunOnceAsync(CancellationToken.None); // does not throw
+
+        using var stopping = new CancellationTokenSource();
+        await stopping.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new IpBanMaintenance(
+            _service, new FailureTracker(), new StaticOptionsMonitor<IpBanOptions>(_options), _time, NullLogger<IpBanMaintenance>.Instance)
+            .RunOnceAsync(stopping.Token)); // stopping still stops
     }
 
     [Fact]
@@ -251,5 +271,11 @@ public sealed class IpBanServiceTests : IDisposable
         {
             await _service.RecordFailureAsync(address, FailureKinds.Login);
         }
+    }
+
+    /// <summary>The database cannot be reached (locked for longer than its timeout, say).</summary>
+    private sealed class FailingDatabase : IDbContextFactory<MkitsDbContext>
+    {
+        public MkitsDbContext CreateDbContext() => throw new InvalidOperationException("database is locked");
     }
 }

@@ -26,21 +26,41 @@ public static class IpBanSetup
 /// <summary>
 /// Periodically drops stale failure counters and reloads bans so that expired bans disappear from the snapshot.
 /// </summary>
-public sealed class IpBanMaintenance(
+public sealed partial class IpBanMaintenance(
     IpBanService ipBanService,
     FailureTracker failureTracker,
     IOptionsMonitor<IpBanOptions> options,
-    TimeProvider timeProvider) : BackgroundService
+    TimeProvider timeProvider,
+    ILogger<IpBanMaintenance> logger) : BackgroundService
 {
-    private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+    internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(Interval, timeProvider);
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {
-            failureTracker.Purge(timeProvider.GetUtcNow(), options.CurrentValue.Window);
-            await ipBanService.ReloadAsync(stoppingToken).ConfigureAwait(false);
+            await RunOnceAsync(stoppingToken).ConfigureAwait(false);
         }
     }
+
+    /// <summary>
+    /// One round. A failure (the database busy for longer than its timeout, say) is logged and the next round tries again:
+    /// an exception escaping a background service stops the whole server (.NET's default), ending every session.
+    /// </summary>
+    internal async Task RunOnceAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            failureTracker.Purge(timeProvider.GetUtcNow(), options.CurrentValue.Window);
+            await ipBanService.ReloadAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogMaintenanceFailed(logger, ex);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "IP ban maintenance failed; trying again in five minutes")]
+    private static partial void LogMaintenanceFailed(ILogger logger, Exception exception);
 }
