@@ -80,7 +80,8 @@ Computer mit installiertem Agent erscheinen unter **Geräte**, soweit Ihre Grupp
    Admin-Terminal – hängt von Ihren Berechtigungen für diese Gruppe ab; Schaltflächen für Nicht-Erlaubtes bleiben
    ohne Wirkung.
 
-Niemand angemeldet? Unter Windows sehen Sie den Anmeldebildschirm und können sich anmelden; unter Linux den
+Niemand angemeldet? (Unter Windows gilt das auch, solange jemand per Remotedesktop arbeitet: Der Agent zeigt die
+physische Konsole, keine RDP-Sitzungen – eine Anmeldung dort würde die RDP-Verbindung dieses Benutzers beenden.) Unter Windows sehen Sie den Anmeldebildschirm und können sich anmelden; unter Linux den
 Anmeldebildschirm, wenn er unter X11 läuft. Admin-Terminals funktionieren auch ohne angemeldeten Benutzer (unter
 Linux alle Terminals). Chat, Zwischenablage, Dateiübertragung und unter Windows normale Terminals brauchen einen
 angemeldeten Benutzer: Bis sich jemand anmeldet, meldet ein Terminal „konnte nicht gestartet werden“ und eine

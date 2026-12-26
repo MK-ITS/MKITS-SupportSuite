@@ -75,7 +75,8 @@ Computers with the installed agent appear under **Devices**, as far as your grou
 3. You work in the same viewer as above. What you may do – view, control, files, clipboard, terminal, admin terminal –
    depends on your permissions for that group; buttons for things you may not do have no effect.
 
-Nobody logged on? On Windows you see the login screen and can sign in; on Linux you see the login screen if it runs
+Nobody logged on? (On Windows this also applies while a user works over Remote Desktop: the agent shows the physical
+console, not RDP sessions – signing in there would end that user's RDP connection.) On Windows you see the login screen and can sign in; on Linux you see the login screen if it runs
 on X11. Admin terminals work without anybody being logged on (on Linux, every terminal does). Chat, clipboard, file
 transfer and, on Windows, normal terminals need a logged-on user: until someone logs on, a terminal reports "could
 not be started" and a file you send is declined at once. Once somebody logs on, these work within about 10 seconds,
