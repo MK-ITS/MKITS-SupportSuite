@@ -6,10 +6,13 @@ package tech.mkitsolutions.supportsuite.core.files
 import com.google.protobuf.ByteString
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import tech.mkitsolutions.supportsuite.core.session.ChannelHandler
 import tech.mkitsolutions.supportsuite.core.session.SessionContext
@@ -58,7 +61,9 @@ class OutgoingFile(val name: String, val size: Long, val open: () -> InputStream
 
 /**
  * File transfer in both directions (docs/protocol.md §5, threat T14), like `FileTransferHandler` in the C# agent core:
- * incoming files only after the customer agreed (unanswered within [decisionTimeoutMillis] counts as no), names
+ * incoming files only after the customer agreed (unanswered within [questionTimeoutMillis] – a little shorter than the
+ * sender's [decisionTimeoutMillis], so a last-moment answer still arrives – counts as no; a withdrawn offer or a departing
+ * supporter closes the question), names
  * sanitized, chunks in order and within the announced size, SHA-256 verified before the file becomes visible, at most
  * [MAX_CONCURRENT_INCOMING] at a time. Files are never opened automatically. A file being sent stops when the supporter
  * cancels it (also after accepting) or leaves.
@@ -68,9 +73,18 @@ class FileTransferHandler(
     private val scope: CoroutineScope,
     private val decisionTimeoutMillis: Long = DECISION_TIMEOUT_MILLIS,
     private val ackTimeoutMillis: Long = TransferFiles.ACK_TIMEOUT_MILLIS,
+    private val questionTimeoutMillis: Long = questionTimeoutFor(decisionTimeoutMillis),
 ) : ChannelHandler {
     private val incoming = ConcurrentHashMap<String, Incoming>()
-    private val asking = ConcurrentHashMap.newKeySet<String>()
+
+    /** Open questions to the customer; completed when the supporter withdraws the offer or leaves. */
+    private val asking = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
+    /**
+     * Guards the move of an offer from [asking] to [incoming] against withdrawals and duplicate offers: a FileCancel or a
+     * departing supporter finds the offer in exactly one of the two.
+     */
+    private val gate = Any()
     private val pendingDecisions = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
 
     /** Files being sent to a supporter. */
@@ -92,7 +106,9 @@ class FileTransferHandler(
             SessionPayload.BodyCase.FILE_COMPLETE -> complete(context, viewerId, payload.fileComplete)
             SessionPayload.BodyCase.FILE_CANCEL -> {
                 val key = key(viewerId, payload.fileCancel.transferId)
-                incoming.remove(key)?.let {
+                val (question, transfer) = synchronized(gate) { asking.remove(key) to incoming.remove(key) }
+                question?.complete(Unit) // a later "accept" must not create a file nobody sends
+                transfer?.let {
                     it.file.discard()
                     ui.onTransferFailed(it.name, "cancelled")
                 }
@@ -110,9 +126,12 @@ class FileTransferHandler(
 
     override fun onViewerGone(viewerId: String) {
         val prefix = "$viewerId/"
-        for (key in incoming.keys.filter { it.startsWith(prefix) }) {
-            incoming.remove(key)?.file?.discard()
+        val (questions, transfers) = synchronized(gate) {
+            asking.keys.filter { it.startsWith(prefix) }.mapNotNull { asking.remove(it) } to
+                incoming.keys.filter { it.startsWith(prefix) }.mapNotNull { incoming.remove(it) }
         }
+        questions.forEach { it.complete(Unit) }
+        transfers.forEach { it.file.discard() }
 
         for (key in pendingDecisions.keys.filter { it.startsWith(prefix) }) {
             pendingDecisions.remove(key)?.complete(false)
@@ -222,28 +241,59 @@ class FileTransferHandler(
         val key = key(viewerId, offer.transferId)
         val name = TransferFiles.sanitizeFileName(offer.name)
         val size = offer.size
-        val acceptable = TransferFiles.isValidTransferId(offer.transferId) && size >= 0 && size <= TransferFiles.MAX_FILE_SIZE &&
-            !incoming.containsKey(key) && incoming.size + asking.size < MAX_CONCURRENT_INCOMING && asking.add(key)
+        val withdrawn = CompletableDeferred<Unit>()
+        val acceptable = synchronized(gate) {
+            // Open questions count toward the limit too: a supporter cannot queue up dialogs on the customer's screen.
+            TransferFiles.isValidTransferId(offer.transferId) && size >= 0 && size <= TransferFiles.MAX_FILE_SIZE &&
+                !incoming.containsKey(key) && incoming.size + asking.size < MAX_CONCURRENT_INCOMING && asking.putIfAbsent(key, withdrawn) == null
+        }
         if (!acceptable) {
             decide(context, viewerId, offer.transferId, false)
             return
         }
 
         try {
-            val accepted = withTimeoutOrNull(decisionTimeoutMillis) { ui.confirmIncoming(name, size) } == true
-            if (accepted) {
-                try {
-                    incoming[key] = Incoming(name, size, ui.createIncoming(name, size))
-                } catch (e: IOException) {
-                    ui.onTransferFailed(name, "io")
-                    decide(context, viewerId, offer.transferId, false)
-                    return
+            // null: no answer in time or withdrawn; leaving the block closes the dialog.
+            val answer = withTimeoutOrNull(questionTimeoutMillis) {
+                coroutineScope {
+                    val confirm = async { ui.confirmIncoming(name, size) }
+                    select<Boolean?> {
+                        confirm.onAwait { it }
+                        withdrawn.onAwait { null }
+                    }.also { confirm.cancel() }
                 }
             }
 
-            decide(context, viewerId, offer.transferId, accepted)
+            var failed = false
+            val stillAsked = synchronized(gate) {
+                // Still ours only if no FileCancel or departing supporter took it; the file is created in the same step,
+                // so a later cancel finds it in [incoming].
+                asking.remove(key, withdrawn).also { ours ->
+                    if (ours && answer == true) {
+                        try {
+                            incoming[key] = Incoming(name, size, ui.createIncoming(name, size))
+                        } catch (e: IOException) {
+                            failed = true
+                        }
+                    }
+                }
+            }
+
+            when {
+                !stillAsked -> ui.onTransferFailed(name, "cancelled") // nobody waits for the answer: no decision
+                failed -> {
+                    ui.onTransferFailed(name, "io")
+                    decide(context, viewerId, offer.transferId, false)
+                }
+                else -> {
+                    if (answer == null) {
+                        ui.onTransferFailed(name, TIMEOUT)
+                    }
+                    decide(context, viewerId, offer.transferId, answer == true)
+                }
+            }
         } finally {
-            asking.remove(key)
+            synchronized(gate) { asking.remove(key, withdrawn) }
         }
     }
 
@@ -346,7 +396,13 @@ class FileTransferHandler(
     companion object {
         const val MAX_CONCURRENT_INCOMING = 3
         const val DECISION_TIMEOUT_MILLIS = 120_000L
+
+        /** The receiver's question: 10 s shorter than the sender waits (110 s), as `TransferFiles.QuestionTimeout` in C#. */
+        const val QUESTION_TIMEOUT_MILLIS = 110_000L
         private const val TIMEOUT = "timeout"
+
+        /** 10 s less than [decisionTimeoutMillis] – proportionally less for the short timeouts of the tests. */
+        fun questionTimeoutFor(decisionTimeoutMillis: Long): Long = decisionTimeoutMillis - minOf(10_000L, decisionTimeoutMillis / 12)
 
         private fun key(viewerId: String, transferId: String) = "$viewerId/$transferId"
     }
