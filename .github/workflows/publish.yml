@@ -165,6 +165,33 @@ jobs:
           cp agents/windows-x64/MKITS-Viewer.exe "dist/MKITS-Viewer-$VERSION-windows-x64.exe"
           cp agents/linux-x64/MKITS-Viewer.AppImage "dist/MKITS-Viewer-$VERSION-x86_64.AppImage"
           cp agents/linux-arm64/MKITS-Viewer.AppImage "dist/MKITS-Viewer-$VERSION-aarch64.AppImage"
+
+      # The deployment files of this release, pinned to its image: the installation guide downloads them from
+      # releases/latest/download/, so a new installation never runs the development state of main ("edge").
+      - name: Deployment files
+        env:
+          PRERELEASE: ${{ needs.image.outputs.prerelease }}
+        run: |
+          if [[ "$PRERELEASE" == "true" ]]; then
+            tag="$VERSION"                      # a pre-release has no moving minor tag
+          else
+            tag="$(cut -d. -f1,2 <<< "$VERSION")" # x.y: receives the bug-fix releases of this minor version
+          fi
+          [[ "$tag" =~ ^[0-9]+\.[0-9]+ ]] || { echo "::error::cannot derive the image tag from '$VERSION'"; exit 1; }
+          image="ghcr.io/mk-its/mkits-supportsuite-server:$tag"
+          sed "s|^MKITS_IMAGE=.*|MKITS_IMAGE=$image|" deploy/docker/.env.example > dist/env.example
+          sed "s|mkits-supportsuite-server:edge}|mkits-supportsuite-server:$tag}|" deploy/docker/docker-compose.yml > dist/docker-compose.yml
+          cp deploy/nginx/mkits.conf dist/mkits.conf
+          cp deploy/docker/mkits-backup.sh dist/mkits-backup.sh
+          grep -qx "MKITS_IMAGE=$image" dist/env.example || { echo "::error::MKITS_IMAGE not pinned in env.example"; exit 1; }
+          grep -qF "mkits-supportsuite-server:$tag}" dist/docker-compose.yml || { echo "::error::image not pinned in docker-compose.yml"; exit 1; }
+          if grep -q ':edge' dist/env.example dist/docker-compose.yml; then
+            echo "::error::a deployment file still refers to edge"
+            exit 1
+          fi
+
+      - name: Checksums
+        run: |
           (cd dist && sha256sum -- * > SHA256SUMS)
           cat dist/SHA256SUMS
 
