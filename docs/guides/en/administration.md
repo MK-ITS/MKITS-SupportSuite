@@ -170,7 +170,7 @@ The server only accepts client IP addresses from the proxies configured in `Mkit
 - Use *Silent* consent only for unattended servers and where legally permitted (inform users, works council).
 - Review the audit log regularly and run the integrity check.
 - Keep the host updated (`unattended-upgrades`) and update MKITS promptly.
-- Back up the data volume daily; protect backups (they contain keys).
+- Back up the data volume daily (`mkits-backup.sh`, installation guide § 10) to another disk; protect backups (they contain keys).
 
 ## 8. E-mail notifications
 

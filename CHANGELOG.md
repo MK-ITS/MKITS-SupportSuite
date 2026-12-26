@@ -33,6 +33,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - `recover-admin <user name>` on the server recovers an Admin who lost the password or the second factor: it sets a new
   password, removes two-factor authentication, unlocks the account, audits `user.recovered` and e-mails all Admins
   (ADR-0038).
+- `deploy/docker/mkits-backup.sh`: consistent daily backup of the data volume with rotation (`KEEP`), a free-space
+  check and a check that the volume really holds the database; the server is always started again.
 - Free space on the data volume is watched: below `Mkits__Storage__MinFreeMegabytes` (default 2048) recordings stop,
   the Admins get an e-mail (at most once a day) and `/health` reports `Degraded`, so a full volume cannot break logins
   and the audit log.

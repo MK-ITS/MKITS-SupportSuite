@@ -170,7 +170,7 @@ Der Server übernimmt Client-IP-Adressen nur von den in `Mkits__ReverseProxy__*`
 - Zustimmungsrichtlinie *Still* nur für unbeaufsichtigte Server und nur wo rechtlich zulässig (Benutzer informieren, Betriebsrat).
 - Audit-Log regelmäßig prüfen und die Integritätsprüfung ausführen.
 - Host aktuell halten (`unattended-upgrades`) und MKITS zeitnah aktualisieren.
-- Datenvolume täglich sichern; Sicherungen schützen (sie enthalten Schlüssel).
+- Datenvolume täglich auf eine andere Platte sichern (`mkits-backup.sh`, Installationshandbuch § 10); Sicherungen schützen (sie enthalten Schlüssel).
 
 ## 8. E-Mail-Benachrichtigungen
 
