@@ -62,6 +62,7 @@ public sealed class LocalizationTests(MkitsWebApplicationFactory factory)
         var english = manager.GetResourceSet(CultureInfo.InvariantCulture, createIfNotExists: true, tryParents: false)!;
         var englishKeys = english.Cast<System.Collections.DictionaryEntry>().Select(e => (string)e.Key).ToHashSet(StringComparer.Ordinal);
 
-        Assert.Empty(ViewerPage.TextKeys.Where(key => !englishKeys.Contains(key)));
+        var missing = ViewerPage.TextKeys.Except(englishKeys, StringComparer.Ordinal).ToList();
+        Assert.True(missing.Count == 0, "viewer texts without a resource: " + string.Join(", ", missing));
     }
 }
