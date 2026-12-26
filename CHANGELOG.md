@@ -35,6 +35,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   (ADR-0038).
 - `deploy/docker/mkits-backup.sh`: consistent daily backup of the data volume with rotation (`KEEP`), a free-space
   check and a check that the volume really holds the database; the server is always started again.
+- The TLS certificate of the public address is checked daily; the Admins get an e-mail 14 days before it expires
+  (`Mkits__CertificateCheck__WarnDays`) – Let's Encrypt no longer sends reminders.
 - Free space on the data volume is watched: below `Mkits__Storage__MinFreeMegabytes` (default 2048) recordings stop,
   the Admins get an e-mail (at most once a day) and `/health` reports `Degraded`, so a full volume cannot break logins
   and the audit log.

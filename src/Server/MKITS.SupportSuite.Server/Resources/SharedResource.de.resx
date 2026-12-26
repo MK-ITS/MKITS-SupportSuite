@@ -477,4 +477,8 @@ Sitzungsaufzeichnungen wurden angehalten, damit die Datenbank Platz für Anmeldu
   <data name="Mail_AdminRecovered_Body" xml:space="preserve"><value>Das Administratorkonto „{0}“ wurde über die Kommandozeile des Servers wiederhergestellt (recover-admin): Das Passwort wurde ersetzt, die Zwei-Faktor-Authentifizierung entfernt und andere Anmeldungen des Kontos beendet.
 
 Waren das weder Sie noch eine Kollegin oder ein Kollege, hat jemand Zugriff auf Ihren Server – prüfen Sie sofort das Audit-Log (user.recovered) und den Server selbst.</value></data>
+  <data name="Mail_CertificateExpiring_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Das TLS-Zertifikat von {0} läuft bald ab</value></data>
+  <data name="Mail_CertificateExpiring_Body" xml:space="preserve"><value>Das TLS-Zertifikat von {0} läuft am {1} ab (noch {2} Tage). Danach können sich Agents, Viewer und Anmeldungen nicht mehr verbinden.
+
+Das Zertifikat sollte sich selbst erneuern. Prüfen Sie die Erneuerung auf dem Server: sudo certbot renew --dry-run, und ob der Timer läuft: systemctl list-timers | grep certbot. Let's Encrypt verschickt selbst keine Erinnerungs-E-Mails mehr. Sobald ein neues Zertifikat aktiv ist, endet diese Nachricht.</value></data>
 </root>
