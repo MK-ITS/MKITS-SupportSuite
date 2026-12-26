@@ -109,7 +109,10 @@ public sealed class BackupScriptTests : IDisposable
             "esac",
             "exit 9",
             string.Empty));
-        File.SetUnixFileMode(docker, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        if (!OperatingSystem.IsWindows()) // always true here: the tests are [LinuxFact]; this tells the platform analyzer
+        {
+            File.SetUnixFileMode(docker, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
 
         var start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
         start.ArgumentList.Add(Script());
