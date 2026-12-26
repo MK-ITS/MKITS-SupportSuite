@@ -120,7 +120,7 @@ Tokens are stored only as hashes and can be revoked. Revoke tokens after a rollo
 
 ### 5.3 Managing devices
 
-The device list shows the group, OS, agent version, last seen and last IP; search it by name, group, system, version or address and filter it by status. A notice above it counts the devices awaiting approval and shows them with one click. Actions: approve, move to another group, disable (ends a running session and disconnects the device), remove (the agent must be enrolled again). Supporters see the devices they have access to on **Devices** (`/devices`) with the online state and connect or join a running session from there.
+The device list shows the group, OS, agent version, last seen (when its last connection ended; a connected device is shown as online) and last IP; search it by name, group, system, version or address and filter it by status. A notice above it counts the devices awaiting approval and shows them with one click. Actions: approve, move to another group, disable (ends a running session and disconnects the device), remove (the agent must be enrolled again). Supporters see the devices they have access to on **Devices** (`/devices`) with the online state and connect or join a running session from there.
 
 **Cloned machines:** the agent's identity (its device key) is stored on the machine. A VM or disk image cloned *after* enrolling carries the same identity, and both copies appear as one device that switches between them (the older connection waits five minutes before trying again; the server log shows "connected again … cloned?"). Clone first, then enroll each machine separately – or, on a clone made after enrolling, remove the agent's data and enroll it with a new token.
 

@@ -440,6 +440,7 @@ public sealed partial class SessionHub : IDisposable
         {
             _devices.TryRemove(new KeyValuePair<Guid, DeviceConnection>(deviceId, device));
             LogDeviceOffline(_logger, deviceId);
+            await MarkSeenAsync(deviceId).ConfigureAwait(false);
         }
 
         if (!_sessionByPeer.TryRemove(peer.Id, out var live))
@@ -1189,4 +1190,21 @@ public sealed partial class SessionHub : IDisposable
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Device {DeviceId} went offline")]
     private static partial void LogDeviceOffline(ILogger logger, Guid deviceId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not record when device {DeviceId} was last seen")]
+    private static partial void LogMarkSeenFailed(ILogger logger, Exception exception, Guid deviceId);
+
+    /// <summary>"Last seen" = when the connection ended; a database problem must not stop the clean-up of the connection.</summary>
+    private async Task MarkSeenAsync(Guid deviceId)
+    {
+        try
+        {
+            await _deviceService.MarkSeenAsync(deviceId).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is Microsoft.EntityFrameworkCore.DbUpdateException or Microsoft.Data.Sqlite.SqliteException
+            or InvalidOperationException or ObjectDisposedException)
+        {
+            LogMarkSeenFailed(_logger, ex, deviceId);
+        }
+    }
 }

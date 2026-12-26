@@ -435,6 +435,18 @@ public sealed class DeviceService(
         return new DeviceFacts(device.Id, device.GroupId, device.Name, device.Status, policy);
     }
 
+    /// <summary>
+    /// Records that the device was connected until now – called when its connection ends. Without it "last seen" stayed
+    /// at the moment it connected: a device online for weeks and then switched off looked as if it had been gone for weeks.
+    /// </summary>
+    public async Task MarkSeenAsync(Guid deviceId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var now = timeProvider.GetUtcNow();
+        await db.Devices.Where(d => d.Id == deviceId)
+            .ExecuteUpdateAsync(set => set.SetProperty(d => d.LastSeenAt, now), cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>The enrolled public key (SPKI), e.g. for the viewer to verify the device's key exchange.</summary>
     public async Task<byte[]?> GetPublicKeyAsync(Guid deviceId, CancellationToken cancellationToken = default)
     {

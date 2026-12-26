@@ -387,6 +387,25 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Disconnect_RecordsWhenTheDeviceWasLastSeen()
+    {
+        var deviceId = await EnrollAsync(await CreateGroupAsync(DeviceConsentPolicy.Silent));
+        var (device, _) = await ConnectDeviceAsync(deviceId);
+        var connectedAt = await LastSeenAsync(deviceId);
+        await Task.Delay(50);
+
+        // "Last seen" means the end of the connection, not its start.
+        await device.DisposeAsync();
+        await WaitUntilAsync(() => !Hub.IsDeviceOnline(deviceId));
+        for (var i = 0; i < 100 && await LastSeenAsync(deviceId) == connectedAt; i++)
+        {
+            await Task.Delay(50);
+        }
+
+        Assert.True(await LastSeenAsync(deviceId) > connectedAt);
+    }
+
+    [Fact]
     public async Task SecondConnection_OfTheSameDevice_ClosesTheFirstWithSuperseded()
     {
         var deviceId = await EnrollAsync(await CreateGroupAsync(DeviceConsentPolicy.Silent));
@@ -457,6 +476,12 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
     {
         await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
         return await db.Sessions.Where(s => s.Id == sessionId).Select(s => s.EndReason).SingleAsync();
+    }
+
+    private async Task<DateTimeOffset?> LastSeenAsync(Guid deviceId)
+    {
+        await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
+        return await db.Devices.Where(d => d.Id == deviceId).Select(d => d.LastSeenAt).SingleAsync();
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)
