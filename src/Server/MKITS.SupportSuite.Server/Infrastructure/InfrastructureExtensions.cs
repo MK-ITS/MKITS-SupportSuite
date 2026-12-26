@@ -9,6 +9,7 @@ using MKITS.SupportSuite.Common;
 using MKITS.SupportSuite.Server.Infrastructure.Configuration;
 using MKITS.SupportSuite.Server.Infrastructure.Health;
 using MKITS.SupportSuite.Server.Infrastructure.Localization;
+using MKITS.SupportSuite.Server.Infrastructure.Monitoring;
 using MKITS.SupportSuite.Server.Infrastructure.ReverseProxy;
 using MKITS.SupportSuite.Server.Infrastructure.Security;
 using MKITS.SupportSuite.Server.Infrastructure.Storage;
@@ -53,6 +54,15 @@ public static class InfrastructureExtensions
         services.AddSingleton<IDiskSpace, DataDirectoryDiskSpace>();
         services.AddSingleton<DiskSpaceMonitor>();
         services.AddHostedService(provider => provider.GetRequiredService<DiskSpaceMonitor>());
+
+        // ---- warning before the public TLS certificate expires ----
+        services.AddOptions<CertificateCheckOptions>()
+            .Bind(configuration.GetSection(CertificateCheckOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<CertificateCheckOptions>, CertificateCheckOptionsValidator>();
+        services.AddSingleton<IServerCertificateProbe, TlsCertificateProbe>();
+        services.AddSingleton<CertificateExpiryCheck>();
+        services.AddHostedService(provider => provider.GetRequiredService<CertificateExpiryCheck>());
         services.AddSingleton(TimeProvider.System);
 
         // ---- Data Protection: keys persist on the data volume so cookies survive restarts ----

@@ -477,4 +477,8 @@ Session recordings have stopped, so the database keeps room for logins, the audi
   <data name="Mail_AdminRecovered_Body" xml:space="preserve"><value>The administrator account "{0}" was recovered on the server's command line (recover-admin): its password was replaced, two-factor authentication was removed and its other logins were ended.
 
 If this was not you or a colleague, someone has access to your server – check the audit log (user.recovered) and the server itself at once.</value></data>
+  <data name="Mail_CertificateExpiring_Subject" xml:space="preserve"><value>MKITS-SupportSuite: the TLS certificate of {0} expires soon</value></data>
+  <data name="Mail_CertificateExpiring_Body" xml:space="preserve"><value>The TLS certificate of {0} expires on {1} ({2} days left). When it has expired, agents, viewers and logins can no longer connect.
+
+The certificate should renew itself. Check the renewal on the server: sudo certbot renew --dry-run, and whether the timer runs: systemctl list-timers | grep certbot. Let's Encrypt no longer sends reminder e-mails itself. Once a new certificate is in place, this message stops.</value></data>
 </root>

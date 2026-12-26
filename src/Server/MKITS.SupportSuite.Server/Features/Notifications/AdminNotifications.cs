@@ -31,6 +31,11 @@ public sealed record AdminNotification(string SubjectKey, string BodyKey, IReadO
         "Mail_ServerUpdate_Body",
         [latest, current, releasePage]);
 
+    public static AdminNotification CertificateExpiring(string host, string notAfter, string daysLeft) => new(
+        "Mail_CertificateExpiring_Subject",
+        "Mail_CertificateExpiring_Body",
+        [host, notAfter, daysLeft]);
+
     public static AdminNotification AdminRecovered(string userName) => new(
         "Mail_AdminRecovered_Subject",
         "Mail_AdminRecovered_Body",
