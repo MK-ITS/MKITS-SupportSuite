@@ -60,6 +60,8 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_Error_PROTOCOL_MISMATCH" xml:space="preserve"><value>This viewer version does not match the server. Please download it again.</value></data>
   <data name="Viewer_Error_CONNECTION_FAILED" xml:space="preserve"><value>The server cannot be reached.</value></data>
   <data name="Viewer_Error_CONNECTION_LOST" xml:space="preserve"><value>The connection to the server was lost. Click “Open again” to reconnect (your browser opens the session).</value></data>
+  <data name="Viewer_Error_MESSAGE_TOO_LARGE" xml:space="preserve"><value>The server refused a message that was too large and closed the connection. Open the session again.</value></data>
+  <data name="Viewer_Error_INTERNAL" xml:space="preserve"><value>The server ran into an internal error. Open the session again; if it happens again, the server log has the details.</value></data>
   <data name="Viewer_Error_Generic" xml:space="preserve"><value>Error: {0}</value></data>
   <data name="Sessions_EndReason_code_expired" xml:space="preserve"><value>code expired</value></data>
   <data name="Sessions_EndReason_revoked" xml:space="preserve"><value>code revoked</value></data>

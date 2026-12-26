@@ -290,6 +290,11 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Viewer_Error_DEVICE_SIGNATURE_INVALID" xml:space="preserve"><value>The device could not prove its identity. The connection was not established.</value></data>
   <data name="Viewer_Error_NOT_AUTHORIZED" xml:space="preserve"><value>Not authorized.</value></data>
   <data name="Viewer_Error_ACCESS_REVOKED" xml:space="preserve"><value>Your access to this session was withdrawn by an administrator.</value></data>
+  <data name="Viewer_Error_PROTOCOL_MISMATCH" xml:space="preserve"><value>This page does not match the server (it was updated meanwhile). Please reload the page.</value></data>
+  <data name="Viewer_Error_MESSAGE_TOO_LARGE" xml:space="preserve"><value>The server refused a message that was too large and closed the connection. Please reload the page.</value></data>
+  <data name="Viewer_Error_INTERNAL" xml:space="preserve"><value>The server ran into an internal error. Please reload the page; if it happens again, the server log has the details.</value></data>
+  <data name="Viewer_Error_IP_BLOCKED" xml:space="preserve"><value>Your network address is blocked by the server.</value></data>
+  <data name="Viewer_Error_Generic" xml:space="preserve"><value>The connection was refused ({0}).</value></data>
   <data name="Viewer_FileSend" xml:space="preserve"><value>Send file</value></data>
   <data name="Viewer_FileOffered" xml:space="preserve"><value>The customer sends “{0}” ({1}).</value></data>
   <data name="Viewer_FileAccept" xml:space="preserve"><value>Accept</value></data>
