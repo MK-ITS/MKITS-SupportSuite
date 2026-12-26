@@ -183,17 +183,20 @@ Datenbank-Migrationen laufen beim Start automatisch. Den Image-Tag wählen Sie i
 
 Der gesamte Zustand liegt im Volume `mkits_mkits-data` (Datenbank, Schlüssel, Aufzeichnungen, Agent-Pakete). **Die Schlüssel werden zwingend benötigt** – ohne sie gehen Anmeldungen, Gerätevertrauen und Aufzeichnungen verloren.
 
-Sicherung (kurze Unterbrechung, konsistent):
+Sicherung (kurze Unterbrechung, konsistent) mit dem Skript aus dem Repository. Es hält den Server nur für die Kopie an und startet ihn in jedem Fall wieder, behält die neuesten 7 Archive (`KEEP`) und läuft nicht, wenn der Sicherungsordner weniger freien Platz hat, als das Volume enthält, oder wenn das Volume fehlt bzw. keine Datenbank enthält:
 
 ```bash
 cd /opt/mkits
-sudo docker compose stop server
-sudo docker run --rm -v mkits_mkits-data:/data:ro -v /var/backups:/backup alpine \
-     tar czf /backup/mkits-data-$(date +%F).tar.gz -C /data .
-sudo docker compose start server
+sudo curl -fsSLO https://raw.githubusercontent.com/MK-ITS/MKITS-SupportSuite/main/deploy/docker/mkits-backup.sh
+sudo chmod 700 mkits-backup.sh
+sudo ./mkits-backup.sh /var/backups/mkits        # Probelauf
+# täglich um 03:17:
+echo '17 3 * * * root /opt/mkits/mkits-backup.sh /var/backups/mkits >> /var/log/mkits-backup.log 2>&1' | sudo tee /etc/cron.d/mkits-backup
 ```
 
-Wiederherstellung:
+Jedes Archiv ist so groß wie das Volume (Aufzeichnungen lassen sich kaum komprimieren); 7 Archive brauchen also etwa das 7-Fache. Legen Sie den Sicherungsordner auf **eine andere Platte** oder kopieren Sie die Archive vom Server weg: Auf derselben Platte belegen sie den Platz, den der Server braucht, und unterhalb von `Mkits__Storage__MinFreeMegabytes` hält der Server Aufzeichnungen an (Administrationshandbuch § 9). Eine Sicherung auf der Platte des Servers übersteht zudem deren Ausfall nicht.
+
+Wiederherstellung – in dieselbe oder eine neuere Server-Version (Datenbankmigrationen laufen nur vorwärts):
 
 ```bash
 cd /opt/mkits
@@ -201,7 +204,7 @@ sudo docker compose down
 sudo docker volume rm mkits_mkits-data
 sudo docker volume create mkits_mkits-data
 sudo docker run --rm -v mkits_mkits-data:/data -v /var/backups:/backup alpine \
-     sh -c "tar xzf /backup/mkits-data-JJJJ-MM-TT.tar.gz -C /data && chown -R 1654:1654 /data"
+     sh -c "tar xzf /backup/mkits/mkits-data-JJJJ-MM-TT_HHMMSS.tar.gz -C /data && chown -R 1654:1654 /data"
 sudo docker compose up -d
 ```
 

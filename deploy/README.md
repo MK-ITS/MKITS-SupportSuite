@@ -4,6 +4,7 @@
 |---|---|---|
 | `docker/Dockerfile` | Server image (multi-stage, non-root, data volume `/data`) | available |
 | `docker/docker-compose.yml`, `docker/.env.example` | Hardened server deployment (read-only, no capabilities, localhost only) | available |
+| `docker/mkits-backup.sh` | Consistent backup of the data volume with rotation and a free-space check (installation guide § 10) | available |
 | `nginx/mkits.conf` | Host nginx reverse proxy (TLS, WebSocket upgrade, rate limits) | available |
 
 The server listens on plain HTTP port 8080 inside the container. TLS is terminated by the reverse proxy,
