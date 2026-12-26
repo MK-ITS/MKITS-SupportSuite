@@ -110,6 +110,31 @@ public sealed class AgentUpdateTests : IDisposable
         Assert.Empty(Directory.EnumerateFiles(_directory)); // nothing left behind
     }
 
+    [Fact]
+    public async Task Download_ThatStopsMidway_TimesOut_AndLeavesNothingBehind()
+    {
+        // The headers arrive, then the server (or a proxy) stops sending: HttpClient.Timeout no longer applies.
+        var manifest = Manifest(200);
+        using var stalled = new HttpClient(new StallingServer(_file.Length / 2));
+        var client = new AgentUpdateClient(stalled, Server, "windows-x64", 100, PublicKey) { DownloadTimeout = TimeSpan.FromMilliseconds(300) };
+
+        await Assert.ThrowsAsync<TimeoutException>(() => client.DownloadAsync(manifest, Path.Combine(_directory, "MKITS-Agent.exe"), CancellationToken.None));
+
+        Assert.Empty(Directory.EnumerateFiles(_directory));
+    }
+
+    [Fact]
+    public async Task Download_CancelledByTheService_IsNotATimeout()
+    {
+        var manifest = Manifest(200);
+        using var stalled = new HttpClient(new StallingServer(10));
+        var client = new AgentUpdateClient(stalled, Server, "windows-x64", 100, PublicKey);
+        using var stopping = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.DownloadAsync(manifest, Path.Combine(_directory, "MKITS-Agent.exe"), stopping.Token));
+        Assert.Empty(Directory.EnumerateFiles(_directory));
+    }
+
     private UpdateManifest Manifest(long build, string platform = "windows-x64") =>
         new(UpdateManifest.ProductName, platform, build, "test", Convert.ToHexStringLower(SHA256.HashData(_file)), _file.Length);
 
@@ -117,6 +142,57 @@ public sealed class AgentUpdateTests : IDisposable
     {
         var bytes = manifest.ToBytes();
         return new UpdateOffer(Convert.ToBase64String(bytes), Convert.ToBase64String(UpdateManifest.Sign(bytes, _releaseKey)));
+    }
+
+    /// <summary>Answers the file request with headers and <paramref name="bytesBeforeStall"/> bytes, then sends nothing more.</summary>
+    private sealed class StallingServer(int bytesBeforeStall) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new StallingStream(bytesBeforeStall)) });
+    }
+
+    private sealed class StallingStream(int bytesBeforeStall) : Stream
+    {
+        private int _left = bytesBeforeStall;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_left > 0)
+            {
+                var count = Math.Min(_left, buffer.Length);
+                buffer.Span[..count].Clear();
+                _left -= count;
+                return count;
+            }
+
+            await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private sealed class FakeServer(UpdateOffer offer, byte[] file) : HttpMessageHandler
