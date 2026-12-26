@@ -124,6 +124,13 @@ Die Geräteliste zeigt Gruppe, Betriebssystem, Agent-Version, zuletzt gesehen un
 
 **Geklonte Maschinen:** Die Identität des Agents (sein Geräteschlüssel) liegt auf der Maschine. Eine VM oder ein Festplatten-Image, das *nach* der Registrierung geklont wird, trägt dieselbe Identität; beide Kopien erscheinen als ein Gerät, das zwischen ihnen wechselt (die ältere Verbindung wartet fünf Minuten, bevor sie es erneut versucht; das Server-Log meldet „connected again … cloned?“). Erst klonen, dann jede Maschine einzeln registrieren – oder auf einem Klon, der nach der Registrierung entstand, die Daten des Agents entfernen und ihn mit einem neuen Token registrieren.
 
+**Adresse des Servers ändern:** Installierte Agents behalten die Adresse, mit der sie installiert wurden, und erfahren eine neue nicht von selbst – auch ein Update ändert sie nicht. Legen Sie den endgültigen Hostnamen fest, bevor Sie Agents verteilen. Muss er sich später ändern:
+- Lassen Sie den alten Namen funktionieren, solange Agents ihn noch verwenden: Sein DNS-Eintrag zeigt weiter auf den Server, und das TLS-Zertifikat enthält ihn (`certbot --nginx -d neu.example.com -d alt.example.com`). Agents und Links mit dem alten Namen funktionieren weiter.
+- Stellen Sie jedes Gerät auf den neuen Namen um, indem Sie den Installationsbefehl mit der neuen Adresse und **ohne** Token erneut ausführen – das Gerät behält seine Identität, Gruppe und Berechtigungen: `MKITS-Agent.exe --install --server https://neu.example.com` (Windows, als Administrator; auch über Ihre Softwareverteilung) oder `sudo mkits-agent --install --server https://neu.example.com` (Linux). Setzen Sie danach die öffentliche Adresse auf den neuen Namen (`MKITS_PUBLIC_BASE_URL` in `.env`, also `Mkits__PublicBaseUrl`) und starten Sie den Container neu (`sudo docker compose up -d`).
+- Entfernen Sie den alten Namen erst, wenn ihn kein Gerät mehr verwendet (die Geräteliste zeigt, wann jedes zuletzt online war).
+- Agents, die für bestimmte Server gebaut wurden (`MkitsAllowedServers`, signierte Release-Builds), akzeptieren nur diese Hosts: Der neue Name muss dazugehören, sonst verweigern sie die Verbindung (`Error_ServerNotAllowed`).
+- Der Umzug auf eine *andere* Server-Installation (eine neue Datenbank) ist keine Adressänderung: Dort sind die Geräte unbekannt und müssen mit einem Token des neuen Servers neu registriert werden (`--reenroll`).
+
 ## 6. Ablauf Adhoc-Support
 
 Die Schritt-für-Schritt-Anleitungen für den Alltag sind das [Handbuch für Supporter](supporter.md) und die
