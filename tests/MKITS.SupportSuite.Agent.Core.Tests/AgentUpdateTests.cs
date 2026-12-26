@@ -138,6 +138,20 @@ public sealed class AgentUpdateTests : IDisposable
     }
 
     [Fact]
+    public async Task Download_WithSlowHeaders_StillGetsTheFullStallWindowForTheBody()
+    {
+        // Headers after 400 ms, the first piece of the body 300 ms later: both within the 500 ms stall window,
+        // which starts only with the body.
+        var manifest = Manifest(200);
+        using var slow = new HttpClient(new SlowServer(_file, chunk: _file.Length, pause: TimeSpan.FromMilliseconds(300), headerDelay: TimeSpan.FromMilliseconds(400)));
+        var client = new AgentUpdateClient(slow, Server, "windows-x64", 100, PublicKey) { StallTimeout = TimeSpan.FromMilliseconds(500) };
+        var target = Path.Combine(_directory, "MKITS-Agent.exe");
+
+        Assert.True(await client.DownloadAsync(manifest, target, CancellationToken.None));
+        Assert.Equal(_file, await File.ReadAllBytesAsync(target));
+    }
+
+    [Fact]
     public async Task Download_ThatTrickles_EndsAtTheOverallLimit()
     {
         var manifest = Manifest(200);
@@ -226,11 +240,14 @@ public sealed class AgentUpdateTests : IDisposable
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
-    /// <summary>Sends the file in pieces of <c>chunk</c> bytes with a pause before each.</summary>
-    private sealed class SlowServer(byte[] file, int chunk, TimeSpan pause) : HttpMessageHandler
+    /// <summary>Answers after <c>headerDelay</c> and sends the file in pieces of <c>chunk</c> bytes with a pause before each.</summary>
+    private sealed class SlowServer(byte[] file, int chunk, TimeSpan pause, TimeSpan headerDelay = default) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream(file, chunk, pause)) });
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(headerDelay, cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream(file, chunk, pause)) };
+        }
     }
 
     private sealed class SlowStream(byte[] file, int chunk, TimeSpan pause) : Stream

@@ -83,11 +83,10 @@ public sealed class AgentUpdateClient(HttpClient http, Uri serverUri, string pla
         var temp = targetPath + ".download";
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(DownloadTimeout);
-        using var stall = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
-        stall.CancelAfter(StallTimeout);
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token); // armed once the headers are in
         try
         {
-            return await DownloadCoreAsync(manifest, targetPath, temp, stall).ConfigureAwait(false);
+            return await DownloadCoreAsync(manifest, targetPath, temp, deadline.Token, stall).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stall.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -104,11 +103,15 @@ public sealed class AgentUpdateClient(HttpClient http, Uri serverUri, string pla
         }
     }
 
-    private async Task<bool> DownloadCoreAsync(UpdateManifest manifest, string targetPath, string temp, CancellationTokenSource stall)
+    private async Task<bool> DownloadCoreAsync(
+        UpdateManifest manifest, string targetPath, string temp, CancellationToken deadline, CancellationTokenSource stall)
     {
-        var cancellationToken = stall.Token;
+        // Waiting for the headers is bounded by HttpClient.Timeout and the overall deadline; the stall window starts with
+        // the body, so slow headers do not eat into it.
         using var response = await http.GetAsync(
-            new Uri(serverUri, $"api/agent-updates/{platform}/file"), HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            new Uri(serverUri, $"api/agent-updates/{platform}/file"), HttpCompletionOption.ResponseHeadersRead, deadline).ConfigureAwait(false);
+        stall.CancelAfter(StallTimeout);
+        var cancellationToken = stall.Token;
         if (!response.IsSuccessStatusCode || (response.Content.Headers.ContentLength is { } length && length != manifest.Size))
         {
             return false;
