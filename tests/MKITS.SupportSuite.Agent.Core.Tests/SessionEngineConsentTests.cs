@@ -152,6 +152,7 @@ public sealed class SessionEngineConsentTests
         using var engine = new SessionEngine(new FailingUi(), [], "support.example.test", requireConsent: true);
         engine.Attach(agentSocket);
         await engine.HandleAsync(new Frame { SessionAssigned = new SessionAssigned { SessionId = SessionId, OperatorName = "Sam" } }, timeout.Token);
+        await engine.HandleAsync(Joined("v1"), timeout.Token);
         await engine.HandleAsync(new Frame { ConsentRequest = new ConsentRequest { SessionId = SessionId, ViewerId = "v1", SupporterDisplayName = "Sam" } }, timeout.Token);
 
         // No access without a "yes" – and the supporter hears it now, not after the server's consent timeout.
@@ -159,6 +160,18 @@ public sealed class SessionEngineConsentTests
         Assert.Equal(Frame.BodyOneofCase.ConsentResponse, answer?.BodyCase);
         Assert.False(answer!.ConsentResponse.Granted);
         Assert.False(CustomerQuestions.IsOpen);
+
+        // The declined viewer's key exchange is not answered: the next frame is the answer to another viewer's question.
+        using (var viewerKey = new E2EKeyPair())
+        {
+            await engine.HandleAsync(KeyExchangeFrom("v1", viewerKey), timeout.Token);
+        }
+
+        await engine.HandleAsync(new Frame { ConsentRequest = new ConsentRequest { SessionId = SessionId, ViewerId = "v2", SupporterDisplayName = "Sam" } }, timeout.Token);
+        var next = await server.ReceiveAsync(timeout.Token);
+        Assert.Equal(Frame.BodyOneofCase.ConsentResponse, next?.BodyCase);
+        Assert.Equal("v2", next!.ConsentResponse.ViewerId);
+        Assert.False(next.ConsentResponse.Granted); // a cancellation that was not the question's own is answered too
         Assert.Empty(engine.ReadyViewerIds);
     }
 
@@ -202,10 +215,20 @@ public sealed class SessionEngineConsentTests
         }
     }
 
+    /// <summary>The consent dialog cannot be shown; a cancellation that is not the question's own counts as a failure too.</summary>
     private sealed class FailingUi : IAgentUserInterface
     {
-        public Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("the window is gone");
+        private int _calls;
+
+        public Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _calls) == 1)
+            {
+                throw new InvalidOperationException("the window is gone");
+            }
+
+            throw new OperationCanceledException("a timeout inside the UI");
+        }
 
         public void OnStatusChanged(AgentStatus status, string? detail)
         {

@@ -277,9 +277,9 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
                 new ConsentPrompt(_serverHost, _operatorName, request.SupporterDisplayName, request.RequestedPermissions.ToList(), _recorder is not null),
                 asking.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (asking.IsCancellationRequested)
         {
-            return;
+            return; // closed on purpose (viewer left, session over): nobody waits for an answer
         }
         catch (Exception ex)
         {

@@ -202,7 +202,7 @@ public sealed class UserSessionBridge(
         _consents[id] = answer;
         try
         {
-            await SendAsync(BridgeProtocol.Build(BridgeMessageType.ConsentRequest, w =>
+            var asked = await TrySendAsync(BridgeProtocol.Build(BridgeMessageType.ConsentRequest, w =>
             {
                 w.Write(id);
                 w.Write(prompt.ServerHost);
@@ -211,6 +211,11 @@ public sealed class UserSessionBridge(
                 BridgeProtocol.WriteStrings(w, prompt.Permissions);
                 w.Write(prompt.Recording); // announced before the customer agrees (ADR-0031)
             })).ConfigureAwait(false);
+            if (!asked)
+            {
+                return false; // the window went away just now: nobody was asked, so the answer is "no" – at once
+            }
+
             return await answer.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)

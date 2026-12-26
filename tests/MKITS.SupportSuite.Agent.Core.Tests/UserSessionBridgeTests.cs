@@ -102,6 +102,19 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Consent_QuestionCannotBeSentToTheUserSession_IsDeclinedAtOnce()
+    {
+        await StartSessionAsync();
+        _connector.FailWrites = true; // the window is going away: writing to it fails
+
+        var granted = await _bridge.RequestConsentAsync(new ConsentPrompt("support.example.com", "ACME", "Sam", ViewAndControl), CancellationToken.None)
+            .WaitAsync(Timeout);
+
+        Assert.False(granted);
+        Assert.Empty(_userUi.Prompts); // nobody was asked
+    }
+
+    [Fact]
     public async Task Recording_IsAnnouncedInTheConsentDialog_AndShownInTheUserSession()
     {
         _bridge.OnRecordingChanged(true); // the engine starts the recorder before it reports the assignment
@@ -689,6 +702,9 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
 
         public bool Available { get; set; } = true;
 
+        /// <summary>When set, the service can no longer write to the user-session process (reads still work).</summary>
+        public bool FailWrites { get; set; }
+
         public TaskCompletionSource<Stream> ClientStreamReady { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Stream? ClientStream { get; private set; }
@@ -709,7 +725,7 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
             _resources.Add(client);
             ClientStream = client.GetStream();
             ClientStreamReady.TrySetResult(ClientStream);
-            return new Connection(server);
+            return new Connection(server, () => FailWrites);
         }
 
         public ValueTask DisposeAsync()
@@ -722,14 +738,80 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
             return ValueTask.CompletedTask;
         }
 
-        private sealed class Connection(TcpClient server) : IUserSessionConnection
+        private sealed class Connection(TcpClient server, Func<bool> failWrites) : IUserSessionConnection
         {
-            public Stream Stream { get; } = server.GetStream();
+            public Stream Stream { get; } = new WriteFailingStream(server.GetStream(), failWrites);
 
             public ValueTask DisposeAsync()
             {
                 server.Dispose();
                 return ValueTask.CompletedTask;
+            }
+        }
+    }
+
+    /// <summary>Passes everything through, except that writes fail while <c>failWrites</c> says so.</summary>
+    private sealed class WriteFailingStream(Stream inner, Func<bool> failWrites) : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            inner.ReadAsync(buffer, cancellationToken);
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            inner.ReadAsync(buffer, offset, count, cancellationToken);
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            ThrowIfFailing();
+            inner.Write(buffer, offset, count);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            ThrowIfFailing();
+            return inner.WriteAsync(buffer, cancellationToken);
+        }
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            ThrowIfFailing();
+            return inner.WriteAsync(buffer, offset, count, cancellationToken);
+        }
+
+        public override void Flush() => inner.Flush();
+
+        public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        private void ThrowIfFailing()
+        {
+            if (failWrites())
+            {
+                throw new IOException("broken pipe");
             }
         }
     }
