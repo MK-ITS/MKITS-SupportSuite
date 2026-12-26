@@ -124,6 +124,13 @@ The device list shows the group, OS, agent version, last seen and last IP; searc
 
 **Cloned machines:** the agent's identity (its device key) is stored on the machine. A VM or disk image cloned *after* enrolling carries the same identity, and both copies appear as one device that switches between them (the older connection waits five minutes before trying again; the server log shows "connected again … cloned?"). Clone first, then enroll each machine separately – or, on a clone made after enrolling, remove the agent's data and enroll it with a new token.
 
+**Changing the server's address:** installed agents keep the address they were installed with and never learn a new one by themselves – an update does not change it either. Choose the final host name before you roll out agents. If it has to change later:
+- Serve both names as long as agents still use the old one: both DNS records point at the server, nginx lists both in `server_name` in **both** `server` blocks of `/etc/nginx/sites-available/mkits.conf` (`server_name new.example.com old.example.com;` – otherwise requests for the new name can land in another or the default site), and the TLS certificate covers both (`sudo certbot --nginx -d new.example.com -d old.example.com`, then `sudo nginx -t && sudo systemctl reload nginx`). Agents and links to the old name keep working. Users log in again under the new name (the login is bound to the host name).
+- Move each device to the new name by running the install command again with the new address and **without** a token – the device keeps its identity, group and permissions: `MKITS-Agent.exe --install --server https://new.example.com` (Windows, as Administrator; also through your software distribution) or `sudo mkits-agent --install --server https://new.example.com` (Linux). Afterwards set the public address to the new name (`MKITS_PUBLIC_BASE_URL` in `.env`, i.e. `Mkits__PublicBaseUrl`) and restart the container (`sudo docker compose up -d`).
+- Only when no device uses the old name any more (the device list shows when each was last seen), remove the old name.
+- Agents built for specific servers (`MkitsAllowedServers`, signed release builds) accept only the hosts they were built for: the new name must be one of them, otherwise they refuse to connect (`Error_ServerNotAllowed`).
+- Moving to a *different* server installation (a new database) is not a change of address: the devices are unknown there and must be enrolled again with a token of the new server (`--reenroll`).
+
 ## 6. Ad-hoc support workflow
 
 The step-by-step guides for daily work are the [supporter guide](supporter.md) and the

@@ -15,7 +15,7 @@ Die Agents auf den Endgeräten werden später installiert (siehe [Administration
 | CPU / RAM | 2 vCPU / 2 GB | 4 vCPU / 4 GB |
 | Festplatte | 20 GB | 50 GB + Platz für Aufzeichnungen |
 | Netzwerk | öffentliche IPv4 (und/oder IPv6), TCP **80** und **443** erreichbar | 100 Mbit/s symmetrisch (≈ 1–5 Mbit/s je aktiver Sitzung) |
-| DNS | ein Hostname, der auf den Server zeigt, z. B. `support.example.com` | |
+| DNS | ein Hostname, der auf den Server zeigt, z. B. `support.example.com` – legen Sie den endgültigen Namen fest, bevor Sie Agents verteilen (sie behalten ihn; Administrationshandbuch § 5.3) | |
 
 Es werden nur Port 80 (Zertifikatsprüfung und Umleitung) und 443 benötigt. Agents und Supporter verbinden sich ausschließlich per HTTPS/WSS über 443.
 

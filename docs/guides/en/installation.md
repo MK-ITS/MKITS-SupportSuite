@@ -15,7 +15,7 @@ Agents are installed on end devices later (see the [administration guide](admini
 | CPU / RAM | 2 vCPU / 2 GB | 4 vCPU / 4 GB |
 | Disk | 20 GB | 50 GB + space for recordings |
 | Network | public IPv4 (and/or IPv6), TCP **80** and **443** reachable | 100 Mbit/s symmetric (≈ 1–5 Mbit/s per active session) |
-| DNS | a host name pointing to the server, e.g. `support.example.com` | |
+| DNS | a host name pointing to the server, e.g. `support.example.com` – choose the final name before you roll out agents (they keep it; administration guide § 5.3) | |
 
 Only ports 80 (certificate validation and redirect) and 443 are needed. All agents and supporters connect via HTTPS/WSS on 443.
 
