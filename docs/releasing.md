@@ -21,13 +21,18 @@ Pushing a tag `vX.Y.Z` runs the *Publish server image* workflow ([`publish.yml`]
    | `MKITS-Support-X.Y.Z-windows-x64.exe` | Windows client and agent |
    | `MKITS-Support-X.Y.Z-x86_64.AppImage`, `…-aarch64.AppImage` | Linux ad-hoc client |
    | `mkits-agent_X.Y.Z_amd64.deb`, `…_arm64.deb` | Installed Linux agent |
+   | `MKITS-Viewer-X.Y.Z-windows-x64.exe`, `MKITS-Viewer-X.Y.Z-*.AppImage` | Native viewer |
+   | `docker-compose.yml`, `env.example` | Deployment files, **pinned to this release's image** (`X.Y`; a pre-release: `X.Y.Z-rc.N`) instead of `edge` |
+   | `mkits.conf`, `mkits-backup.sh` | nginx site and backup script of this release |
    | `SHA256SUMS` | SHA-256 of all files |
 
    Every file has a build provenance attestation (Sigstore, stored by GitHub), and the release notes are the
    section `## [X.Y.Z]` of [`CHANGELOG.md`](../CHANGELOG.md).
 
 Nobody needs to download the clients from the release to run the server – the image already contains them. The release
-is for checking (hashes, attestations) and for distributing clients outside the server (e.g. Intune, ADR-0024).
+is for checking (hashes, attestations) and for distributing clients outside the server (e.g. Intune, ADR-0024). The
+installation guide downloads the deployment files from `releases/latest/download/`, so a new installation runs the
+latest release, never the development state of `main` (which the files in the repository point to: `edge`).
 
 ## One-time setup (owner)
 

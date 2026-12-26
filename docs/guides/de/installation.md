@@ -49,11 +49,13 @@ docker compose version      # muss eine Version ausgeben
 
 ```bash
 sudo mkdir -p /opt/mkits && cd /opt/mkits
-sudo curl -fsSLO https://raw.githubusercontent.com/MK-ITS/MKITS-SupportSuite/main/deploy/docker/docker-compose.yml
-sudo curl -fsSL -o .env https://raw.githubusercontent.com/MK-ITS/MKITS-SupportSuite/main/deploy/docker/.env.example
+sudo curl -fsSLO https://github.com/MK-ITS/MKITS-SupportSuite/releases/latest/download/docker-compose.yml
+sudo curl -fsSL -o .env https://github.com/MK-ITS/MKITS-SupportSuite/releases/latest/download/env.example
 sudo chmod 600 .env
 sudo nano .env
 ```
+
+Diese Dateien gehören zum neuesten Release und starten dessen Image (`MKITS_IMAGE=…:0.1` erhält die Fehlerbehebungen von 0.1). Dateien aus dem Branch `main` starten `edge`, den Entwicklungsstand – nur zum Testen. Eine Vorabversion (`-rc`) hat ihre Dateien auf ihrer eigenen Seite unter *Releases*.
 
 Mindestens setzen:
 
@@ -90,7 +92,7 @@ sudo certbot certonly --webroot -w /var/www/html -d support.example.com \
 
 # 2) MKITS-Konfiguration installieren
 sudo curl -fsSL -o /etc/nginx/sites-available/mkits.conf \
-     https://raw.githubusercontent.com/MK-ITS/MKITS-SupportSuite/main/deploy/nginx/mkits.conf
+     https://github.com/MK-ITS/MKITS-SupportSuite/releases/latest/download/mkits.conf
 sudo sed -i 's/support.example.com/IHR.HOST.NAME/g' /etc/nginx/sites-available/mkits.conf
 sudo ln -s /etc/nginx/sites-available/mkits.conf /etc/nginx/sites-enabled/mkits.conf
 sudo rm /etc/nginx/sites-enabled/default
@@ -187,7 +189,7 @@ Sicherung (kurze Unterbrechung, konsistent) mit dem Skript aus dem Repository. E
 
 ```bash
 cd /opt/mkits
-sudo curl -fsSLO https://raw.githubusercontent.com/MK-ITS/MKITS-SupportSuite/main/deploy/docker/mkits-backup.sh
+sudo curl -fsSLO https://github.com/MK-ITS/MKITS-SupportSuite/releases/latest/download/mkits-backup.sh
 sudo chmod 700 mkits-backup.sh
 sudo ./mkits-backup.sh /var/backups/mkits        # Probelauf
 # täglich um 03:17:
