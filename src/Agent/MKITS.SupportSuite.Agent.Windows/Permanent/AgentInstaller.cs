@@ -44,10 +44,12 @@ internal static partial class AgentInstaller
             return 5;
         }
 
+        var stopped = false;
         try
         {
+            stopped = true; // asked to stop – also if it is still stopping when an error comes
             StopService();
-            CopyExecutable();
+            CopyExecutable(Environment.ProcessPath ?? throw new IOException("Unknown process path."), AgentPaths.Executable);
 
             ProtectedFolder.Create(AgentPaths.DataDirectory);
             if (parsed.Reenroll && File.Exists(AgentPaths.IdentityFile))
@@ -71,12 +73,21 @@ internal static partial class AgentInstaller
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or System.ServiceProcess.TimeoutException)
         {
             Console.Error.WriteLine("Service error: " + ex.Message);
+            StartAgainAfterFailure(stopped);
             return 6;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Console.Error.WriteLine("File error: " + ex.Message);
+            StartAgainAfterFailure(stopped);
             return 7;
+        }
+        catch (Exception)
+        {
+            // Anything else (e.g. DPAPI failing while the configuration is protected): the previous agent runs again,
+            // and the error still ends the installation as before.
+            StartAgainAfterFailure(stopped);
+            throw;
         }
 
         Console.WriteLine($"The agent is installed and connects to {parsed.Server.Host}. Log: {AgentPaths.LogFile}");
@@ -154,13 +165,62 @@ internal static partial class AgentInstaller
         }
     }
 
-    private static void CopyExecutable()
+    /// <summary>
+    /// Copies the program next to the installed one first and then swaps it in: a copy that fails half-way (disk full,
+    /// a virus scanner holding the file) leaves the installed agent intact instead of a truncated EXE.
+    /// </summary>
+    internal static void CopyExecutable(string source, string target)
     {
-        var source = Environment.ProcessPath ?? throw new IOException("Unknown process path.");
-        Directory.CreateDirectory(AgentPaths.InstallDirectory);
-        if (!string.Equals(Path.GetFullPath(source), Path.GetFullPath(AgentPaths.Executable), StringComparison.OrdinalIgnoreCase))
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
         {
-            File.Copy(source, AgentPaths.Executable, overwrite: true);
+            return;
+        }
+
+        var staged = target + ".new";
+        try
+        {
+            File.Copy(source, staged, overwrite: true);
+            File.Move(staged, target, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(staged))
+            {
+                File.Delete(staged);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The installation stopped the running agent and then failed: start the installed one again. Otherwise the device
+    /// would stay offline until the next reboot (the service's recovery actions only cover crashes, not a requested stop).
+    /// </summary>
+    private static void StartAgainAfterFailure(bool stopped)
+    {
+        if (!stopped)
+        {
+            return;
+        }
+
+        try
+        {
+            using var controller = new ServiceController(AgentPaths.ServiceName);
+            if (controller.Status == ServiceControllerStatus.StopPending)
+            {
+                controller.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
+            }
+
+            if (controller.Status == ServiceControllerStatus.Stopped)
+            {
+                controller.Start();
+                controller.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30));
+                Console.Error.WriteLine("The previously installed agent was started again.");
+            }
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or System.ServiceProcess.TimeoutException)
+        {
+            Console.Error.WriteLine("The previously installed agent could not be started again: " + ex.Message);
         }
     }
 
@@ -229,8 +289,18 @@ internal static partial class AgentInstaller
             start.ArgumentList.Add(argument);
         }
 
-        using var process = Process.Start(start);
-        process?.WaitForExit(10_000);
+        // A failed configuration is a service error (and starts the previous agent again), not a silent success.
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("sc.exe could not be started.");
+        if (!process.WaitForExit(10_000))
+        {
+            process.Kill();
+            throw new InvalidOperationException($"sc.exe {arguments[0]} did not finish.");
+        }
+
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"sc.exe {arguments[0]} failed with exit code {process.ExitCode}.");
+        }
     }
 
     private static void DeleteDirectory(string path)

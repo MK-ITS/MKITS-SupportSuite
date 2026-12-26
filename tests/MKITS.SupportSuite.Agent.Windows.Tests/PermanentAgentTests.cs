@@ -68,4 +68,54 @@ public sealed class PermanentAgentTests : IDisposable
         Assert.DoesNotContain("secret-token-value", File.ReadAllText(path), StringComparison.Ordinal);
         Assert.Null(new AgentConfig("https://support.example.com/", null).ReadToken());
     }
+
+    [Fact]
+    public void CopyExecutable_ReplacesTheInstalledProgram_AndLeavesNoStagedCopy()
+    {
+        var folder = Directory.CreateTempSubdirectory("mkits-install-").FullName;
+        try
+        {
+            var source = Path.Combine(folder, "download.exe");
+            var target = Path.Combine(folder, "Agent", "MKITS-Agent.exe");
+            File.WriteAllText(source, "new");
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.WriteAllText(target, "old");
+
+            AgentInstaller.CopyExecutable(source, target);
+
+            Assert.Equal("new", File.ReadAllText(target));
+            Assert.False(File.Exists(target + ".new"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CopyExecutable_ThatFails_KeepsTheInstalledProgram()
+    {
+        var folder = Directory.CreateTempSubdirectory("mkits-install-").FullName;
+        try
+        {
+            var source = Path.Combine(folder, "download.exe");
+            var target = Path.Combine(folder, "MKITS-Agent.exe");
+            File.WriteAllText(source, "new");
+            File.WriteAllText(target, "old");
+
+            // The swap fails after the new copy is staged: the installed EXE is held open (a virus scanner, say).
+            using (var held = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var error = Record.Exception(() => AgentInstaller.CopyExecutable(source, target));
+                Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString() ?? "no error");
+            }
+
+            Assert.Equal("old", File.ReadAllText(target)); // not truncated: the device keeps a working agent
+            Assert.False(File.Exists(target + ".new"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }
