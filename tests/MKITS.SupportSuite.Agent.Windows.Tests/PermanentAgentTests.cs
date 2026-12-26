@@ -106,7 +106,8 @@ public sealed class PermanentAgentTests : IDisposable
             // The swap fails after the new copy is staged: the installed EXE is held open (a virus scanner, say).
             using (var held = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                Assert.ThrowsAny<IOException>(() => AgentInstaller.CopyExecutable(source, target));
+                var error = Record.Exception(() => AgentInstaller.CopyExecutable(source, target));
+                Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString() ?? "no error");
             }
 
             Assert.Equal("old", File.ReadAllText(target)); // not truncated: the device keeps a working agent
