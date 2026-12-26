@@ -249,7 +249,7 @@ class AgentSession(
         var wait = options.reconnectInitialDelayMillis
         var lastError = ERROR_CONNECTION_LOST
         while (System.nanoTime() < deadline && !endedBySelf) {
-            delay(wait)
+            delay(RetryDelay.jitter(wait))
             wait = minOf(wait * 2, MAX_RECONNECT_DELAY_MILLIS)
             if (endedBySelf) {
                 break

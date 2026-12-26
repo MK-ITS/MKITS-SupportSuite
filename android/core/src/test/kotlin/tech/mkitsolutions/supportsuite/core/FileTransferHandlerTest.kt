@@ -227,6 +227,49 @@ class FileTransferHandlerTest {
     }
 
     @Test
+    fun supporterWithdrawsTheOffer_whileAsked_noDecisionAndNoFile() = runBlocking {
+        ui.waitForever = true
+        offer("t1", "a.bin", 3)
+        handler.handle(context, viewer, SessionPayload.newBuilder().setFileCancel(FileCancel.newBuilder().setTransferId("t1").setReason("cancelled")).build())
+        waitUntil { ui.failed.contains("a.bin" to "cancelled") }
+
+        assertTrue(context.sent.none { it.second.hasFileDecision() })
+        assertTrue(ui.files.isEmpty())
+        // The place is free again: a new offer is asked about.
+        ui.waitForever = false
+        offer("t2", "b.bin", 3)
+        assertTrue(decision("t2"))
+    }
+
+    @Test
+    fun supporterLeaves_whileAsked_noDecisionAndNoFile() = runBlocking {
+        ui.waitForever = true
+        offer("t1", "a.bin", 3)
+        handler.onViewerGone(viewer)
+        waitUntil { ui.failed.contains("a.bin" to "cancelled") }
+
+        assertTrue(context.sent.none { it.second.hasFileDecision() })
+        assertTrue(ui.files.isEmpty())
+    }
+
+    @Test
+    fun sameOfferTwice_whileAsked_isAskedOnlyOnce() = runBlocking {
+        ui.waitForever = true
+        offer("t1", "a.bin", 3)
+        offer("t1", "a.bin", 3)
+
+        assertFalse(decision("t1"))
+        assertEquals(1, ui.asked.size)
+        handler.onViewerGone(viewer)
+    }
+
+    @Test
+    fun theQuestionEnds_beforeTheSenderStopsWaiting() {
+        assertEquals(FileTransferHandler.QUESTION_TIMEOUT_MILLIS, FileTransferHandler.questionTimeoutFor(FileTransferHandler.DECISION_TIMEOUT_MILLIS))
+        assertTrue(FileTransferHandler.questionTimeoutFor(100) in 1 until 100)
+    }
+
+    @Test
     fun sendFile_goesOnlyToSupportersWhoAccept() = runBlocking {
         context.recipients = listOf("v1", "v2")
         handler.onViewerReady(context, "v1")
