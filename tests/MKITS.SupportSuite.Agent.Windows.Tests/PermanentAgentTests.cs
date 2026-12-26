@@ -98,10 +98,16 @@ public sealed class PermanentAgentTests : IDisposable
         var folder = Directory.CreateTempSubdirectory("mkits-install-").FullName;
         try
         {
+            var source = Path.Combine(folder, "download.exe");
             var target = Path.Combine(folder, "MKITS-Agent.exe");
+            File.WriteAllText(source, "new");
             File.WriteAllText(target, "old");
 
-            Assert.ThrowsAny<IOException>(() => AgentInstaller.CopyExecutable(Path.Combine(folder, "missing.exe"), target));
+            // The swap fails after the new copy is staged: the installed EXE is held open (a virus scanner, say).
+            using (var held = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Assert.ThrowsAny<IOException>(() => AgentInstaller.CopyExecutable(source, target));
+            }
 
             Assert.Equal("old", File.ReadAllText(target)); // not truncated: the device keeps a working agent
             Assert.False(File.Exists(target + ".new"));

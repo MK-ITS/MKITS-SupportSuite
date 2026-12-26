@@ -82,6 +82,13 @@ internal static partial class AgentInstaller
             StartAgainAfterFailure(stopped);
             return 7;
         }
+        catch (Exception)
+        {
+            // Anything else (e.g. DPAPI failing while the configuration is protected): the previous agent runs again,
+            // and the error still ends the installation as before.
+            StartAgainAfterFailure(stopped);
+            throw;
+        }
 
         Console.WriteLine($"The agent is installed and connects to {parsed.Server.Host}. Log: {AgentPaths.LogFile}");
         return 0;
@@ -282,8 +289,18 @@ internal static partial class AgentInstaller
             start.ArgumentList.Add(argument);
         }
 
-        using var process = Process.Start(start);
-        process?.WaitForExit(10_000);
+        // A failed configuration is a service error (and starts the previous agent again), not a silent success.
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("sc.exe could not be started.");
+        if (!process.WaitForExit(10_000))
+        {
+            process.Kill();
+            throw new InvalidOperationException($"sc.exe {arguments[0]} did not finish.");
+        }
+
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"sc.exe {arguments[0]} failed with exit code {process.ExitCode}.");
+        }
     }
 
     private static void DeleteDirectory(string path)
