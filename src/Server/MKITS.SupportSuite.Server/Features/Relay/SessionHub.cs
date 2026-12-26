@@ -435,10 +435,12 @@ public sealed partial class SessionHub : IDisposable
     {
         ArgumentNullException.ThrowIfNull(peer);
 
+        // Only if this connection is still the device's presence: a newer one may replace it at any moment, and the
+        // removal (by value) decides – not the look before it.
         if (_deviceByPeer.TryRemove(peer.Id, out var deviceId)
-            && _devices.TryGetValue(deviceId, out var device) && ReferenceEquals(device.Connection, peer))
+            && _devices.TryGetValue(deviceId, out var device) && ReferenceEquals(device.Connection, peer)
+            && _devices.TryRemove(new KeyValuePair<Guid, DeviceConnection>(deviceId, device)))
         {
-            _devices.TryRemove(new KeyValuePair<Guid, DeviceConnection>(deviceId, device));
             LogDeviceOffline(_logger, deviceId);
             await MarkSeenAsync(deviceId).ConfigureAwait(false);
         }
