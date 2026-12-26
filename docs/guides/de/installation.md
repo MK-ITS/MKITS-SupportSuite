@@ -97,7 +97,16 @@ sudo sed -i 's/support.example.com/IHR.HOST.NAME/g' /etc/nginx/sites-available/m
 sudo ln -s /etc/nginx/sites-available/mkits.conf /etc/nginx/sites-enabled/mkits.conf
 sudo rm /etc/nginx/sites-enabled/default
 
-# 3) Prüfen und aktivieren
+# 3) Platz für viele Verbindungen: Jeder Agent und jeder Viewer hält einen WebSocket, der zwei nginx-Verbindungen belegt
+#    (Client- und Serverseite). Ubuntus Vorgabe (768 je Worker, 1024 offene Dateien) reicht nicht für einige hundert Geräte.
+sudo sed -i -E 's/^([[:space:]]*)worker_connections[[:space:]]+[0-9]+;/\1worker_connections 8192;/' /etc/nginx/nginx.conf
+if grep -qE '^[[:space:]]*worker_rlimit_nofile[[:space:]]' /etc/nginx/nginx.conf; then
+  sudo sed -i -E 's/^([[:space:]]*)worker_rlimit_nofile[[:space:]]+[0-9]+;/\1worker_rlimit_nofile 16384;/' /etc/nginx/nginx.conf
+else
+  sudo sed -i '1i worker_rlimit_nofile 16384;' /etc/nginx/nginx.conf
+fi
+
+# 4) Prüfen und aktivieren
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
@@ -231,5 +240,6 @@ sudo systemctl reload nginx
 | der einzige Admin ist ausgesperrt (Passwort oder Authenticator verloren) | `sudo docker compose exec server dotnet MKITS.SupportSuite.Server.dll recover-admin <Benutzername>` (Administrationshandbuch § 4) |
 | `/health` meldet `Degraded` | Datenvolume fast voll, Aufzeichnungen angehalten – Platz schaffen (`sudo docker system df -v`, alte Aufzeichnungen löschen) oder das Volume vergrößern (Administrationshandbuch § 9) |
 | Agents/Viewer verbinden sich nicht (WebSocket-Fehler) | `/ws/`-Block in nginx fehlt oder wurde verändert (Upgrade-/Connection-Header) |
+| Einige Geräte bleiben offline, das Fehlerprotokoll von nginx (`/var/log/nginx/error.log`) meldet `worker_connections are not enough` oder `Too many open files` | das Verbindungslimit aus Abschnitt 5, Schritt 3 fehlt: `worker_connections` und `worker_rlimit_nofile` in `/etc/nginx/nginx.conf` setzen, dann `sudo nginx -t && sudo systemctl reload nginx` |
 | Alle Anfragen scheinen von `172.30.80.1` zu kommen | Proxy-Vertrauen fehlt – `Mkits__ReverseProxy__KnownNetworks__0` aus der Compose-Datei beibehalten (das Server-Log warnt: „X-Forwarded-For from … which is not a trusted proxy“). Fehlversuche, die noch die Adresse eines vertrauenswürdigen Proxys tragen, zählen nie für IP-Sperren – ein Proxy ohne `X-Forwarded-For` kann also nicht gesperrt werden und alle aussperren |
 | Zertifikatsfehler | `sudo certbot certificates`, `sudo certbot renew --dry-run` |

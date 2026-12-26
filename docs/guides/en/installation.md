@@ -97,7 +97,16 @@ sudo sed -i 's/support.example.com/YOUR.HOST.NAME/g' /etc/nginx/sites-available/
 sudo ln -s /etc/nginx/sites-available/mkits.conf /etc/nginx/sites-enabled/mkits.conf
 sudo rm /etc/nginx/sites-enabled/default
 
-# 3) Test and activate
+# 3) Room for many connections: every agent and viewer holds a WebSocket, which takes two nginx connections (client
+#    and server side). Ubuntu's default (768 per worker, 1024 open files) is not enough for a few hundred devices.
+sudo sed -i -E 's/^([[:space:]]*)worker_connections[[:space:]]+[0-9]+;/\1worker_connections 8192;/' /etc/nginx/nginx.conf
+if grep -qE '^[[:space:]]*worker_rlimit_nofile[[:space:]]' /etc/nginx/nginx.conf; then
+  sudo sed -i -E 's/^([[:space:]]*)worker_rlimit_nofile[[:space:]]+[0-9]+;/\1worker_rlimit_nofile 16384;/' /etc/nginx/nginx.conf
+else
+  sudo sed -i '1i worker_rlimit_nofile 16384;' /etc/nginx/nginx.conf
+fi
+
+# 4) Test and activate
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
@@ -231,5 +240,6 @@ sudo systemctl reload nginx
 | the only Admin is locked out (password or authenticator lost) | `sudo docker compose exec server dotnet MKITS.SupportSuite.Server.dll recover-admin <user name>` (administration guide § 4) |
 | `/health` returns `Degraded` | data volume almost full, recordings have stopped – free space (`sudo docker system df -v`, delete old recordings) or enlarge the volume (administration guide § 9) |
 | Agents/viewers cannot connect (WebSocket errors) | nginx `/ws/` block missing or modified (Upgrade/Connection headers) |
+| Some devices stay offline, nginx's error log (`/var/log/nginx/error.log`) says `worker_connections are not enough` or `Too many open files` | the connection limit of section 5 step 3 is missing: set `worker_connections` and `worker_rlimit_nofile` in `/etc/nginx/nginx.conf`, then `sudo nginx -t && sudo systemctl reload nginx` |
 | All requests appear to come from `172.30.80.1` | trusted proxy setting missing – keep `Mkits__ReverseProxy__KnownNetworks__0` from the compose file (the server log warns: "X-Forwarded-For from … which is not a trusted proxy"). Failed logins that still carry the address of a trusted proxy are never counted for IP bans, so a proxy that does not send `X-Forwarded-For` cannot get banned and lock everybody out |
 | Certificate errors | `sudo certbot certificates`, `sudo certbot renew --dry-run` |
