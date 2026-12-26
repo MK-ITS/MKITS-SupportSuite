@@ -23,6 +23,9 @@ docker=${MKITS_DOCKER:-docker}
 case "$keep" in
   '' | *[!0-9]*) echo "KEEP must be a number" >&2; exit 2 ;;
 esac
+# Decimal, also for "08": shell arithmetic would read a leading zero as octal (and fail only after the copy).
+keep=$(printf '%s' "$keep" | sed 's/^0*//')
+keep=${keep:-0}
 if [ "$keep" -lt 1 ]; then
   echo "KEEP must be at least 1" >&2
   exit 2

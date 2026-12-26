@@ -36,7 +36,7 @@ public sealed class BackupScriptTests : IDisposable
 
         await File.WriteAllTextAsync(Path.Combine(_backups, "notes.txt"), "not a backup"); // never touched
 
-        var (exitCode, _) = await RunAsync(keep: 2);
+        var (exitCode, _) = await RunAsync(keep: "02"); // a leading zero is decimal, not octal
 
         Assert.Equal(0, exitCode);
         var archives = Directory.GetFiles(_backups, "mkits-data-*").Select(Path.GetFileName).Order(StringComparer.Ordinal).ToList();
@@ -44,6 +44,20 @@ public sealed class BackupScriptTests : IDisposable
         Assert.Equal("mkits-data-2026-01-03_000000.tar.gz", archives[0]);
         Assert.True(File.Exists(Path.Combine(_backups, "notes.txt")));
         Assert.Equal(StopAndStart, await ComposeCallsAsync());
+    }
+
+    [LinuxFact]
+    public async Task Backup_WithAnInvalidKeep_StopsBeforeAnything()
+    {
+        foreach (var keep in new[] { "0", "00", "x", "-1" })
+        {
+            var (exitCode, _) = await RunAsync(keep: keep);
+
+            Assert.Equal(2, exitCode);
+        }
+
+        Assert.Empty(Directory.GetFiles(_backups));
+        Assert.Empty(await ComposeCallsAsync());
     }
 
     [LinuxFact]
@@ -63,7 +77,7 @@ public sealed class BackupScriptTests : IDisposable
 
         foreach (var fake in new[] { "FAKE_HUGE", "FAKE_NO_VOLUME", "FAKE_NO_DB" })
         {
-            var (exitCode, errors) = await RunAsync(keep: 1, fake: fake);
+            var (exitCode, errors) = await RunAsync(keep: "1", fake: fake);
 
             Assert.NotEqual(0, exitCode);
             Assert.Contains("no backup made", errors, StringComparison.Ordinal);
@@ -90,7 +104,7 @@ public sealed class BackupScriptTests : IDisposable
         return File.Exists(log) ? [.. (await File.ReadAllLinesAsync(log)).Where(l => l.StartsWith("compose", StringComparison.Ordinal))] : [];
     }
 
-    private async Task<(int ExitCode, string Errors)> RunAsync(int keep = 7, string? fake = null)
+    private async Task<(int ExitCode, string Errors)> RunAsync(string keep = "7", string? fake = null)
     {
         var docker = Path.Combine(_root, "docker");
         await File.WriteAllTextAsync(docker, string.Join('\n',
@@ -119,7 +133,7 @@ public sealed class BackupScriptTests : IDisposable
         start.ArgumentList.Add(_backups);
         start.Environment["MKITS_DOCKER"] = docker;
         start.Environment["MKITS_DIR"] = Path.Combine(_root, "compose");
-        start.Environment["KEEP"] = keep.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        start.Environment["KEEP"] = keep;
         if (fake is not null)
         {
             start.Environment[fake] = "1";
