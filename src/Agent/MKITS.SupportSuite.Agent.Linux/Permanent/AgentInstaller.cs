@@ -44,12 +44,14 @@ internal static class AgentInstaller
 
         try
         {
+            // The configuration (with the new token) first: if saving it fails, the device keeps its identity and its
+            // old configuration and goes on working. The other way round, a failed save left a device without identity
+            // and without a token – it could neither connect nor enroll again.
+            new AgentConfig(parsed.Server.ToString(), parsed.Token, AgentConfig.Load(AgentPaths.ConfigFile)?.LogLevel).Save(AgentPaths.ConfigFile);
             if (parsed.Reenroll && File.Exists(AgentPaths.IdentityFile))
             {
                 File.Delete(AgentPaths.IdentityFile);
             }
-
-            new AgentConfig(parsed.Server.ToString(), parsed.Token, AgentConfig.Load(AgentPaths.ConfigFile)?.LogLevel).Save(AgentPaths.ConfigFile);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

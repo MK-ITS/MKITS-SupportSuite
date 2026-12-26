@@ -52,12 +52,15 @@ internal static partial class AgentInstaller
             CopyExecutable(Environment.ProcessPath ?? throw new IOException("Unknown process path."), AgentPaths.Executable);
 
             ProtectedFolder.Create(AgentPaths.DataDirectory);
+
+            // The configuration (with the new token) first: if saving it fails, the device keeps its identity and its
+            // old configuration and goes on working. The other way round, a failed save left a device without identity
+            // and without a token – it could neither connect nor enroll again.
+            AgentConfig.Create(parsed.Server, parsed.Token, AgentConfig.Load(AgentPaths.ConfigFile)?.LogLevel).Save(AgentPaths.ConfigFile);
             if (parsed.Reenroll && File.Exists(AgentPaths.IdentityFile))
             {
                 File.Delete(AgentPaths.IdentityFile);
             }
-
-            AgentConfig.Create(parsed.Server, parsed.Token, AgentConfig.Load(AgentPaths.ConfigFile)?.LogLevel).Save(AgentPaths.ConfigFile);
             CreateOrKeepService();
             Configure("description", AgentPaths.ServiceName, "Permanent remote maintenance connection to " + parsed.Server.Host);
             Configure("failure", AgentPaths.ServiceName, "reset=", "86400", "actions=", "restart/10000/restart/30000/restart/60000");
