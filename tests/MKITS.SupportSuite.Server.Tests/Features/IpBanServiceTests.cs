@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Collections.Concurrent;
 using System.Net;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.IpBans;
+using MKITS.SupportSuite.Server.Infrastructure.Data;
 using MKITS.SupportSuite.Server.Tests.TestSupport;
 
 namespace MKITS.SupportSuite.Server.Tests.Features;
@@ -35,6 +38,30 @@ public sealed class IpBanServiceTests : IDisposable
     {
         _auditLog.Dispose();
         _database.Dispose();
+    }
+
+    [Fact]
+    public async Task Maintenance_WhenTheDatabaseFails_LogsAndKeepsTheServerRunning()
+    {
+        // An exception escaping a background service stops the whole host (.NET's default) – every session would end.
+        var broken = new IpBanService(
+            new FailingDatabase(), new StaticOptionsMonitor<IpBanOptions>(_options), new FailureTracker(), _auditLog, _time,
+            NullLogger<IpBanService>.Instance);
+        var log = new ErrorLog();
+        var maintenance = new IpBanMaintenance(
+            broken, new FailureTracker(), new StaticOptionsMonitor<IpBanOptions>(_options), _time, log);
+
+        await maintenance.RunOnceAsync(CancellationToken.None); // does not throw
+
+        var (message, exception) = Assert.Single(log.Errors);
+        Assert.Contains("IP ban maintenance failed", message, StringComparison.Ordinal);
+        Assert.IsType<InvalidOperationException>(exception);
+
+        using var stopping = new CancellationTokenSource();
+        await stopping.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new IpBanMaintenance(
+            _service, new FailureTracker(), new StaticOptionsMonitor<IpBanOptions>(_options), _time, NullLogger<IpBanMaintenance>.Instance)
+            .RunOnceAsync(stopping.Token)); // stopping still stops
     }
 
     [Fact]
@@ -251,5 +278,30 @@ public sealed class IpBanServiceTests : IDisposable
         {
             await _service.RecordFailureAsync(address, FailureKinds.Login);
         }
+    }
+
+    /// <summary>Keeps the Error-level entries.</summary>
+    private sealed class ErrorLog : ILogger<IpBanMaintenance>
+    {
+        public ConcurrentQueue<(string Message, Exception? Exception)> Errors { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error)
+            {
+                Errors.Enqueue((formatter(state, exception), exception));
+            }
+        }
+    }
+
+    /// <summary>The database cannot be reached (locked for longer than its timeout, say).</summary>
+    private sealed class FailingDatabase : IDbContextFactory<MkitsDbContext>
+    {
+        public MkitsDbContext CreateDbContext() => throw new InvalidOperationException("database is locked");
     }
 }
