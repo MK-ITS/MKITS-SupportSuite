@@ -89,6 +89,19 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Consent_DialogFailsInTheUserSession_IsDeclinedAtOnce()
+    {
+        await StartSessionAsync();
+        _userUi.Fails = true;
+
+        // Without an answer the supporter would wait for the server's consent timeout.
+        var granted = await _bridge.RequestConsentAsync(new ConsentPrompt("support.example.com", "ACME", "Sam", ViewAndControl), CancellationToken.None)
+            .WaitAsync(Timeout);
+
+        Assert.False(granted);
+    }
+
+    [Fact]
     public async Task Recording_IsAnnouncedInTheConsentDialog_AndShownInTheUserSession()
     {
         _bridge.OnRecordingChanged(true); // the engine starts the recorder before it reports the assignment
@@ -787,11 +800,19 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         /// <summary>When set, the dialog stays open until it is closed through its token (counted in <see cref="Withdrawn"/>).</summary>
         public bool StaysOpen { get; set; }
 
+        /// <summary>When set, the dialog cannot be shown (it throws).</summary>
+        public bool Fails { get; set; }
+
         public int Withdrawn => Volatile.Read(ref _withdrawn);
 
         public async Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken)
         {
             Prompts.Enqueue(prompt);
+            if (Fails)
+            {
+                throw new InvalidOperationException("the window is gone");
+            }
+
             if (!StaysOpen)
             {
                 return answer;

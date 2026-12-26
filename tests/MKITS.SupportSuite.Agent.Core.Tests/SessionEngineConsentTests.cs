@@ -134,6 +134,34 @@ public sealed class SessionEngineConsentTests
         Assert.True(first!.ConsentResponse.Granted);
     }
 
+    [Fact]
+    public async Task ConsentDialogFails_IsDeclinedAtOnce_AndTheQuestionCloses()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var client = new TcpClient();
+        var connecting = client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+        using var accepted = await listener.AcceptTcpClientAsync();
+        await connecting;
+        using var agentWebSocket = WebSocket.CreateFromStream(client.GetStream(), new WebSocketCreationOptions { IsServer = false });
+        using var serverWebSocket = WebSocket.CreateFromStream(accepted.GetStream(), new WebSocketCreationOptions { IsServer = true });
+        await using var agentSocket = new FrameSocket(agentWebSocket);
+        await using var server = new FrameSocket(serverWebSocket);
+        using var timeout = new CancellationTokenSource(Timeout);
+
+        using var engine = new SessionEngine(new FailingUi(), [], "support.example.test", requireConsent: true);
+        engine.Attach(agentSocket);
+        await engine.HandleAsync(new Frame { SessionAssigned = new SessionAssigned { SessionId = SessionId, OperatorName = "Sam" } }, timeout.Token);
+        await engine.HandleAsync(new Frame { ConsentRequest = new ConsentRequest { SessionId = SessionId, ViewerId = "v1", SupporterDisplayName = "Sam" } }, timeout.Token);
+
+        // No access without a "yes" – and the supporter hears it now, not after the server's consent timeout.
+        var answer = await server.ReceiveAsync(timeout.Token);
+        Assert.Equal(Frame.BodyOneofCase.ConsentResponse, answer?.BodyCase);
+        Assert.False(answer!.ConsentResponse.Granted);
+        Assert.False(CustomerQuestions.IsOpen);
+        Assert.Empty(engine.ReadyViewerIds);
+    }
+
     private static Frame KeyExchangeFrom(string viewerId, E2EKeyPair key) =>
         new() { KeyExchange = new KeyExchange { SessionId = SessionId, ViewerId = viewerId, EphemeralPublicKey = ByteString.CopyFrom(key.PublicKey) } };
 
@@ -160,6 +188,24 @@ public sealed class SessionEngineConsentTests
             Closed.TrySetResult();
             return answer;
         }
+
+        public void OnStatusChanged(AgentStatus status, string? detail)
+        {
+        }
+
+        public void OnSupportersChanged(IReadOnlyList<string> displayNames)
+        {
+        }
+
+        public void OnSecurityCode(string supporterDisplayName, string securityCode)
+        {
+        }
+    }
+
+    private sealed class FailingUi : IAgentUserInterface
+    {
+        public Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("the window is gone");
 
         public void OnStatusChanged(AgentStatus status, string? detail)
         {

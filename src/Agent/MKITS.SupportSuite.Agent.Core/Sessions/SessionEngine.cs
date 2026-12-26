@@ -281,6 +281,14 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         {
             return;
         }
+        catch (Exception ex)
+        {
+            // The question could not be shown (the window or the user-session process failed). Without an answer the
+            // supporter would wait for the server's consent timeout and then read "the customer did not answer":
+            // decline at once instead – no access without a "yes".
+            _log.ConsentFailed(request.SupporterDisplayName, ex);
+            granted = false;
+        }
         finally
         {
             _consentQuestions.TryRemove(KeyValuePair.Create(request.ViewerId, asking));

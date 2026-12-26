@@ -177,6 +177,12 @@ public sealed class BridgeClient(
         {
             granted = false;
         }
+        catch (Exception)
+        {
+            // The dialog could not be shown: answer "no" at once instead of leaving the service (and the supporter)
+            // waiting for an answer that never comes. The service logs the declined consent.
+            granted = false;
+        }
         finally
         {
             _consentQuestions.TryRemove(KeyValuePair.Create(id, asking));
