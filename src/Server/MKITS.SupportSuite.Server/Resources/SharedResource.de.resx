@@ -290,6 +290,11 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Viewer_Error_DEVICE_SIGNATURE_INVALID" xml:space="preserve"><value>Das Gerät konnte seine Identität nicht nachweisen. Die Verbindung wurde nicht aufgebaut.</value></data>
   <data name="Viewer_Error_NOT_AUTHORIZED" xml:space="preserve"><value>Nicht berechtigt.</value></data>
   <data name="Viewer_Error_ACCESS_REVOKED" xml:space="preserve"><value>Ein Administrator hat Ihren Zugriff auf diese Sitzung entzogen.</value></data>
+  <data name="Viewer_Error_PROTOCOL_MISMATCH" xml:space="preserve"><value>Diese Seite passt nicht zum Server (er wurde inzwischen aktualisiert). Bitte laden Sie die Seite neu.</value></data>
+  <data name="Viewer_Error_MESSAGE_TOO_LARGE" xml:space="preserve"><value>Der Server hat eine zu große Nachricht abgelehnt und die Verbindung getrennt. Bitte laden Sie die Seite neu.</value></data>
+  <data name="Viewer_Error_INTERNAL" xml:space="preserve"><value>Auf dem Server ist ein interner Fehler aufgetreten. Bitte laden Sie die Seite neu; tritt er erneut auf, steht im Server-Log mehr dazu.</value></data>
+  <data name="Viewer_Error_IP_BLOCKED" xml:space="preserve"><value>Ihre Netzwerkadresse ist vom Server gesperrt.</value></data>
+  <data name="Viewer_Error_Generic" xml:space="preserve"><value>Die Verbindung wurde abgelehnt ({0}).</value></data>
   <data name="Viewer_FileSend" xml:space="preserve"><value>Datei senden</value></data>
   <data name="Viewer_FileOffered" xml:space="preserve"><value>Der Kunde sendet „{0}“ ({1}).</value></data>
   <data name="Viewer_FileAccept" xml:space="preserve"><value>Annehmen</value></data>

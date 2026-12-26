@@ -86,7 +86,8 @@ function start(): void {
       keysReset: () => files.reset(),
       error: (errorCode) => {
         refused = true;
-        setStatus(t(`Viewer_Error_${errorCode}`, errorCode));
+        // A code without its own text (a newer server) still reads as a sentence, not as a bare code.
+        setStatus(t(`Viewer_Error_${errorCode}`, t("Viewer_Error_Generic", "{0}").replace("{0}", errorCode)));
       },
       closed: () => {
         files.reset();

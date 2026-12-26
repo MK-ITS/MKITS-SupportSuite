@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Resources;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
+using MKITS.SupportSuite.Server.Features.Relay;
 
 namespace MKITS.SupportSuite.Server.Tests.Infrastructure;
 
@@ -51,5 +52,17 @@ public sealed class LocalizationTests(MkitsWebApplicationFactory factory)
         Assert.NotEmpty(englishKeys);
         Assert.Empty(englishKeys.Except(germanKeys));
         Assert.Empty(germanKeys.Except(englishKeys));
+    }
+
+    [Fact]
+    public void ViewerTexts_AllExistInTheResources()
+    {
+        // A key without a text would reach the viewer as the key itself (the localizer's fallback).
+        var manager = new ResourceManager("MKITS.SupportSuite.Server.Resources.SharedResource", typeof(SharedResource).Assembly);
+        var english = manager.GetResourceSet(CultureInfo.InvariantCulture, createIfNotExists: true, tryParents: false)!;
+        var englishKeys = english.Cast<System.Collections.DictionaryEntry>().Select(e => (string)e.Key).ToHashSet(StringComparer.Ordinal);
+
+        var missing = ViewerPage.TextKeys.Except(englishKeys, StringComparer.Ordinal).ToList();
+        Assert.True(missing.Count == 0, "viewer texts without a resource: " + string.Join(", ", missing));
     }
 }

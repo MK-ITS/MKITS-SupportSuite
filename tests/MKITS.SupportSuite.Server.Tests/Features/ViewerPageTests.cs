@@ -2,8 +2,10 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Net;
+using System.Reflection;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Localization;
+using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Server.Features.Relay;
 using MKITS.SupportSuite.Server.Tests.TestSupport;
 
@@ -31,6 +33,20 @@ public sealed class ViewerPageTests
         var html = ViewerPage.Render(Guid.NewGuid(), "t", "Sam", new KeyLocalizer());
 
         Assert.All(ViewerPage.TextKeys, key => Assert.Contains($"\"{key}\"", html, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TextKeys_CoverEveryErrorAViewerCanReceive()
+    {
+        // Codes only an agent receives (session codes, its own reconnect, recording) need no viewer text.
+        string[] agentOnly = [ErrorCodes.CodeInvalid, ErrorCodes.CodeExpired, ErrorCodes.Superseded, ErrorCodes.RecordingUnsupported];
+        var codes = typeof(ErrorCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.IsLiteral)
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .Except(agentOnly);
+
+        Assert.All(codes, code => Assert.Contains("Viewer_Error_" + code, ViewerPage.TextKeys));
+        Assert.Contains("Viewer_Error_Generic", ViewerPage.TextKeys); // for codes of a newer server
     }
 
     [Fact]
