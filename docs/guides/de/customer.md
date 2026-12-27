@@ -11,7 +11,7 @@ jederzeit selbst in der Hand haben.
    - **Windows:** `MKITS-Support-….exe`. Windows warnt eventuell vor einem unbekannten Programm (*Weitere Informationen →
      Trotzdem ausführen*). Keine Installation, keine Administratorrechte nötig.
    - **Linux:** die `.AppImage`-Datei. Machen Sie sie ausführbar (Rechtsklick → *Eigenschaften → Ausführen erlauben* oder
-     `chmod +x MKITS-Support-*.AppImage`) und starten Sie sie.
+     `chmod +x ~/Downloads/MKITS-Support*.AppImage`) und starten Sie sie.
 4. Das Programm zeigt den **Namen Ihres Supporters** und die **Adresse des Servers**. Prüfen Sie beides. Nur wenn es
    stimmt, klicken Sie auf **Erlauben**. Wenn Ihnen etwas merkwürdig vorkommt, klicken Sie auf **Ablehnen** – dann
    passiert nichts.

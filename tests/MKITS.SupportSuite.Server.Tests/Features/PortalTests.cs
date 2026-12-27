@@ -43,6 +43,61 @@ public sealed class PortalTests : IDisposable
     }
 
     [Fact]
+    public async Task Home_CodeHint_FollowsTheConfiguredLengthAndLifetime()
+    {
+        using var factory = new MkitsWebApplicationFactory
+        {
+            Settings = new Dictionary<string, string>
+            {
+                ["Mkits:Sessions:CodeLength"] = "6",
+                ["Mkits:Sessions:MaxActiveCodes"] = "10", // the most a 6-digit code space allows
+                ["Mkits:Sessions:MaxActiveCodesPerUser"] = "10",
+                ["Mkits:Sessions:CodeLifetime"] = "00:30:00",
+            },
+        };
+        using var client = factory.CreateClient();
+
+        var html = await client.GetStringAsync(new Uri("/", UriKind.Relative));
+
+        Assert.Contains("The code has 6 digits and is valid for 30 minutes.", html, StringComparison.Ordinal);
+        Assert.Contains("placeholder=\"1234 56\"", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ValidCode_WithALinuxClient_ExplainsHowToMakeItExecutable()
+    {
+        PlaceClient("linux-x64/MKITS-Support.AppImage");
+        var code = await CreateCodeAsync();
+
+        using var page = await SubmitCodeAsync(code);
+        var html = await page.Content.ReadAsStringAsync();
+
+        Assert.Contains("Download for Linux (x86_64)", html, StringComparison.Ordinal);
+        Assert.Contains("chmod +x ~/Downloads/MKITS-Support*.AppImage", html, StringComparison.Ordinal);
+        Assert.True(
+            html.IndexOf("chmod +x", StringComparison.Ordinal) < html.IndexOf("Open the downloaded file", StringComparison.Ordinal),
+            "the Linux step comes before opening the file");
+
+        // The glob must match the name the file is downloaded with (MKITS-Support_<host>_<code>.AppImage).
+        using var download = await DownloadAsync(html, code, "LinuxX64");
+        var name = download.Content.Headers.ContentDisposition?.FileNameStar ?? download.Content.Headers.ContentDisposition?.FileName?.Trim('"');
+        Assert.NotNull(name);
+        Assert.StartsWith("MKITS-Support", name, StringComparison.Ordinal);
+        Assert.EndsWith(".AppImage", name, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ValidCode_WindowsOnly_HasNoLinuxStep()
+    {
+        PlaceClient("windows-x64/MKITS-Support.exe");
+        var code = await CreateCodeAsync();
+
+        using var page = await SubmitCodeAsync(code);
+
+        Assert.DoesNotContain("chmod", await page.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task UnknownCode_ShowsError_AndBansAfterFiveAttempts()
     {
         const string ip = "203.0.113.50";

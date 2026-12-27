@@ -7,6 +7,7 @@
 @inject SessionService SessionService
 @inject ClientCatalog Catalog
 @inject Microsoft.Extensions.Options.IOptions<MKITS.SupportSuite.Server.Infrastructure.Configuration.MkitsOptions> MkitsOptions
+@inject Microsoft.Extensions.Options.IOptionsMonitor<SessionOptions> SessionSettings
 
 @inject SiteBranding Branding
 
@@ -26,10 +27,10 @@
         <EditForm Model="Input" method="post" action="/portal/code" OnSubmit="CheckAsync" FormName="portal-code" class="form" Enhance="false">
             <label for="code">@L["Portal_Field_Code"]</label>
             <InputText id="code" @bind-Value="Input.Code" class="code-input" inputmode="numeric" autocomplete="one-time-code"
-                       placeholder="1234 5678" maxlength="20" required autofocus />
+                       placeholder="@Placeholder" maxlength="20" required autofocus />
             <button type="submit">@L["Portal_Continue"]</button>
         </EditForm>
-        <p class="hint">@L["Portal_CodeHint"]</p>
+        <p class="hint">@L["Portal_CodeHint", SessionSettings.CurrentValue.CodeLength, CodeMinutes]</p>
     }
     else
     {
@@ -58,6 +59,11 @@
 
             <h2>@L["Portal_Next_Title"]</h2>
             <ol class="steps">
+                @if (_clients.Any(c => c.Package.Platform is ClientPlatform.LinuxX64 or ClientPlatform.LinuxArm64))
+                {
+                    @* Before opening it: without it, the downloaded AppImage does not start (or opens an archive viewer). *@
+                    <li>@L["Portal_Next_Linux"] <code>chmod +x ~/Downloads/MKITS-Support*.AppImage</code></li>
+                }
                 <li>@L["Portal_Next_Run"]</li>
                 <li>@L["Portal_Next_Check", ServerHost]</li>
                 <li>@L["Portal_Next_Consent"]</li>
@@ -95,6 +101,12 @@
     private string? ErrorParam { get; set; }
 
     private string ServerHost => new Uri(MkitsOptions.Value.PublicBaseUrl).Host;
+
+    /// <summary>Validity of a code in whole minutes, as configured (<c>Mkits:Sessions:CodeLifetime</c>), at least one.</summary>
+    private int CodeMinutes => Math.Max(1, (int)Math.Ceiling(SessionSettings.CurrentValue.CodeLifetime.TotalMinutes));
+
+    /// <summary>An example code of the configured length, grouped as codes are shown to supporters.</summary>
+    private string Placeholder => SessionCodeFormat.Format("123456789012"[..Math.Clamp(SessionSettings.CurrentValue.CodeLength, 6, 12)]);
 
     protected override void OnInitialized()
     {
