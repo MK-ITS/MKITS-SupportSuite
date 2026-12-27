@@ -50,6 +50,8 @@ public sealed class PortalTests : IDisposable
             Settings = new Dictionary<string, string>
             {
                 ["Mkits:Sessions:CodeLength"] = "6",
+                ["Mkits:Sessions:MaxActiveCodes"] = "10", // the most a 6-digit code space allows
+                ["Mkits:Sessions:MaxActiveCodesPerUser"] = "10",
                 ["Mkits:Sessions:CodeLifetime"] = "00:30:00",
             },
         };
@@ -72,6 +74,9 @@ public sealed class PortalTests : IDisposable
 
         Assert.Contains("Download for Linux (x86_64)", html, StringComparison.Ordinal);
         Assert.Contains("chmod +x ~/Downloads/MKITS-Support*.AppImage", html, StringComparison.Ordinal);
+        Assert.True(
+            html.IndexOf("chmod +x", StringComparison.Ordinal) < html.IndexOf("Open the downloaded file", StringComparison.Ordinal),
+            "the Linux step comes before opening the file");
 
         // The glob must match the name the file is downloaded with (MKITS-Support_<host>_<code>.AppImage).
         using var download = await DownloadAsync(html, code, "LinuxX64");

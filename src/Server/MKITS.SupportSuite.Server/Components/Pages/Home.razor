@@ -59,12 +59,12 @@
 
             <h2>@L["Portal_Next_Title"]</h2>
             <ol class="steps">
-                <li>@L["Portal_Next_Run"]</li>
                 @if (_clients.Any(c => c.Package.Platform is ClientPlatform.LinuxX64 or ClientPlatform.LinuxArm64))
                 {
-                    @* Without it, opening the downloaded AppImage does nothing (or opens an archive viewer). *@
+                    @* Before opening it: without it, the downloaded AppImage does not start (or opens an archive viewer). *@
                     <li>@L["Portal_Next_Linux"] <code>chmod +x ~/Downloads/MKITS-Support*.AppImage</code></li>
                 }
+                <li>@L["Portal_Next_Run"]</li>
                 <li>@L["Portal_Next_Check", ServerHost]</li>
                 <li>@L["Portal_Next_Consent"]</li>
                 <li>@L["Portal_Next_End"]</li>
