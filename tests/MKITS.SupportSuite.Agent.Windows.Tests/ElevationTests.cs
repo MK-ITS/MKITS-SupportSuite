@@ -19,6 +19,46 @@ public sealed class ElevationTests
     }
 
     [Fact]
+    public void ClientIsRunning_NeedsTheSameProcessIdAndStartTime()
+    {
+        // After a reboot a leftover service must not take an unrelated process with the client's old id for the client.
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        var started = ElevatedSessionConfig.StartTimeOf(self.Id);
+        Assert.NotNull(started);
+
+        Assert.True(Config(self.Id, started.Value).ClientIsRunning());
+        Assert.False(Config(self.Id, started.Value - TimeSpan.TicksPerSecond).ClientIsRunning()); // same id, other process
+        Assert.False(Config(int.MaxValue, started.Value).ClientIsRunning()); // no such process
+        Assert.Null(ElevatedSessionConfig.StartTimeOf(int.MaxValue));
+    }
+
+    [Fact]
+    public void Load_ConfigurationOfAnOlderVersion_NeverMatchesAClient()
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var directory = Directory.CreateTempSubdirectory("mkits-elevation-").FullName;
+        try
+        {
+            using var self = System.Diagnostics.Process.GetCurrentProcess();
+            File.WriteAllText(
+                Path.Combine(directory, "session.json"),
+                $$"""{"Id":"{{id}}","PipeName":"p","ClientProcessId":{{self.Id}},"UserSid":"S-1-5-18"}""");
+
+            var config = ElevatedSessionConfig.Load(id, directory);
+
+            Assert.Equal(self.Id, config.ClientProcessId);
+            Assert.False(config.ClientIsRunning());
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static ElevatedSessionConfig Config(int processId, long startedAt) =>
+        new(new string('a', 32), "pipe", processId, "S-1-5-18", startedAt);
+
+    [Fact]
     public async Task Protocol_RoundTrip_AndRejectsOversizedMessages()
     {
         using var stream = new MemoryStream();

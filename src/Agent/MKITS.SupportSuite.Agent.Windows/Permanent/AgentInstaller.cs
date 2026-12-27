@@ -25,7 +25,6 @@ internal sealed record InstallArguments(Uri Server, string? Token, bool Reenroll
 /// </summary>
 internal static partial class AgentInstaller
 {
-    private const uint ServiceAutoStart = 0x00000002;
 
     public static int Install(string[] args)
     {

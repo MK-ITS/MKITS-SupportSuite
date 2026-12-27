@@ -37,6 +37,9 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
 - [ ] *Terminal* (PowerShell) with the rights of the logged-on user.
 - [ ] *Restart with administrator rights*: Windows asks (UAC); afterwards UAC prompts and Ctrl+Alt+Del can be seen and
   used, the lock screen (Win+L) can be seen and unlocked, and the *Admin terminal* runs as SYSTEM (`whoami`).
+- [ ] After an elevated session `sc query type= service state= all | findstr MKITSSupport-` shows nothing; then start
+  another elevated session, restart the computer from the *Admin terminal* (`shutdown /r /t 0`) and check again after
+  the reboot – the temporary service has removed itself.
 - [ ] Turn off the customer's network for about 20 seconds: the session continues without asking again.
 - [ ] Ending works from both sides; the session list shows the session as ended.
 - [ ] Desktop viewer: download it on *Sessions*, start it once, then *Desktop viewer* opens the session; the first time

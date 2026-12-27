@@ -111,8 +111,10 @@ internal sealed class OnDemandHelper : IScreenSource, IInputInjector, IDisposabl
     {
         var id = Guid.NewGuid().ToString("N");
         var directory = AgentPaths.HelperDirectory(id);
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
         var config = new ElevatedSessionConfig(
-            id, HelperClient.PipeNameFor(id), Environment.ProcessId, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null).Value);
+            id, HelperClient.PipeNameFor(id), Environment.ProcessId, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null).Value,
+            self.StartTime.ToUniversalTime().Ticks);
         config.Save(directory);
 
         var sas = new CancellationTokenSource();

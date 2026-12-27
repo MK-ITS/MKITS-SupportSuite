@@ -43,6 +43,9 @@ Passwörtern.
 - [ ] *Mit Administratorrechten neu starten*: Windows fragt (UAC); danach sind UAC-Abfragen und Strg+Alt+Entf sichtbar
   und bedienbar, der Sperrbildschirm (Win+L) ist sichtbar und lässt sich entsperren, und das *Admin-Terminal* läuft als
   SYSTEM (`whoami`).
+- [ ] Nach einer Sitzung mit Administratorrechten zeigt `sc query type= service state= all | findstr MKITSSupport-`
+  nichts an; dann eine weitere solche Sitzung starten, den Computer aus dem *Admin-Terminal* neu starten
+  (`shutdown /r /t 0`) und nach dem Neustart erneut prüfen – der temporäre Dienst hat sich selbst entfernt.
 - [ ] Das Netz des Kunden für etwa 20 Sekunden abschalten: Die Sitzung läuft ohne erneute Zustimmung weiter.
 - [ ] Beenden funktioniert von beiden Seiten; die Sitzungsliste zeigt die Sitzung als beendet.
 - [ ] Desktop-Viewer: auf *Sitzungen* herunterladen, einmal starten, danach öffnet *Desktop-Viewer* die Sitzung; beim

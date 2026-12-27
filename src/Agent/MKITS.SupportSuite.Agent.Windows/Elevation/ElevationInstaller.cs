@@ -37,12 +37,12 @@ internal static class ElevationInstaller
             return 11;
         }
 
-        if (!ProcessBelongsTo(clientPid, userSid))
+        if (!ProcessBelongsTo(clientPid, userSid) || ElevatedSessionConfig.StartTimeOf(clientPid) is not { } clientStarted)
         {
             return 12;
         }
 
-        var config = new ElevatedSessionConfig(id, HelperClient.PipeNameFor(id), clientPid, userSid.Value);
+        var config = new ElevatedSessionConfig(id, HelperClient.PipeNameFor(id), clientPid, userSid.Value, clientStarted);
         config.Save();
         File.Copy(Environment.ProcessPath ?? throw new InvalidOperationException("No process path."), ElevatedSessionConfig.ExecutableFor(id), overwrite: false);
 
@@ -54,10 +54,13 @@ internal static class ElevationInstaller
 
         try
         {
+            // Automatic start: the service removes itself when the session is over, but a reboot during the session (often
+            // asked for by the supporter) or a crash leaves it registered. Starting at the next boot, it finds the client
+            // gone and removes itself – instead of staying behind as a SYSTEM service of a remote-support tool.
             var exe = ElevatedSessionConfig.ExecutableFor(id);
             var service = CreateService(
                 manager, config.ServiceName, "MKITS Remote Support (temporary)", ServiceAllAccess, ServiceWin32OwnProcess,
-                ServiceDemandStart, ServiceErrorNormal, $"\"{exe}\" --service {id}", null, 0, null, null, null);
+                ServiceAutoStart, ServiceErrorNormal, $"\"{exe}\" --service {id}", null, 0, null, null, null);
             if (service == 0)
             {
                 throw new Win32Exception(Marshal.GetLastPInvokeError());

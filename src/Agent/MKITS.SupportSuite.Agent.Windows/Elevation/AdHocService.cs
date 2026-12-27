@@ -14,24 +14,46 @@ namespace MKITS.SupportSuite.Agent.Windows.Elevation;
 /// The temporary service of an elevated ad-hoc session (<c>--service &lt;id&gt;</c>, LocalSystem). It starts the privileged
 /// helper in the active console session, restarts it when the console session changes, raises Ctrl+Alt+Del on request
 /// (SendSAS only works from a service) and removes itself and its files when the session is over: when the helper
-/// reports that the client is gone, or the client process no longer exists.
+/// reports that the client is gone, or the client process no longer exists. It starts automatically at boot, so one that
+/// a reboot or a crash left behind removes itself then; without a readable configuration it only removes itself.
 /// </summary>
-internal sealed class AdHocService(ElevatedSessionConfig config) : ServiceBase
+internal sealed class AdHocService(string id, ElevatedSessionConfig? config) : ServiceBase
 {
     private readonly CancellationTokenSource _stopping = new();
     private Task? _worker;
 
     public static int Run(string id)
     {
-        using var service = new AdHocService(ElevatedSessionConfig.Load(id)) { ServiceName = ElevatedSessionConfig.ServicePrefix + id };
+        if (!ElevatedSessionConfig.IsValidId(id))
+        {
+            return 10;
+        }
+
+        ElevatedSessionConfig? config;
+        try
+        {
+            config = ElevatedSessionConfig.Load(id);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            config = null; // nothing to serve – the service only removes itself
+        }
+
+        using var service = new AdHocService(id, config) { ServiceName = ElevatedSessionConfig.ServicePrefix + id };
         Run(service);
         return 0;
     }
 
     protected override void OnStart(string[] args)
     {
-        _worker = Task.Run(() => SuperviseAsync(_stopping.Token));
-        _ = Task.Run(() => ServeSasAsync(_stopping.Token));
+        if (config is null)
+        {
+            _ = Task.Run(Stop);
+            return;
+        }
+
+        _worker = Task.Run(() => SuperviseAsync(config, _stopping.Token));
+        _ = Task.Run(() => SasServer.ServeAsync(config.Id, _stopping.Token));
     }
 
     protected override void OnStop()
@@ -59,12 +81,12 @@ internal sealed class AdHocService(ElevatedSessionConfig config) : ServiceBase
         base.Dispose(disposing);
     }
 
-    private async Task SuperviseAsync(CancellationToken cancellationToken)
+    private async Task SuperviseAsync(ElevatedSessionConfig config, CancellationToken cancellationToken)
     {
         var failures = 0;
-        while (!cancellationToken.IsCancellationRequested && ClientAlive() && failures < 5)
+        while (!cancellationToken.IsCancellationRequested && config.ClientIsRunning() && failures < 5)
         {
-            using var helper = StartHelperInConsoleSession();
+            using var helper = StartHelperInConsoleSession(config);
             if (helper is null)
             {
                 failures++;
@@ -87,24 +109,10 @@ internal sealed class AdHocService(ElevatedSessionConfig config) : ServiceBase
         }
     }
 
-    private bool ClientAlive()
-    {
-        try
-        {
-            using var client = Process.GetProcessById(config.ClientProcessId);
-            return !client.HasExited;
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
-    }
 
     /// <summary>Starts <c>--helper</c> as SYSTEM on the interactive desktop of the console session.</summary>
-    private Process? StartHelperInConsoleSession() =>
+    private static Process? StartHelperInConsoleSession(ElevatedSessionConfig config) =>
         Platform.ConsoleSessionLauncher.Start(ElevatedSessionConfig.ExecutableFor(config.Id), $"--helper {config.Id}")?.Process;
-
-    private Task ServeSasAsync(CancellationToken cancellationToken) => SasServer.ServeAsync(config.Id, cancellationToken);
 
     /// <summary>Marks the service for deletion and removes the copied files (the running EXE is deleted at the next reboot).</summary>
     private void Uninstall()
@@ -122,7 +130,12 @@ internal sealed class AdHocService(ElevatedSessionConfig config) : ServiceBase
             _ = CloseServiceHandle(manager);
         }
 
-        var directory = ElevatedSessionConfig.DirectoryFor(config.Id);
+        var directory = ElevatedSessionConfig.DirectoryFor(id);
+        if (!Directory.Exists(directory))
+        {
+            return;
+        }
+
         foreach (var file in Directory.EnumerateFiles(directory))
         {
             try
