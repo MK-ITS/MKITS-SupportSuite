@@ -303,6 +303,8 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Viewer_FileFailed" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0}</value></data>
   <data name="Viewer_FileOffering" xml:space="preserve"><value>Biete {0} dem Kunden an …</value></data>
   <data name="Viewer_FileSent" xml:space="preserve"><value>Gesendet: {0}</value></data>
+  <data name="Viewer_FileTooLarge" xml:space="preserve"><value>Der Kunde wollte „{0}“ ({1}) senden: zu groß für den Browser (bis {2}). Öffnen Sie die Sitzung im Desktop-Viewer, um die Datei zu empfangen.</value></data>
+  <data name="Viewer_FileBusy" xml:space="preserve"><value>Der Kunde wollte „{0}“ ({1}) senden: abgelehnt, es werden gerade andere Dateien empfangen. Lassen Sie sie danach erneut senden.</value></data>
   <data name="Viewer_FileNotSent" xml:space="preserve"><value>Nicht gesendet (abgelehnt oder fehlgeschlagen): {0}</value></data>
   <data name="Viewer_Terminal" xml:space="preserve"><value>Terminal</value></data>
   <data name="Viewer_TerminalClose" xml:space="preserve"><value>Schließen</value></data>

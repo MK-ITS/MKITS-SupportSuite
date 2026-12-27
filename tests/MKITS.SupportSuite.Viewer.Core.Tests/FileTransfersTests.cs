@@ -107,6 +107,31 @@ public sealed class FileTransfersTests : IDisposable
 
         Assert.False(Next().FileDecision.Accepted);
         Assert.Empty(_ui.Confirmed);
+        if (size > TransferFiles.MaxFileSize)
+        {
+            Assert.Equal(("a.bin", true), Assert.Single(_ui.Refused)); // the supporter hears of it
+        }
+        else
+        {
+            Assert.Empty(_ui.Refused); // malformed: ignored
+        }
+    }
+
+    [Fact]
+    public async Task Incoming_OfferBeyondTheLimit_IsDeclined_AndTheSupporterIsTold()
+    {
+        _ui.Pending = new TaskCompletionSource<bool>(); // the first questions stay open
+        for (var i = 0; i < FileTransfers.MaxConcurrentIncoming; i++)
+        {
+            await OfferAsync($"q{i}", $"q{i}.bin", 10);
+        }
+
+        await OfferAsync("more", "more.bin", 10);
+
+        Assert.False(Next().FileDecision.Accepted);
+        Assert.Equal(("more.bin", false), Assert.Single(_ui.Refused));
+        Assert.Equal(FileTransfers.MaxConcurrentIncoming, _ui.Confirmed.Count);
+        _files.Reset();
     }
 
     [Fact]
@@ -466,5 +491,9 @@ public sealed class FileTransfersTests : IDisposable
         public void OnFileReceived(string path) => Received.Enqueue(path);
 
         public void OnTransferFailed(string fileName, string reason) => Failed.Enqueue((fileName, reason));
+
+        public ConcurrentQueue<(string Name, bool TooLarge)> Refused { get; } = new();
+
+        public void OnIncomingRefused(string fileName, long size, bool tooLarge) => Refused.Enqueue((fileName, tooLarge));
     }
 }

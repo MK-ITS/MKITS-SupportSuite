@@ -84,6 +84,8 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_FileAccept" xml:space="preserve"><value>Accept</value></data>
   <data name="Viewer_FileDecline" xml:space="preserve"><value>Decline</value></data>
   <data name="Viewer_FileReceived" xml:space="preserve"><value>Saved: {0}</value></data>
+  <data name="Viewer_FileTooLarge" xml:space="preserve"><value>The customer wanted to send “{0}” ({1}): too large (up to {2}).</value></data>
+  <data name="Viewer_FileBusy" xml:space="preserve"><value>The customer wanted to send “{0}” ({1}): declined, other files are being received. Ask for it again once they are done.</value></data>
   <data name="Viewer_FileFailed" xml:space="preserve"><value>File transfer failed: {0} ({1})</value></data>
   <data name="Viewer_FileOffering" xml:space="preserve"><value>Offering {0} to the customer …</value></data>
   <data name="Viewer_FileSent" xml:space="preserve"><value>Sent: {0}</value></data>

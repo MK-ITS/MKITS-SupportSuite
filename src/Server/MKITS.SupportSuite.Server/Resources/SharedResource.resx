@@ -303,6 +303,8 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Viewer_FileFailed" xml:space="preserve"><value>File transfer failed: {0}</value></data>
   <data name="Viewer_FileOffering" xml:space="preserve"><value>Offering {0} to the customer …</value></data>
   <data name="Viewer_FileSent" xml:space="preserve"><value>Sent: {0}</value></data>
+  <data name="Viewer_FileTooLarge" xml:space="preserve"><value>The customer wanted to send “{0}” ({1}): too large for the browser (up to {2}). Open the session in the desktop viewer to receive it.</value></data>
+  <data name="Viewer_FileBusy" xml:space="preserve"><value>The customer wanted to send “{0}” ({1}): declined, other files are being received. Ask for it again once they are done.</value></data>
   <data name="Viewer_FileNotSent" xml:space="preserve"><value>Not sent (declined or failed): {0}</value></data>
   <data name="Viewer_Terminal" xml:space="preserve"><value>Terminal</value></data>
   <data name="Viewer_TerminalClose" xml:space="preserve"><value>Close</value></data>

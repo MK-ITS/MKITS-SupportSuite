@@ -49,7 +49,7 @@ public static class ViewerPage
         "Viewer_Connecting", "Viewer_Closed", "Viewer_Reconnecting", "Viewer_SecurityCode", "Viewer_Monitor", "Viewer_Primary", "Viewer_ChatYou",
         "Viewer_ClipboardDenied", "Viewer_ClipboardTooLarge",
         "Viewer_FileOffered", "Viewer_FileAccept", "Viewer_FileDecline", "Viewer_FileDownload", "Viewer_FileFailed",
-        "Viewer_FileOffering", "Viewer_FileSent", "Viewer_FileNotSent",
+        "Viewer_FileOffering", "Viewer_FileSent", "Viewer_FileNotSent", "Viewer_FileTooLarge", "Viewer_FileBusy",
         "Viewer_Terminal", "Viewer_TerminalClose", "Viewer_TerminalExited", "Viewer_TerminalLost", "Viewer_TerminalRefused",
         "Viewer_TerminalElevated", "Viewer_TerminalElevatedRefused",
         "Viewer_Status_WAITING_FOR_AGENT", "Viewer_Status_WAITING_FOR_VIEWER", "Viewer_Status_AWAITING_CONSENT",
