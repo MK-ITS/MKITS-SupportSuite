@@ -72,6 +72,29 @@ public sealed class DeviceIdentityTests : IDisposable
     }
 
     [Fact]
+    public void FileStore_ExistingButUnreadable_Throws_InsteadOfLookingNotEnrolled()
+    {
+        // "Not enrolled" stops the service for good; a file that cannot be read now must let the service restart instead.
+        var path = Path.Combine(_directory, "identity.json");
+        Directory.CreateDirectory(path); // exists, cannot be read as a file
+
+        var error = Record.Exception(() => new FileDeviceIdentityStore(path).Load());
+
+        Assert.True(error is IOException or UnauthorizedAccessException, $"unexpected: {error}");
+    }
+
+    [Fact]
+    public void StoredFile_ReadIfPresent_NullOnlyWhenTheFileOrItsFolderIsMissing()
+    {
+        Assert.Null(StoredFile.ReadIfPresent(Path.Combine(_directory, "missing-folder", "agent.json")));
+        Directory.CreateDirectory(_directory);
+        Assert.Null(StoredFile.ReadIfPresent(Path.Combine(_directory, "agent.json")));
+
+        File.WriteAllText(Path.Combine(_directory, "agent.json"), "{}");
+        Assert.Equal("{}"u8.ToArray(), StoredFile.ReadIfPresent(Path.Combine(_directory, "agent.json")));
+    }
+
+    [Fact]
     public void FileStore_Missing_LoadsNull_AndDeleteRemovesTheFile()
     {
         var path = Path.Combine(_directory, "identity.json");

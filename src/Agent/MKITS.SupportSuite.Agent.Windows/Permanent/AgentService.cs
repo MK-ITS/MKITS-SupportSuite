@@ -70,7 +70,7 @@ internal sealed class AgentService : ServiceBase
     {
         try
         {
-            var config = AgentConfig.Load(AgentPaths.ConfigFile);
+            var config = AgentConfig.Load(AgentPaths.ConfigFile); // unreadable (not missing): throws, the recovery restarts
             if (config is null || AgentConfig.ParseServer(config.ServerUri) is not { } server)
             {
                 AgentLog.Write("no valid configuration – reinstall the agent with --install");
