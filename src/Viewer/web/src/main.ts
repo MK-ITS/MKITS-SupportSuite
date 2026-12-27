@@ -146,7 +146,7 @@ function start(): void {
       appendBounded(chatLog, item);
       item.scrollIntoView({ block: "end" });
     }),
-    received: (name, data) => {
+    received: (name, data, release) => {
       const url = URL.createObjectURL(data);
       const link = document.createElement("a");
       link.href = url;
@@ -160,6 +160,7 @@ function start(): void {
       setTimeout(() => {
         URL.revokeObjectURL(url);
         link.removeAttribute("href");
+        release(); // no longer held: its bytes leave the memory budget
       }, 60_000);
     },
     progress: (name, done, total) => {

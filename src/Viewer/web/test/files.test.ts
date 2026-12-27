@@ -136,6 +136,44 @@ describe("FileTransfers", () => {
     expect(accepted("b2")).toBe(true);
   });
 
+  it("ignores offers with ids outside the protocol's grammar, without telling anybody", async () => {
+    const { transfers, sent, events } = setup();
+
+    await transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "id with spaces", name: "a.bin", size: BigInt(MAX_RECEIVE_SIZE + 1) } } }));
+    await transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "!", name: "b.bin", size: 1n } } }));
+
+    expect(events).toEqual([]);
+    expect(sent.every((p) => p.body.case === "fileDecision" && !p.body.value.accepted)).toBe(true);
+  });
+
+  it("counts a received file toward the budget until the page releases it", async () => {
+    const sent: SessionPayload[] = [];
+    const refusals: string[] = [];
+    const releases: (() => void)[] = [];
+    const transfers = new FileTransfers(async (p) => void sent.push(p), {
+      confirm: async () => true,
+      received: (_name, _data, release) => releases.push(release),
+      progress: () => undefined,
+      failed: () => undefined,
+      refused: (name, _size, reason) => refusals.push(`${name} ${reason}`),
+    }, 10);
+    const accepted = (id: string) => sent.some((p) => p.body.case === "fileDecision" && p.body.value.transferId === id && p.body.value.accepted);
+    const content = new Uint8Array(8).fill(7);
+
+    await transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "r1", name: "r1.bin", size: 8n } } }));
+    await transfers.handle(payload({ body: { case: "fileChunk", value: { transferId: "r1", offset: 0n, data: content } } }));
+    await transfers.handle(payload({ body: { case: "fileComplete", value: { transferId: "r1", sha256: await sha(content) } } }));
+    await transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "r2", name: "r2.bin", size: 8n } } }));
+
+    expect(releases).toHaveLength(1);
+    expect(accepted("r2")).toBe(false); // the first file is still held by the page
+    expect(refusals).toEqual(["r2.bin busy"]);
+
+    releases[0]!();
+    await transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "r3", name: "r3.bin", size: 8n } } }));
+    expect(accepted("r3")).toBe(true);
+  });
+
   it("declines an offer the supporter leaves unanswered, as the customer's side gives up", async () => {
     vi.useFakeTimers();
     try {

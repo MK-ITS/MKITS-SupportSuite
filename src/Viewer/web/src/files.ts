@@ -36,8 +36,11 @@ interface Upload {
 export interface FileUi {
   /** The customer offers a file; resolve true to accept. `withdrawn` aborts when the answer no longer counts (timeout, the customer withdrew the offer, reset). */
   confirm(name: string, size: number, withdrawn: AbortSignal): Promise<boolean>;
-  /** A received file is complete and verified. */
-  received(name: string, data: Blob): void;
+  /**
+   * A received file is complete and verified. Its bytes count toward the memory budget until `release` is called – once
+   * the page no longer holds the Blob.
+   */
+  received(name: string, data: Blob, release: () => void): void;
   /**
    * An offer was declined without asking: `too_large` – above {@link MAX_RECEIVE_SIZE}; `busy` – other files are being
    * received or asked about (too many, or too many bytes together). Without it the customer sent a file and the supporter
@@ -68,19 +71,29 @@ export interface UploadSource {
  * transfer stops when the other side cancels it (also after accepting) and when the keys are reset ({@link reset}):
  * nothing sent after that would arrive, so an upload must not report success.
  */
+/** The transfer id grammar of the protocol (TransferFiles.IsValidTransferId): 1–64 ASCII letters, digits, `-`, `_`. */
+export const isValidTransferId = (id: string) => /^[A-Za-z0-9_-]{1,64}$/.test(id);
+
 export class FileTransfers {
   private readonly incoming = new Map<string, Incoming>();
   /** Offers waiting for the supporter's answer, with the signal that withdraws the question. */
   private readonly asking = new Map<string, AbortController>();
   /** Announced sizes of the offers in {@link asking}: they count toward the memory budget while asked about. */
   private readonly askingSizes = new Map<string, number>();
+  /** Sizes of received files the page still holds (until it calls `release`). */
+  private readonly held = new Map<object, number>();
   private readonly decisions = new Map<string, (accepted: boolean) => void>();
   /** Uploads in progress; a reason once cancelled. */
   private readonly uploads = new Map<string, Upload>();
   /** Counts {@link reset}s: an offer answered after a reset belongs to keys that no longer exist. */
   private generation = 0;
 
-  constructor(private readonly send: (payload: SessionPayload) => Promise<void>, private readonly ui: FileUi) {}
+  /** `maxBytes`: the memory budget, {@link MAX_RECEIVE_SIZE} (smaller only in tests). */
+  constructor(
+    private readonly send: (payload: SessionPayload) => Promise<void>,
+    private readonly ui: FileUi,
+    private readonly maxBytes = MAX_RECEIVE_SIZE,
+  ) {}
 
   async handle(payload: SessionPayload): Promise<void> {
     switch (payload.body.case) {
@@ -101,7 +114,9 @@ export class FileTransfers {
           this.ui.failed(transfer.name, "checksum");
           return;
         }
-        this.ui.received(transfer.name, new Blob(transfer.parts as BlobPart[], { type: "application/octet-stream" }));
+        const key = {};
+        this.held.set(key, transfer.size);
+        this.ui.received(transfer.name, new Blob(transfer.parts as BlobPart[], { type: "application/octet-stream" }), () => this.held.delete(key));
         break;
       }
       case "fileAck": {
@@ -222,11 +237,10 @@ export class FileTransfers {
   private async onOffer(offer: FileOffer): Promise<void> {
     const size = Number(offer.size);
     const name = safeName(offer.name);
-    const wellFormed = offer.transferId.length > 0 && offer.transferId.length <= 64
-      && !this.incoming.has(offer.transferId) && !this.asking.has(offer.transferId);
+    const wellFormed = isValidTransferId(offer.transferId) && !this.incoming.has(offer.transferId) && !this.asking.has(offer.transferId);
     const refusal = !wellFormed ? null
-      : size > MAX_RECEIVE_SIZE ? "too_large"
-      : this.incoming.size + this.asking.size >= MAX_CONCURRENT_INCOMING || this.reservedBytes() + size > MAX_RECEIVE_SIZE ? "busy"
+      : size > this.maxBytes ? "too_large"
+      : this.incoming.size + this.asking.size >= MAX_CONCURRENT_INCOMING || this.reservedBytes() + size > this.maxBytes ? "busy"
       : null;
     if (refusal !== null) {
       this.ui.refused(name, size, refusal);
@@ -277,9 +291,12 @@ export class FileTransfers {
     await this.send(create(SessionPayloadSchema, { body: { case: "fileDecision", value: { transferId: offer.transferId, accepted } } }));
   }
 
-  /** Bytes the files being received and the offers being asked about will take in memory. */
+  /** Bytes the files being received, the offers being asked about and the received files still held take in memory. */
   private reservedBytes(): number {
     let total = 0;
+    for (const size of this.held.values()) {
+      total += size;
+    }
     for (const transfer of this.incoming.values()) {
       total += transfer.size;
     }
