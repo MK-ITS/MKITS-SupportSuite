@@ -26,6 +26,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
     private readonly Label _elevationState = new() { AutoSize = true, MaximumSize = new Size(380, 0) };
     private readonly Button _sendFile = new() { Text = UiText.Get("File_Send"), AutoSize = true, Enabled = false };
     private readonly Button _end = new() { Text = UiText.Get("EndSession"), AutoSize = true, BackColor = Color.Firebrick, ForeColor = Color.White };
+    private readonly Button _newCode = new() { Text = UiText.Get("NewCode_Button"), AutoSize = true, Visible = false };
     private readonly System.Windows.Forms.Timer _clipboardTimer = new() { Interval = 1000 };
     private readonly AgentSessionOptions _options;
     private readonly CancellationTokenSource _closing = new();
@@ -68,6 +69,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
         layout.Controls.Add(_sendFile);
         layout.Controls.Add(_elevate);
         layout.Controls.Add(_elevationState);
+        layout.Controls.Add(_newCode);
         layout.Controls.Add(_end);
         Controls.Add(layout);
 
@@ -76,8 +78,19 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
         _end.Click += async (_, _) => await EndAsync();
         _sendFile.Click += async (_, _) => await SendFileAsync();
         _elevate.Click += async (_, _) => await ElevateAsync();
+        _newCode.Click += (_, _) =>
+        {
+            NewCodeRequested = true;
+            Close();
+        };
         _clipboardTimer.Tick += async (_, _) => await PollClipboardAsync();
     }
+
+    /// <summary>
+    /// The code was not valid (mistyped, expired, already used) and the customer chose to enter a new one: the program
+    /// then asks for it and starts again. Without it, the only way on was to download the program again with a new code.
+    /// </summary>
+    public bool NewCodeRequested { get; private set; }
 
     // ------------------------------------------------------------------ IAgentUserInterface
 
@@ -117,6 +130,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
 
         if (status == AgentStatus.Ended)
         {
+            _newCode.Visible = AgentSessionOptions.IsCodeRejection(detail);
             _helper?.Shutdown();
             _elevate.Enabled = false;
             _ended = true;

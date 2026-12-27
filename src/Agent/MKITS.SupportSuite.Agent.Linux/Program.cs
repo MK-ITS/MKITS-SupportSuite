@@ -104,20 +104,53 @@ static async Task<int> RunTerminalAsync(AgentSessionOptions options, Func<Cancel
     await using (desktop)
     {
         var ui = new ConsoleUserInterface();
-        await using var streamer = new ScreenStreamer(desktop.Screen);
-        await using var shells = new ShellHandler(new PtyShellHost());
-        await using var session = new AgentSession(
-            options, new ClientWebSocketConnector(), ui,
-            [streamer, new InputHandler(desktop.Input, desktop.Screen), new ChatHandler(ui), shells]);
-
-        Console.CancelKeyPress += (_, e) =>
+        while (true)
         {
-            e.Cancel = true; // end cleanly: the supporter sees "ended by customer"
-            _ = session.EndAsync();
-        };
+            var result = await RunTerminalSessionAsync(options, desktop, ui);
+            if (result.Succeeded)
+            {
+                return 0;
+            }
 
-        var result = await session.RunAsync(CancellationToken.None);
-        return result.Succeeded ? 0 : 1;
+            // A rejected code (mistyped, expired, already used): a new one from the supporter works without a new download.
+            if (!AgentSessionOptions.IsCodeRejection(result.ErrorCode) || Console.IsInputRedirected)
+            {
+                return 1;
+            }
+
+            Console.Write(Ui.Get("NewCode_Prompt") + " ");
+            if (SessionCodeFormat.Normalize(Console.ReadLine()) is not { } code)
+            {
+                return 1;
+            }
+
+            options = options.WithCode(code);
+        }
+    }
+}
+
+static async Task<AgentSessionResult> RunTerminalSessionAsync(AgentSessionOptions options, IDesktopAccess desktop, ConsoleUserInterface ui)
+{
+    await using var streamer = new ScreenStreamer(desktop.Screen);
+    await using var shells = new ShellHandler(new PtyShellHost());
+    await using var session = new AgentSession(
+        options, new ClientWebSocketConnector(), ui,
+        [streamer, new InputHandler(desktop.Input, desktop.Screen), new ChatHandler(ui), shells]);
+
+    void End(object? sender, ConsoleCancelEventArgs e)
+    {
+        e.Cancel = true; // end cleanly: the supporter sees "ended by customer"
+        _ = session.EndAsync();
+    }
+
+    Console.CancelKeyPress += End;
+    try
+    {
+        return await session.RunAsync(CancellationToken.None);
+    }
+    finally
+    {
+        Console.CancelKeyPress -= End;
     }
 }
 

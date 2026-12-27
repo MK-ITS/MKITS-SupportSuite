@@ -102,7 +102,7 @@ Benutzers enden.
 
 | Problem | Lösung |
 |---|---|
-| Der Code des Kunden ist „nicht gültig“ oder „abgelaufen“ | Neuen Code erstellen – Codes gelten einmal und 10 Minuten. |
+| Der Code des Kunden ist „nicht gültig“ oder „abgelaufen“ | Neuen Code erstellen – Codes gelten einmal und 10 Minuten (`Mkits__Sessions__CodeLifetime`). Läuft das Programm beim Kunden schon, klickt er dort *Neuen Code eingeben* (Linux-Terminal: gibt ihn an der Eingabeaufforderung ein); ein neuer Download ist nicht nötig. |
 | Der Viewer bleibt bei „Verbinde …“ | Der Kunde hat das Programm noch nicht gestartet oder noch nicht zugestimmt; nachfragen. Nach einer Netzunterbrechung die Seite neu laden. |
 | „Verbindung unterbrochen – neuer Verbindungsversuch …“ | Ihre Verbindung ist abgerissen (WLAN-Wechsel, Laptop im Ruhezustand). Der Browser-Viewer verbindet sich bis zu drei Minuten lang selbst neu; bei Ad-hoc-Sitzungen wird der Kunde erneut um Zustimmung gebeten. Offene Terminals sind beendet und müssen neu geöffnet werden. |
 | Das Bild ruckelt | *Geringe Bandbreite* wählen; andere Tabs mit Video schließen. |

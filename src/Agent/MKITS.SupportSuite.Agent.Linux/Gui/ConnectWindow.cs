@@ -16,7 +16,8 @@ internal sealed class ConnectWindow : Window
     private readonly TextBox _code = new() { Watermark = "1234 5678", Width = 320 };
     private readonly TextBlock _error = new() { Foreground = Avalonia.Media.Brushes.Firebrick, IsVisible = false };
 
-    public ConnectWindow(Action<AdHocClientTarget> connect)
+    /// <param name="server">Prefilled server (after a rejected code: the same server, only the code is new).</param>
+    public ConnectWindow(Action<AdHocClientTarget> connect, string? server = null)
     {
         Title = Ui.Get("Connect_Title");
         CanResize = false;
@@ -52,6 +53,12 @@ internal sealed class ConnectWindow : Window
                 button,
             },
         };
+
+        if (!string.IsNullOrEmpty(server))
+        {
+            _server.Text = server;
+            Opened += (_, _) => _code.Focus();
+        }
     }
 
     /// <summary>Accepts a host name (optionally with port or https:// prefix) and a numeric code.</summary>
