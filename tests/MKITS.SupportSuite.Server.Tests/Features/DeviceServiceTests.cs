@@ -161,14 +161,28 @@ public sealed class DeviceServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData("unknown")]
+    [InlineData("empty")]
+    public async Task Enroll_UnknownToken_FailsAndCountsAsFailure(string scenario)
+    {
+        _banOptions.MaxFailures = 1;
+        var result = await _service.EnrollAsync(scenario == "empty" ? "" : "not-a-real-token", PublicKey(), Info, Agent);
+
+        Assert.Equal(ErrorCodes.AuthFailed, result.ErrorCode);
+        Assert.Empty(await _service.ListDevicesAsync(_admin, isAdmin: true));
+        Assert.False(_ipBans.IsAllowed(Agent));
+    }
+
+    [Theory]
     [InlineData("expired")]
     [InlineData("revoked")]
-    [InlineData("unknown")]
-    public async Task Enroll_InvalidToken_FailsAndCountsAsFailure(string scenario)
+    [InlineData("used up")]
+    public async Task Enroll_GenuineTokenNoLongerValid_IsRefused_WithoutBanningTheAddress(string scenario)
     {
+        // A deployment (Intune, GPO startup script) that still runs after its token was revoked or ran out: many devices
+        // behind one office address. Counting them would ban the office – every installed agent and supporter there.
         var groupId = await CreateGroupAsync();
-        var token = (await _service.CreateTokenAsync(_admin, groupId, null, TimeSpan.FromHours(1), 10))!;
-        var value = token.Token;
+        var token = (await _service.CreateTokenAsync(_admin, groupId, null, TimeSpan.FromHours(1), 1))!;
         switch (scenario)
         {
             case "expired":
@@ -178,16 +192,20 @@ public sealed class DeviceServiceTests : IDisposable
                 Assert.True(await _service.RevokeTokenAsync(_admin, token.Id));
                 break;
             default:
-                value = "not-a-real-token";
+                Assert.Null((await _service.EnrollAsync(token.Token, PublicKey(), Info, Agent)).ErrorCode); // the one use
                 break;
         }
 
         _banOptions.MaxFailures = 1;
-        var result = await _service.EnrollAsync(value, PublicKey(), Info, Agent);
+        for (var i = 0; i < 10; i++)
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var result = await _service.EnrollAsync(token.Token, key.ExportSubjectPublicKeyInfo(), Info with { MachineName = $"PC-{i}" }, Agent);
+            Assert.Equal(ErrorCodes.AuthFailed, result.ErrorCode);
+        }
 
-        Assert.Equal(ErrorCodes.AuthFailed, result.ErrorCode);
-        Assert.Empty(await _service.ListDevicesAsync(_admin, isAdmin: true));
-        Assert.False(_ipBans.IsAllowed(Agent));
+        Assert.True(_ipBans.IsAllowed(Agent));
+        Assert.Equal(scenario == "used up" ? 1 : 0, (await _service.ListDevicesAsync(_admin, isAdmin: true)).Count);
     }
 
     [Fact]
