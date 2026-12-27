@@ -56,6 +56,30 @@ public sealed class NotificationTests : IDisposable
     }
 
     [Fact]
+    public async Task Delivery_AfterManyBans_StillSendsTheRareNotifications()
+    {
+        // An attack that gets many addresses banned uses up the hourly limit – the e-mail about a tampered audit log, an
+        // expiring certificate or a full disk must still arrive.
+        var (factory, mails) = CreateFactory(maxPerHour: 2);
+        using (factory)
+        {
+            await CreateAdminAsync(factory, "anna", "anna@example.test", "en");
+            var dispatcher = factory.Services.GetRequiredService<AdminNotificationDispatcher>();
+            for (var i = 0; i < 5; i++)
+            {
+                await dispatcher.DeliverAsync(AdminNotification.IpBanned($"203.0.113.{i}/32", "auto:login", null), CancellationToken.None);
+            }
+
+            await dispatcher.DeliverAsync(AdminNotification.AuditIntegrityFailed(7), CancellationToken.None);
+            await dispatcher.DeliverAsync(AdminNotification.CertificateExpiring("support.example.test", "2027-01-10", "5"), CancellationToken.None);
+            await dispatcher.DeliverAsync(AdminNotification.DiskSpaceLow("100", "2048"), CancellationToken.None);
+
+            Assert.Equal(2 + 3, mails.Sent.Count);
+            Assert.Equal(2, mails.Sent.Count(m => m.Body.Contains("203.0.113.", StringComparison.Ordinal)));
+        }
+    }
+
+    [Fact]
     public async Task Delivery_RetriesAShortMailServerOutage_AndOneBadAddressDoesNotStopTheOthers()
     {
         var flaky = new FlakyEmailSender(failFirst: 1, alwaysFailFor: "broken@example.test");
@@ -75,6 +99,36 @@ public sealed class NotificationTests : IDisposable
             Assert.Equal(ReachableAdmins, flaky.Delivered.Order(StringComparer.Ordinal));
             Assert.Equal(3, flaky.AttemptsFor("broken@example.test"));
         }
+    }
+
+    [Fact]
+    public async Task Outbox_FloodOfBans_DoesNotPushOutARareNotification()
+    {
+        // The mail server is slow, the queue fills with bans: the queued integrity failure must survive and come first.
+        var outbox = new AdminNotificationOutbox();
+        outbox.Enqueue(AdminNotification.AuditIntegrityFailed(7));
+        for (var i = 0; i < 2000; i++)
+        {
+            outbox.Enqueue(AdminNotification.IpBanned($"198.51.100.{i % 256}/32", "auto:login", null));
+        }
+
+        Assert.True(outbox.TryDequeue(out var first));
+        Assert.Equal("Mail_AuditIntegrityFailed_Subject", first.SubjectKey);
+
+        var bans = 0;
+        while (outbox.TryDequeue(out _))
+        {
+            bans++;
+        }
+
+        Assert.Equal(500, bans); // bounded: the oldest bans were dropped
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var waiting = outbox.WaitAsync(timeout.Token);
+        Assert.False(waiting.IsCompleted);
+        outbox.Enqueue(AdminNotification.DiskSpaceLow("100", "2048"));
+        await waiting; // either queue wakes the dispatcher
+        Assert.True(outbox.TryDequeue(out var next));
+        Assert.Equal("Mail_DiskSpaceLow_Subject", next.SubjectKey);
     }
 
     [Theory]

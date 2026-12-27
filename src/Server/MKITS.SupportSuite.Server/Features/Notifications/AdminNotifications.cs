@@ -12,14 +12,18 @@ namespace MKITS.SupportSuite.Server.Features.Notifications;
 
 /// <summary>
 /// A notification for all active Admins. Subject and body are resource keys, formatted with
-/// <see cref="Arguments"/> in each recipient's UI language.
+/// <see cref="Arguments"/> in each recipient's UI language. <see cref="Limited"/> notifications count toward
+/// <see cref="SmtpOptions.MaxNotificationsPerHour"/>: only those an attacker can cause at will (IP bans). The others are
+/// rare by design – once per release, per damaged spot, per day, per 10 minutes – and always sent: an attack that bans
+/// many addresses must not use up the quota and suppress the e-mail about a tampered audit log.
 /// </summary>
-public sealed record AdminNotification(string SubjectKey, string BodyKey, IReadOnlyList<string> Arguments)
+public sealed record AdminNotification(string SubjectKey, string BodyKey, IReadOnlyList<string> Arguments, bool Limited = false)
 {
     public static AdminNotification IpBanned(string network, string reason, DateTimeOffset? expiresAt) => new(
         "Mail_IpBanned_Subject",
         "Mail_IpBanned_Body",
-        [network, reason, expiresAt?.ToString("u", CultureInfo.InvariantCulture) ?? "∞"]);
+        [network, reason, expiresAt?.ToString("u", CultureInfo.InvariantCulture) ?? "∞"],
+        Limited: true);
 
     public static AdminNotification DeviceAwaitingApproval(string deviceName, string groupName, int waiting) => new(
         "Mail_DeviceAwaitingApproval_Subject",
@@ -58,20 +62,46 @@ public interface IAdminNotificationOutbox
     void Enqueue(AdminNotification notification);
 }
 
-/// <summary>Bounded in-memory queue. When full, the oldest notifications are dropped (never blocks callers).</summary>
+/// <summary>
+/// Bounded in-memory queues; when one is full its oldest notifications are dropped (never blocks callers).
+/// <see cref="AdminNotification.Limited"/> notifications have a queue of their own: a flood of IP bans while the mail
+/// server is slow must not push a queued rare notification (a tampered audit log, reported once) out of the queue.
+/// The rare ones are delivered first.
+/// </summary>
 public sealed class AdminNotificationOutbox : IAdminNotificationOutbox
 {
-    private readonly Channel<AdminNotification> _channel = Channel.CreateBounded<AdminNotification>(
+    private readonly Channel<AdminNotification> _rare = Channel.CreateBounded<AdminNotification>(
+        new BoundedChannelOptions(100) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+
+    private readonly Channel<AdminNotification> _limited = Channel.CreateBounded<AdminNotification>(
         new BoundedChannelOptions(500) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
 
-    public ChannelReader<AdminNotification> Reader => _channel.Reader;
+    public void Enqueue(AdminNotification notification)
+    {
+        ArgumentNullException.ThrowIfNull(notification);
+        (notification.Limited ? _limited : _rare).Writer.TryWrite(notification);
+    }
 
-    public void Enqueue(AdminNotification notification) => _channel.Writer.TryWrite(notification);
+    /// <summary>The next notification, rare ones first; <see langword="false"/> when both queues are empty.</summary>
+    public bool TryDequeue([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out AdminNotification? notification) =>
+        _rare.Reader.TryRead(out notification) || _limited.Reader.TryRead(out notification);
+
+    /// <summary>Waits until either queue has a notification.</summary>
+    public async Task WaitAsync(CancellationToken cancellationToken)
+    {
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var rare = _rare.Reader.WaitToReadAsync(waiting.Token).AsTask();
+        var limited = _limited.Reader.WaitToReadAsync(waiting.Token).AsTask();
+        await Task.WhenAny(rare, limited).ConfigureAwait(false);
+        await waiting.CancelAsync().ConfigureAwait(false); // the other wait is not needed any more
+        cancellationToken.ThrowIfCancellationRequested();
+    }
 }
 
 /// <summary>
-/// Delivers queued notifications to every active Admin with an e-mail address, localized per recipient,
-/// limited to <see cref="SmtpOptions.MaxNotificationsPerHour"/> e-mails per hour.
+/// Delivers queued notifications to every active Admin with an e-mail address, localized per recipient. E-mails of
+/// <see cref="AdminNotification.Limited"/> notifications are limited to <see cref="SmtpOptions.MaxNotificationsPerHour"/>
+/// per hour.
 /// Does nothing (but drains the queue) while e-mail is not configured.
 /// </summary>
 public sealed partial class AdminNotificationDispatcher(
@@ -93,8 +123,14 @@ public sealed partial class AdminNotificationDispatcher(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var notification in queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+        while (!stoppingToken.IsCancellationRequested)
         {
+            if (!queue.TryDequeue(out var notification))
+            {
+                await queue.WaitAsync(stoppingToken).ConfigureAwait(false);
+                continue;
+            }
+
             if (!options.CurrentValue.IsConfigured)
             {
                 continue;
@@ -120,7 +156,7 @@ public sealed partial class AdminNotificationDispatcher(
 
         foreach (var admin in admins.Where(a => !a.IsDisabled && !string.IsNullOrWhiteSpace(a.Email)))
         {
-            if (!TryTakeQuota())
+            if (notification.Limited && !TryTakeQuota())
             {
                 LogThrottled(logger, notification.SubjectKey);
                 return;
