@@ -12,6 +12,7 @@ internal static partial class ServiceNative
     internal const uint ScManagerAllAccess = 0xF003F;
     internal const uint ServiceAllAccess = 0xF01FF;
     internal const uint ServiceWin32OwnProcess = 0x00000010;
+    internal const uint ServiceAutoStart = 0x00000002;
     internal const uint ServiceDemandStart = 0x00000003;
     internal const uint ServiceErrorNormal = 0x00000001;
     internal const uint Delete = 0x00010000;

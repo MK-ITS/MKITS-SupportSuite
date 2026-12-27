@@ -15,8 +15,8 @@ namespace MKITS.SupportSuite.Agent.Windows.Elevation;
 /// temporary service. It captures and injects input on whatever desktop currently receives input – including the
 /// secure desktop (UAC prompts) and the lock screen – on behalf of exactly one client process.
 /// Hardening: pipe DACL allows only SYSTEM and the customer's account (no network access), only one connection is
-/// accepted, the client's process id must match the one recorded by the elevated installer, and every message is
-/// size-checked.
+/// accepted, the client's process id and start time must match the ones recorded by the elevated installer, and every
+/// message is size-checked.
 /// </summary>
 internal static partial class PrivilegedHelper
 {
@@ -42,7 +42,8 @@ internal static partial class PrivilegedHelper
             return 2;
         }
 
-        if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var clientPid) || clientPid != (uint)config.ClientProcessId)
+        if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var clientPid) || clientPid != (uint)config.ClientProcessId
+            || !config.ClientIsRunning())
         {
             return 3; // somebody else connected – refuse to serve
         }

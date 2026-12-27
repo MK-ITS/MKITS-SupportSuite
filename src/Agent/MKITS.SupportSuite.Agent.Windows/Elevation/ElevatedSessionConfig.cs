@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 
@@ -9,9 +11,10 @@ namespace MKITS.SupportSuite.Agent.Windows.Elevation;
 /// <summary>
 /// Parameters of one elevated ad-hoc session, written by the elevated installer into a folder only SYSTEM and
 /// Administrators can access, and read by the temporary service and the helper. Never contains secrets of the
-/// session itself (codes, tokens, keys).
+/// session itself (codes, tokens, keys). <see cref="ClientStartedAt"/> (UTC ticks) tells the client apart from a later
+/// process that got the same id – after a reboot ids are handed out again.
 /// </summary>
-internal sealed record ElevatedSessionConfig(string Id, string PipeName, int ClientProcessId, string UserSid)
+internal sealed record ElevatedSessionConfig(string Id, string PipeName, int ClientProcessId, string UserSid, long ClientStartedAt)
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
 
@@ -53,6 +56,27 @@ internal sealed record ElevatedSessionConfig(string Id, string PipeName, int Cli
         Platform.ProtectedFolder.Create(directory);
         File.WriteAllText(Path.Combine(directory, "session.json"), JsonSerializer.Serialize(this, Json));
     }
+
+    /// <summary>Start time of a running process (UTC ticks), or <see langword="null"/> if it does not run or cannot be read.</summary>
+    public static long? StartTimeOf(int processId)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            return process.StartTime.ToUniversalTime().Ticks;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Whether the client this configuration was written for still runs: the process id alone is not enough, because a
+    /// leftover service started after a reboot could otherwise take an unrelated process with the same id for the client.
+    /// A configuration of an older version (no start time) never matches.
+    /// </summary>
+    public bool ClientIsRunning() => StartTimeOf(ClientProcessId) is { } started && started == ClientStartedAt;
 
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{Id} (client {ClientProcessId})");
 }

@@ -17,7 +17,7 @@ console including the secure desktop; docs/architecture.md describes a service +
 
 1. verifies that the requesting client process belongs to the account it claims,
 2. copies the EXE into `%ProgramData%\MKITS-SupportSuite\adhoc\<id>\` (SYSTEM + Administrators only) with the
-   session parameters (pipe name, client PID, user SID – no session secrets),
+   session parameters (pipe name, client PID and start time, user SID – no session secrets),
 3. installs and starts a **temporary LocalSystem service** `MKITSSupport-<id>` (`--service`).
 
 The service starts a **privileged helper** (`--helper`) as SYSTEM in the active console session. The helper follows
@@ -30,11 +30,17 @@ security code stay valid. (Permanent agents, Phase 10, run the connection in the
 IPC are shared.)
 
 **Pipe protection:** DACL SYSTEM + the customer's SID, network access denied, single instance created with
-`FirstPipeInstance`, exactly one connection whose process id must equal the recorded client PID; the client checks
+`FirstPipeInstance`, exactly one connection whose process id must equal the recorded client PID, and that process must have the recorded
+start time; the client checks
 that the server process is the EXE in the protected folder. All messages are size-limited.
 
 **Lifetime:** the helper exits when the client disconnects (session end, client closed or crashed); the service then
 deletes itself and its files (the running EXE at the next reboot). The service also stops if the client process is gone.
+The service is registered with **automatic start**: a reboot during the session (supporters often ask for one) or a crash
+of the service would otherwise leave it registered for good. At the next boot it starts, finds the client gone and
+removes itself, also when its configuration can no longer be read. The client is recognized by process id **and start
+time**, because process ids are handed out again after a reboot; a leftover service never takes another process for
+its client.
 
 ## Consequences
 
