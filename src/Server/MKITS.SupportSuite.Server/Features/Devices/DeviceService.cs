@@ -4,6 +4,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Text;
 using MKITS.SupportSuite.Server.Features.Audit;
@@ -52,14 +53,17 @@ public sealed class DeviceChangedEventArgs(Guid deviceId) : EventArgs
 /// Long-term device keys are ECDSA P-256; agents prove possession by signing the server's handshake nonce.
 /// Callers (UI) enforce that only Admins manage groups, tokens and devices.
 /// </summary>
-public sealed class DeviceService(
+public sealed partial class DeviceService(
     IDbContextFactory<MkitsDbContext> dbFactory,
     IpBanService ipBans,
     IAuditLog auditLog,
     TimeProvider timeProvider,
     AccessChanges? accessChanges = null,
-    IAdminNotificationOutbox? notifications = null)
+    IAdminNotificationOutbox? notifications = null,
+    ILogger<DeviceService>? logger = null)
 {
+    private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
     /// <summary>At most one "awaiting approval" e-mail per interval: a roll-out enrolls many devices at once.</summary>
     internal static readonly TimeSpan ApprovalNoticeInterval = TimeSpan.FromMinutes(10);
 
@@ -308,8 +312,11 @@ public sealed class DeviceService(
     // ------------------------------------------------------------------ enrollment & device authentication
 
     /// <summary>
-    /// Registers a new device with its public key. The token is consumed atomically (one use). Invalid tokens count
-    /// as failures for the IP ban service.
+    /// Registers a new device with its public key. The token is consumed atomically (one use). Unknown tokens count
+    /// as failures for the IP ban service. A genuine token that has expired, been revoked or used up is refused without
+    /// counting: nobody guesses a 256-bit token, and a deployment that still runs after its token was revoked (Intune,
+    /// a GPO startup script – as the admin guide advises) would otherwise ban the office's address after five devices,
+    /// and with it every installed agent and supporter behind it.
     /// </summary>
     public async Task<EnrollResult> EnrollAsync(string? token, byte[] publicKey, DeviceInfo info, IPAddress? address, CancellationToken cancellationToken = default)
     {
@@ -330,19 +337,33 @@ public sealed class DeviceService(
         var hash = SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(token));
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var tokenEntity = await db.EnrollmentTokens.AsNoTracking()
-            .FirstOrDefaultAsync(t => t.TokenHash == hash && t.RevokedAt == null && t.ExpiresAt > now && t.Uses < t.MaxUses, cancellationToken).ConfigureAwait(false);
-
-        // Consume one use atomically (two agents racing for the last use: only one wins).
-        var consumed = tokenEntity is not null && await db.EnrollmentTokens
-            .Where(t => t.Id == tokenEntity.Id && t.Uses < t.MaxUses && t.RevokedAt == null)
-            .ExecuteUpdateAsync(u => u.SetProperty(t => t.Uses, t => t.Uses + 1), cancellationToken).ConfigureAwait(false) == 1;
-        if (!consumed)
+            .FirstOrDefaultAsync(t => t.TokenHash == hash, cancellationToken).ConfigureAwait(false);
+        if (tokenEntity is null)
         {
             await ipBans.RecordFailureAsync(address, FailureKinds.EnrollmentToken, cancellationToken).ConfigureAwait(false);
             return new EnrollResult(null, default, ErrorCodes.AuthFailed);
         }
 
-        var group = await db.DeviceGroups.AsNoTracking().FirstAsync(g => g.Id == tokenEntity!.GroupId, cancellationToken).ConfigureAwait(false);
+        // Consume one use atomically (two agents racing for the last use: only one wins).
+        var consumed = await db.EnrollmentTokens
+            .Where(t => t.Id == tokenEntity.Id && t.Uses < t.MaxUses && t.RevokedAt == null && t.ExpiresAt > now)
+            .ExecuteUpdateAsync(u => u.SetProperty(t => t.Uses, t => t.Uses + 1), cancellationToken).ConfigureAwait(false) == 1;
+        string? refusal = null;
+        if (!consumed)
+        {
+            // Read again for the log: the token may have been revoked since the first read.
+            var current = await db.EnrollmentTokens.AsNoTracking().Where(t => t.Id == tokenEntity.Id)
+                .Select(t => new { t.RevokedAt, t.ExpiresAt }).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            refusal = current is null || current.RevokedAt is not null ? "revoked" : current.ExpiresAt <= now ? "expired" : "used up";
+        }
+
+        if (refusal is not null)
+        {
+            LogKnownTokenRefused(_logger, tokenEntity.Id, tokenEntity.GroupId, refusal, address);
+            return new EnrollResult(null, default, ErrorCodes.AuthFailed);
+        }
+
+        var group = await db.DeviceGroups.AsNoTracking().FirstAsync(g => g.Id == tokenEntity.GroupId, cancellationToken).ConfigureAwait(false);
         var device = new Device
         {
             Id = Guid.CreateVersion7(now),
@@ -621,4 +642,7 @@ public sealed class DeviceService(
 
     /// <summary>Names and descriptions – from Admins and from agents – without control or format characters.</summary>
     private static string? Clean(string? value, int maxLength) => DisplayText.Clean(value, maxLength);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Enrollment from {Address} refused: enrollment token {TokenId} of group {GroupId} is {Reason} – a deployment still uses it; create a new token if more devices should enroll")]
+    private static partial void LogKnownTokenRefused(ILogger logger, Guid tokenId, Guid groupId, string reason, IPAddress? address);
 }
