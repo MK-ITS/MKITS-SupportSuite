@@ -282,6 +282,22 @@ internal static partial class AgentInstaller
         }
     }
 
+    /// <summary>Moves a file in use to a unique name outside its folder and deletes it at the next reboot.</summary>
+    private static void ParkForDeletion(string file, string parkingDirectory)
+    {
+        var parked = Path.Combine(parkingDirectory, $"mkits-removed-{Guid.NewGuid():N}{Path.GetExtension(file)}");
+        try
+        {
+            File.Move(file, parked);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            parked = file; // another volume, or it cannot be renamed either: deleted in place at the reboot
+        }
+
+        _ = MoveFileEx(parked, null, MoveFileDelayUntilReboot);
+    }
+
     /// <summary>Service settings without a dedicated API call here (description, recovery actions) via sc.exe.</summary>
     private static void Configure(params string[] arguments)
     {
@@ -305,7 +321,14 @@ internal static partial class AgentInstaller
         }
     }
 
-    private static void DeleteDirectory(string path)
+    /// <summary>
+    /// Deletes a folder. A file that cannot be deleted now – the running EXE when the uninstall command is the installed
+    /// program itself, as in the Intune uninstall command – is moved out of the folder first (a running program can be
+    /// renamed) and deleted at the next reboot. Marking it in place instead left it in the folder until then: deployment
+    /// tools that detect the agent by that file saw it still installed, and an install before the reboot was deleted by
+    /// the pending deletion at the reboot – the service had no program any more.
+    /// </summary>
+    internal static void DeleteDirectory(string path, string? parkingDirectory = null)
     {
         if (!Directory.Exists(path))
         {
@@ -320,7 +343,7 @@ internal static partial class AgentInstaller
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                _ = MoveFileEx(file, null, MoveFileDelayUntilReboot); // e.g. the running EXE
+                ParkForDeletion(file, parkingDirectory ?? Path.GetTempPath());
             }
         }
 

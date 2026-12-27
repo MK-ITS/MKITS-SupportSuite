@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using MKITS.SupportSuite.Agent.Windows.Permanent;
@@ -84,6 +85,40 @@ public sealed class PermanentAgentTests : IDisposable
         }
 
         Assert.NotNull(AgentConfig.Load(path));
+    }
+
+    [Fact]
+    public void DeleteDirectory_WithARunningProgram_LeavesNoFolderBehind()
+    {
+        // "MKITS-Agent.exe --uninstall" runs from the folder it deletes. The running EXE used to stay there until the
+        // reboot: Intune's detection rule still found it, and an install before the reboot lost its EXE at the reboot.
+        var folder = Directory.CreateTempSubdirectory("mkits-uninstall-").FullName;
+        var install = Path.Combine(folder, "Agent");
+        var parking = Path.Combine(folder, "parking");
+        Directory.CreateDirectory(install);
+        Directory.CreateDirectory(parking);
+        var program = Path.Combine(install, "MKITS-Agent.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), program);
+        File.WriteAllText(Path.Combine(install, "agent.log"), "log");
+        using var running = Process.Start(new ProcessStartInfo(program, "-n 60 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+        try
+        {
+            var inUse = Record.Exception(() => File.Delete(program)); // in use, as during the uninstall
+            Assert.True(inUse is UnauthorizedAccessException or IOException, $"unexpected: {inUse}");
+
+            AgentInstaller.DeleteDirectory(install, parking);
+
+            Assert.False(Directory.Exists(install));
+            var parked = Assert.Single(Directory.GetFiles(parking));
+            Assert.StartsWith("mkits-removed-", Path.GetFileName(parked), StringComparison.Ordinal);
+            Assert.False(running.HasExited);
+        }
+        finally
+        {
+            running.Kill();
+            running.WaitForExit();
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     [Fact]
