@@ -21,6 +21,11 @@ services:
       - "127.0.0.1:${MKITS_HTTP_PORT:-8080}:8080"
     volumes:
       - mkits-data:/data
+    # Every setting in .env reaches the server (e.g. Mkits__Smtp__Host, Mkits__IpBan__AllowList__0 – administration
+    # guide, settings reference). Without it Compose would read .env only for the ${…} values in this file, and settings
+    # added there would be ignored without a word. The entries below take precedence.
+    env_file:
+      - .env
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       Mkits__PublicBaseUrl: ${MKITS_PUBLIC_BASE_URL:?set MKITS_PUBLIC_BASE_URL in .env}
