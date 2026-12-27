@@ -220,10 +220,14 @@ public sealed partial class RelayConnectionHandler(
 
     private async Task<bool> AuthenticateViewerAsync(PeerConnection peer, ViewerTicket ticket, CancellationToken cancellationToken)
     {
-        if (viewerTickets.Redeem(ticket.Ticket) is not { } grant)
+        if (viewerTickets.Redeem(ticket.Ticket, out var genuine) is not { } grant)
         {
-            await ipBans.RecordFailureAsync(peer.RemoteAddress, FailureKinds.ViewerTicket, cancellationToken).ConfigureAwait(false);
-            return Fail(peer, ErrorCodes.AuthFailed, "ticket rejected");
+            if (!genuine)
+            {
+                await ipBans.RecordFailureAsync(peer.RemoteAddress, FailureKinds.ViewerTicket, cancellationToken).ConfigureAwait(false);
+            }
+
+            return Fail(peer, ErrorCodes.AuthFailed, genuine ? "ticket expired or used" : "ticket rejected");
         }
 
         return await hub.AttachViewerAsync(peer, grant, cancellationToken).ConfigureAwait(false);
