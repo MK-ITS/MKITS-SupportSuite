@@ -282,6 +282,18 @@ public sealed class PermanentAgentTests : IDisposable
     }
 
     [Fact]
+    public void AgentConfig_ExistingButUnreadable_Throws_InsteadOfLookingNotInstalled()
+    {
+        var path = Path.Combine(_directory, "etc", "agent.json");
+        Assert.Null(AgentConfig.Load(path)); // missing: not installed
+
+        Directory.CreateDirectory(path); // exists, cannot be read as a file
+        var error = Record.Exception(() => AgentConfig.Load(path));
+
+        Assert.True(error is IOException or UnauthorizedAccessException, $"unexpected: {error}");
+    }
+
+    [Fact]
     public void AgentInstaller_ParsesArguments()
     {
         var parsed = AgentInstaller.ParseInstallArguments(Server, alreadyEnrolled: false);

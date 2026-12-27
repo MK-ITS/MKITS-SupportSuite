@@ -15,16 +15,22 @@ public sealed class FileDeviceIdentityStore(string path, Func<byte[], byte[]>? p
 {
     private const int FormatVersion = 1;
 
+    /// <summary>
+    /// Loads the identity; <see langword="null"/> when there is none or its content is unusable (the device has to be
+    /// enrolled again).
+    /// </summary>
+    /// <exception cref="IOException">The file exists but could not be read right now (see <see cref="StoredFile"/>).</exception>
+    /// <exception cref="UnauthorizedAccessException">The file exists but may not be read.</exception>
     public DeviceIdentity? Load()
     {
-        if (!File.Exists(path))
+        if (StoredFile.ReadIfPresent(path) is not { } bytes)
         {
             return null;
         }
 
         try
         {
-            var stored = JsonSerializer.Deserialize<StoredIdentity>(File.ReadAllBytes(path));
+            var stored = JsonSerializer.Deserialize<StoredIdentity>(bytes);
             if (stored is not { Version: FormatVersion } || !Guid.TryParse(stored.DeviceId, out var deviceId) || stored.Key is null)
             {
                 return null;
@@ -41,7 +47,7 @@ public sealed class FileDeviceIdentityStore(string path, Func<byte[], byte[]>? p
                 CryptographicOperations.ZeroMemory(plain);
             }
         }
-        catch (Exception ex) when (ex is JsonException or FormatException or CryptographicException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is JsonException or FormatException or CryptographicException)
         {
             return null; // unusable – the device has to be enrolled again
         }

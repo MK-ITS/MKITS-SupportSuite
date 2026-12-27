@@ -41,14 +41,22 @@ internal sealed record AgentConfig(string ServerUri, string? ProtectedToken, str
         }
     }
 
+    /// <summary>The configuration; <see langword="null"/> when there is none or it is invalid.</summary>
+    /// <exception cref="IOException">The file exists but could not be read right now (see <see cref="StoredFile"/>).</exception>
+    /// <exception cref="UnauthorizedAccessException">The file exists but may not be read.</exception>
     public static AgentConfig? Load(string path)
     {
+        if (StoredFile.ReadIfPresent(path) is not { } bytes)
+        {
+            return null;
+        }
+
         try
         {
-            var config = JsonSerializer.Deserialize<AgentConfig>(File.ReadAllBytes(path));
+            var config = JsonSerializer.Deserialize<AgentConfig>(bytes);
             return config is not null && ParseServer(config.ServerUri) is not null ? config : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (JsonException)
         {
             return null;
         }

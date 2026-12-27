@@ -48,7 +48,18 @@ internal static class AgentService
         });
 
         AgentLog.Write($"service starting ({Common.ProductInfo.Version})");
-        var config = AgentConfig.Load(AgentPaths.ConfigFile);
+        AgentConfig? config;
+        try
+        {
+            config = AgentConfig.Load(AgentPaths.ConfigFile);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // There is a configuration, it just cannot be read now: systemd restarts the service (not exit 78).
+            AgentLog.Write($"cannot read {AgentPaths.ConfigFile}: {ex.GetType().Name}: {ex.Message}");
+            return 1;
+        }
+
         if (config is null || ServerAddress.Parse(config.ServerUri) is not { } server)
         {
             AgentLog.Write($"no valid configuration in {AgentPaths.ConfigFile} – run: sudo mkits-agent --install --server https://<host> --token <token>");

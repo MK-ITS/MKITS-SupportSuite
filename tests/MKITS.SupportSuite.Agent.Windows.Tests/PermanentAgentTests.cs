@@ -70,6 +70,23 @@ public sealed class PermanentAgentTests : IDisposable
     }
 
     [Fact]
+    public void AgentConfig_HeldByAnotherProgram_Throws_InsteadOfLookingNotInstalled()
+    {
+        // A virus scanner or backup holding agent.json at the service start: the service must fail (and be restarted
+        // by its recovery actions), not stop for good as if there were no configuration.
+        var path = Path.Combine(_directory, "agent.json");
+        Assert.Null(AgentConfig.Load(path));
+        AgentConfig.Create(new Uri("https://support.example.com/"), null).Save(path);
+
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Throws<IOException>(() => AgentConfig.Load(path));
+        }
+
+        Assert.NotNull(AgentConfig.Load(path));
+    }
+
+    [Fact]
     public void CopyExecutable_ReplacesTheInstalledProgram_AndLeavesNoStagedCopy()
     {
         var folder = Directory.CreateTempSubdirectory("mkits-install-").FullName;
