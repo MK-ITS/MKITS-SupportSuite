@@ -220,7 +220,7 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Portal_Intro" xml:space="preserve"><value>Ihr Supporter hat Ihnen einen Sitzungscode genannt? Geben Sie ihn hier ein, um den Support-Client herunterzuladen.</value></data>
   <data name="Portal_Field_Code" xml:space="preserve"><value>Sitzungscode</value></data>
   <data name="Portal_Continue" xml:space="preserve"><value>Weiter</value></data>
-  <data name="Portal_CodeHint" xml:space="preserve"><value>Der Code hat 8 Ziffern und ist 10 Minuten gültig. Es wird nichts dauerhaft installiert.</value></data>
+  <data name="Portal_CodeHint" xml:space="preserve"><value>Der Code hat {0} Ziffern und ist {1} Minuten gültig. Es wird nichts dauerhaft installiert.</value></data>
   <data name="Portal_Error_Invalid" xml:space="preserve"><value>Dieser Code ist nicht gültig. Bitte prüfen Sie ihn oder fragen Sie Ihren Supporter nach einem neuen.</value></data>
   <data name="Portal_Error_Expired" xml:space="preserve"><value>Dieser Code ist abgelaufen. Bitte fragen Sie Ihren Supporter nach einem neuen.</value></data>
   <data name="Portal_Download_Title" xml:space="preserve"><value>Support-Client herunterladen</value></data>
@@ -232,6 +232,7 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Portal_Download_Recommended" xml:space="preserve"><value>für Ihr Gerät empfohlen</value></data>
   <data name="Portal_Next_Title" xml:space="preserve"><value>Nächste Schritte</value></data>
   <data name="Portal_Next_Run" xml:space="preserve"><value>Öffnen Sie die heruntergeladene Datei. Benennen Sie sie nicht um – sie enthält Ihren Sitzungscode.</value></data>
+  <data name="Portal_Next_Linux" xml:space="preserve"><value>Linux: Erlauben Sie zuerst, die Datei auszuführen – Rechtsklick, Eigenschaften, Ausführen als Programm erlauben – oder im Terminal:</value></data>
   <data name="Portal_Next_Check" xml:space="preserve"><value>Der Client zeigt den Server {0} und den Namen Ihres Supporters. Fahren Sie nur fort, wenn beides stimmt.</value></data>
   <data name="Portal_Next_Consent" xml:space="preserve"><value>Erlauben Sie die Verbindung, wenn Ihr Supporter darum bittet.</value></data>
   <data name="Portal_Next_End" xml:space="preserve"><value>Sie können die Sitzung jederzeit mit „Sitzung beenden“ beenden.</value></data>

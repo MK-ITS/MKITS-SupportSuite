@@ -11,7 +11,7 @@ control of.
    - **Windows:** `MKITS-Support-….exe`. Windows may warn that the program is unknown (*More info → Run anyway*). No
      installation, no administrator rights needed.
    - **Linux:** the `.AppImage` file. Make it executable (right-click → *Properties → Allow executing*, or
-     `chmod +x MKITS-Support-*.AppImage`) and start it.
+     `chmod +x ~/Downloads/MKITS-Support*.AppImage`) and start it.
 4. The program shows the **name of your supporter** and the **address of the server**. Check both. Only if they are
    right, click **Allow**. Click **Deny** if anything seems wrong – nothing happens then.
 5. On Linux with a modern desktop (Wayland), your system asks once more which screen you want to share.
