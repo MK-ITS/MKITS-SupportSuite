@@ -13,7 +13,8 @@ internal sealed class ConnectForm : Form
     private readonly TextBox _code = new() { Width = 300 };
     private readonly Label _error = new() { AutoSize = true, ForeColor = Color.Firebrick, MaximumSize = new Size(320, 0) };
 
-    public ConnectForm()
+    /// <param name="server">Prefilled server (after a rejected code: the same server, only the code is new).</param>
+    public ConnectForm(string? server = null)
     {
         Text = UiText.Get("Connect_Title");
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -43,6 +44,11 @@ internal sealed class ConnectForm : Form
 
         AcceptButton = ok;
         CancelButton = cancel;
+        if (!string.IsNullOrEmpty(server))
+        {
+            _server.Text = server;
+            ActiveControl = _code;
+        }
     }
 
     /// <summary>The validated input after <see cref="DialogResult.OK"/>.</summary>

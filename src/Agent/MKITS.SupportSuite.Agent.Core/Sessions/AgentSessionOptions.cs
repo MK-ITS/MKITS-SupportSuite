@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Globalization;
+using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Common.Sessions;
 
@@ -44,6 +45,31 @@ public sealed class AgentSessionOptions
             Machine = machine,
             Platform = platform,
         };
+    }
+
+    /// <summary>
+    /// Whether the server refused the session code itself (mistyped, expired, already used): a new code from the supporter
+    /// can be entered in the same program, the server is right.
+    /// </summary>
+    public static bool IsCodeRejection(string? errorCode) => errorCode is ErrorCodes.CodeInvalid or ErrorCodes.CodeExpired;
+
+    /// <summary>The same options with another session code.</summary>
+    public AgentSessionOptions WithCode(string code) => new()
+    {
+        ServerUri = ServerUri,
+        Code = code,
+        Machine = Machine,
+        Platform = Platform,
+        Capabilities = Capabilities,
+        LoggerFactory = LoggerFactory,
+        ReconnectWindow = ReconnectWindow,
+    };
+
+    /// <summary>The server as the connect dialogs take it: <c>host</c> or <c>host:port</c>.</summary>
+    public static string ServerText(Uri server)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        return server.IsDefaultPort ? server.Host : string.Create(CultureInfo.InvariantCulture, $"{server.Host}:{server.Port}");
     }
 
     /// <summary><c>wss://host/ws/agent</c> for https, <c>ws://…</c> for http (development only).</summary>

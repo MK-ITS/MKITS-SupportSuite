@@ -57,15 +57,24 @@ internal static class Program
             return 1;
         }
 
-        if (!ServerAddress.IsPermitted(options.ServerUri))
+        while (true)
         {
-            // A renamed file or a shortcut with --server: this build only connects to its own servers (or needs https).
-            MessageBox.Show(UiText.Format("Error_ServerNotAllowed", options.ServerUri.Host), UiText.Get("App_Title"), MessageBoxButtons.OK, MessageBoxIcon.Error);
-            return 1;
-        }
+            if (!ServerAddress.IsPermitted(options.ServerUri))
+            {
+                // A renamed file or a shortcut with --server: this build only connects to its own servers (or needs https).
+                MessageBox.Show(UiText.Format("Error_ServerNotAllowed", options.ServerUri.Host), UiText.Get("App_Title"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return 1;
+            }
 
-        Application.Run(new MainForm(options));
-        return 0;
+            using var form = new MainForm(options);
+            Application.Run(form);
+            if (!form.NewCodeRequested || FromDialog(AgentSessionOptions.ServerText(options.ServerUri)) is not { } next)
+            {
+                return 0;
+            }
+
+            options = next; // a new code for the same (or a corrected) server – no new download needed
+        }
     }
 
     /// <summary>
@@ -77,9 +86,9 @@ internal static class Program
     private static AgentSessionOptions? FromFileName() =>
         AdHocClientFileName.TryParse(Environment.ProcessPath) is { } target ? AgentSessionOptions.FromTarget(target, Machine(), "windows") : null;
 
-    private static AgentSessionOptions? FromDialog()
+    private static AgentSessionOptions? FromDialog(string? server = null)
     {
-        using var dialog = new ConnectForm();
+        using var dialog = new ConnectForm(server);
         return dialog.ShowDialog() == DialogResult.OK && dialog.Target is { } target
             ? AgentSessionOptions.FromTarget(target, Machine(), "windows")
             : null;

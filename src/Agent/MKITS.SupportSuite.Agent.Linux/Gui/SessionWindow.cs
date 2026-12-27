@@ -36,6 +36,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
     private readonly Button _send = new() { Content = Ui.Get("Chat_Send"), IsDefault = true };
     private readonly Button _sendFile = new() { Content = Ui.Get("File_Send"), IsEnabled = false };
     private readonly Button _end = new() { Content = Ui.Get("EndSession"), Background = Brushes.Firebrick, Foreground = Brushes.White };
+    private readonly Button _newCode = new() { Content = Ui.Get("NewCode_Button"), IsVisible = false };
     private readonly DispatcherTimer _clipboardTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly CancellationTokenSource _closing = new();
     private readonly ChatHandler _chat;
@@ -50,10 +51,18 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
     private bool _ended;
     private bool _started;
 
+    /// <summary>Ad-hoc client only: asks for a new code (same server) and starts a new session window with it.</summary>
+    private readonly Action? _enterNewCode;
+
     /// <summary>Ad-hoc client: shown right away, opens the desktop (<paramref name="openDesktop"/>) and runs its own session.</summary>
     public SessionWindow(AgentSessionOptions options, Func<CancellationToken, Task<IDesktopAccess>> openDesktop)
         : this(window => new AdHocSessionHost(options, openDesktop, window, window.UserHandlers), bridged: false)
     {
+        // A rejected code (mistyped, expired, already used): a new one from the supporter works in this program – without
+        // it the only way on was to download the program again.
+        _enterNewCode = () => new ConnectWindow(
+            target => new SessionWindow(AgentSessionOptions.FromTarget(target, options.Machine, options.Platform), openDesktop).Show(),
+            AgentSessionOptions.ServerText(options.ServerUri)).Show();
     }
 
     private SessionWindow(Func<SessionWindow, ISessionHost> createHost, bool bridged)
@@ -76,12 +85,17 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
         {
             Margin = new Thickness(16),
             Spacing = 8,
-            Children = { _status, _recording, _supporters, _securityCode, _chatLog, chatRow, _sendFile, _end },
+            Children = { _status, _recording, _supporters, _securityCode, _chatLog, chatRow, _sendFile, _newCode, _end },
         };
 
         _send.Click += async (_, _) => await SendChatAsync();
         _sendFile.Click += async (_, _) => await SendFileAsync();
         _end.Click += async (_, _) => await EndAsync();
+        _newCode.Click += (_, _) =>
+        {
+            _enterNewCode?.Invoke(); // opened before this window closes: the application ends with its last window
+            Close();
+        };
         _clipboardTimer.Tick += async (_, _) => await PollClipboardAsync();
         Opened += async (_, _) => await StartAsync();
         Closing += OnClosing;
@@ -181,6 +195,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
         if (status == AgentStatus.Ended)
         {
             _ended = true;
+            _newCode.IsVisible = _enterNewCode is not null && AgentSessionOptions.IsCodeRejection(detail);
             _end.IsEnabled = false;
             _send.IsEnabled = false;
             _clipboardTimer.Stop();

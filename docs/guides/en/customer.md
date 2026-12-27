@@ -8,10 +8,13 @@ control of.
 1. Your supporter gives you an **8-digit code**, usually on the phone.
 2. Open the address your supporter names (e.g. `https://support.example.com`) and enter the code.
 3. Download the support program and start it:
-   - **Windows:** `MKITS-Support-….exe`. Windows may warn that the program is unknown (*More info → Run anyway*). No
+   - **Windows:** `MKITS-Support_….exe`. Windows may warn that the program is unknown (*More info → Run anyway*). No
      installation, no administrator rights needed.
    - **Linux:** the `.AppImage` file. Make it executable (right-click → *Properties → Allow executing*, or
      `chmod +x ~/Downloads/MKITS-Support*.AppImage`) and start it.
+
+   If the program says the code is not valid or has expired, ask your supporter for a new one and click **Enter a new
+   code** – no new download needed.
 4. The program shows the **name of your supporter** and the **address of the server**. Check both. Only if they are
    right, click **Allow**. Click **Deny** if anything seems wrong – nothing happens then.
 5. On Linux with a modern desktop (Wayland), your system asks once more which screen you want to share.

@@ -8,10 +8,13 @@ jederzeit selbst in der Hand haben.
 1. Ihr Supporter nennt Ihnen einen **8-stelligen Code**, meist am Telefon.
 2. Öffnen Sie die Adresse, die Ihr Supporter nennt (z. B. `https://support.example.com`), und geben Sie den Code ein.
 3. Laden Sie das Support-Programm herunter und starten Sie es:
-   - **Windows:** `MKITS-Support-….exe`. Windows warnt eventuell vor einem unbekannten Programm (*Weitere Informationen →
+   - **Windows:** `MKITS-Support_….exe`. Windows warnt eventuell vor einem unbekannten Programm (*Weitere Informationen →
      Trotzdem ausführen*). Keine Installation, keine Administratorrechte nötig.
    - **Linux:** die `.AppImage`-Datei. Machen Sie sie ausführbar (Rechtsklick → *Eigenschaften → Ausführen erlauben* oder
      `chmod +x ~/Downloads/MKITS-Support*.AppImage`) und starten Sie sie.
+
+   Meldet das Programm, dass der Code ungültig oder abgelaufen ist, fragen Sie Ihren Supporter nach einem neuen und
+   klicken Sie auf **Neuen Code eingeben** – ein neuer Download ist nicht nötig.
 4. Das Programm zeigt den **Namen Ihres Supporters** und die **Adresse des Servers**. Prüfen Sie beides. Nur wenn es
    stimmt, klicken Sie auf **Erlauben**. Wenn Ihnen etwas merkwürdig vorkommt, klicken Sie auf **Ablehnen** – dann
    passiert nichts.
