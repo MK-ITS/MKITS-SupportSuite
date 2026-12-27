@@ -23,7 +23,7 @@ public static class ConnectionErrors
     /// <summary>The code for a failed connection attempt.</summary>
     public static string Classify(Exception exception)
     {
-        for (var current = exception; current is not null; current = current.InnerException)
+        for (Exception? current = exception; current is not null; current = current.InnerException)
         {
             if (current is AuthenticationException)
             {

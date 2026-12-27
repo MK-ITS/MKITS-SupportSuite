@@ -25,9 +25,10 @@ public sealed class ConnectionErrorsTests
     }
 
     [Theory]
-    [InlineData(true, ConnectionErrors.CertificateInvalid)]
-    [InlineData(false, ConnectionErrors.ServerUnreachable)]
-    public async Task AdHocSession_ThatCannotConnect_TellsTheCustomerWhy(bool certificate, string expected)
+    [InlineData("wrapped", ConnectionErrors.CertificateInvalid)]
+    [InlineData("bare", ConnectionErrors.CertificateInvalid)] // a connector that does not wrap the TLS failure
+    [InlineData("host", ConnectionErrors.ServerUnreachable)]
+    public async Task AdHocSession_ThatCannotConnect_TellsTheCustomerWhy(string failure, string expected)
     {
         var ui = new RecordingUi();
         var options = new AgentSessionOptions
@@ -37,7 +38,7 @@ public sealed class ConnectionErrorsTests
             Machine = new MachineInfo { MachineName = "pc" },
             Platform = "windows",
         };
-        await using var session = new AgentSession(options, new FailingConnector(certificate), ui, []);
+        await using var session = new AgentSession(options, new FailingConnector(failure), ui, []);
 
         var result = await session.RunAsync(CancellationToken.None);
 
@@ -45,12 +46,14 @@ public sealed class ConnectionErrorsTests
         Assert.Equal((AgentStatus.Ended, expected), ui.Statuses.Last());
     }
 
-    private sealed class FailingConnector(bool certificate) : IWebSocketConnector
+    private sealed class FailingConnector(string failure) : IWebSocketConnector
     {
-        public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) =>
-            throw (certificate
-                ? new WebSocketException("Unable to connect", new HttpRequestException("SSL failed", new AuthenticationException("untrusted root")))
-                : new WebSocketException("Unable to connect", new HttpRequestException("no such host", new SocketException((int)SocketError.HostNotFound))));
+        public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) => throw failure switch
+        {
+            "wrapped" => new WebSocketException("Unable to connect", new HttpRequestException("SSL failed", new AuthenticationException("untrusted root"))),
+            "bare" => new AuthenticationException("untrusted root"),
+            _ => new WebSocketException("Unable to connect", new HttpRequestException("no such host", new SocketException((int)SocketError.HostNotFound))),
+        };
     }
 
     private sealed class RecordingUi : IAgentUserInterface
