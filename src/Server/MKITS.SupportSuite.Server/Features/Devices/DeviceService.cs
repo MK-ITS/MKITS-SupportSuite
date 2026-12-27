@@ -4,7 +4,6 @@
 using System.Net;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Text;
@@ -346,12 +345,16 @@ public sealed partial class DeviceService(
         }
 
         // Consume one use atomically (two agents racing for the last use: only one wins).
-        var refusal = tokenEntity.RevokedAt is not null ? "revoked" : tokenEntity.ExpiresAt <= now ? "expired" : null;
-        if (refusal is null && await db.EnrollmentTokens
+        var consumed = await db.EnrollmentTokens
             .Where(t => t.Id == tokenEntity.Id && t.Uses < t.MaxUses && t.RevokedAt == null && t.ExpiresAt > now)
-            .ExecuteUpdateAsync(u => u.SetProperty(t => t.Uses, t => t.Uses + 1), cancellationToken).ConfigureAwait(false) != 1)
+            .ExecuteUpdateAsync(u => u.SetProperty(t => t.Uses, t => t.Uses + 1), cancellationToken).ConfigureAwait(false) == 1;
+        string? refusal = null;
+        if (!consumed)
         {
-            refusal = "used up";
+            // Read again for the log: the token may have been revoked since the first read.
+            var current = await db.EnrollmentTokens.AsNoTracking().Where(t => t.Id == tokenEntity.Id)
+                .Select(t => new { t.RevokedAt, t.ExpiresAt }).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            refusal = current is null || current.RevokedAt is not null ? "revoked" : current.ExpiresAt <= now ? "expired" : "used up";
         }
 
         if (refusal is not null)
