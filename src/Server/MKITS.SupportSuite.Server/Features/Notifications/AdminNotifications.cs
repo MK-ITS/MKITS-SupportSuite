@@ -12,14 +12,18 @@ namespace MKITS.SupportSuite.Server.Features.Notifications;
 
 /// <summary>
 /// A notification for all active Admins. Subject and body are resource keys, formatted with
-/// <see cref="Arguments"/> in each recipient's UI language.
+/// <see cref="Arguments"/> in each recipient's UI language. <see cref="Limited"/> notifications count toward
+/// <see cref="SmtpOptions.MaxNotificationsPerHour"/>: only those an attacker can cause at will (IP bans). The others are
+/// rare by design – once per release, per damaged spot, per day, per 10 minutes – and always sent: an attack that bans
+/// many addresses must not use up the quota and suppress the e-mail about a tampered audit log.
 /// </summary>
-public sealed record AdminNotification(string SubjectKey, string BodyKey, IReadOnlyList<string> Arguments)
+public sealed record AdminNotification(string SubjectKey, string BodyKey, IReadOnlyList<string> Arguments, bool Limited = false)
 {
     public static AdminNotification IpBanned(string network, string reason, DateTimeOffset? expiresAt) => new(
         "Mail_IpBanned_Subject",
         "Mail_IpBanned_Body",
-        [network, reason, expiresAt?.ToString("u", CultureInfo.InvariantCulture) ?? "∞"]);
+        [network, reason, expiresAt?.ToString("u", CultureInfo.InvariantCulture) ?? "∞"],
+        Limited: true);
 
     public static AdminNotification DeviceAwaitingApproval(string deviceName, string groupName, int waiting) => new(
         "Mail_DeviceAwaitingApproval_Subject",
@@ -70,8 +74,9 @@ public sealed class AdminNotificationOutbox : IAdminNotificationOutbox
 }
 
 /// <summary>
-/// Delivers queued notifications to every active Admin with an e-mail address, localized per recipient,
-/// limited to <see cref="SmtpOptions.MaxNotificationsPerHour"/> e-mails per hour.
+/// Delivers queued notifications to every active Admin with an e-mail address, localized per recipient. E-mails of
+/// <see cref="AdminNotification.Limited"/> notifications are limited to <see cref="SmtpOptions.MaxNotificationsPerHour"/>
+/// per hour.
 /// Does nothing (but drains the queue) while e-mail is not configured.
 /// </summary>
 public sealed partial class AdminNotificationDispatcher(
@@ -120,7 +125,7 @@ public sealed partial class AdminNotificationDispatcher(
 
         foreach (var admin in admins.Where(a => !a.IsDisabled && !string.IsNullOrWhiteSpace(a.Email)))
         {
-            if (!TryTakeQuota())
+            if (notification.Limited && !TryTakeQuota())
             {
                 LogThrottled(logger, notification.SubjectKey);
                 return;

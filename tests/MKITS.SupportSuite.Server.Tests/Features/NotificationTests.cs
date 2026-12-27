@@ -56,6 +56,30 @@ public sealed class NotificationTests : IDisposable
     }
 
     [Fact]
+    public async Task Delivery_AfterManyBans_StillSendsTheRareNotifications()
+    {
+        // An attack that gets many addresses banned uses up the hourly limit – the e-mail about a tampered audit log, an
+        // expiring certificate or a full disk must still arrive.
+        var (factory, mails) = CreateFactory(maxPerHour: 2);
+        using (factory)
+        {
+            await CreateAdminAsync(factory, "anna", "anna@example.test", "en");
+            var dispatcher = factory.Services.GetRequiredService<AdminNotificationDispatcher>();
+            for (var i = 0; i < 5; i++)
+            {
+                await dispatcher.DeliverAsync(AdminNotification.IpBanned($"203.0.113.{i}/32", "auto:login", null), CancellationToken.None);
+            }
+
+            await dispatcher.DeliverAsync(AdminNotification.AuditIntegrityFailed(7), CancellationToken.None);
+            await dispatcher.DeliverAsync(AdminNotification.CertificateExpiring("support.example.test", "2027-01-10", "5"), CancellationToken.None);
+            await dispatcher.DeliverAsync(AdminNotification.DiskSpaceLow("100", "2048"), CancellationToken.None);
+
+            Assert.Equal(2 + 3, mails.Sent.Count);
+            Assert.Equal(2, mails.Sent.Count(m => m.Body.Contains("203.0.113.", StringComparison.Ordinal)));
+        }
+    }
+
+    [Fact]
     public async Task Delivery_RetriesAShortMailServerOutage_AndOneBadAddressDoesNotStopTheOthers()
     {
         var flaky = new FlakyEmailSender(failFirst: 1, alwaysFailFor: "broken@example.test");
