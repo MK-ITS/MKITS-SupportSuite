@@ -16,6 +16,7 @@ internal sealed class ConnectWindow : Window
     private readonly TextBox _code = new() { Watermark = "1234 5678", Width = 320 };
     private readonly TextBlock _error = new() { Foreground = Avalonia.Media.Brushes.Firebrick, IsVisible = false };
 
+    /// <param name="connect">Called with the validated server and code.</param>
     /// <param name="server">Prefilled server (after a rejected code: the same server, only the code is new).</param>
     public ConnectWindow(Action<AdHocClientTarget> connect, string? server = null)
     {
