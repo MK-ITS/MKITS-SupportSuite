@@ -42,6 +42,8 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
   the reboot – the temporary service has removed itself.
 - [ ] Turn off the customer's network for about 20 seconds: the session continues without asking again.
 - [ ] Ending works from both sides; the session list shows the session as ended.
+- [ ] Start the client with a code that has expired (or was used already): it offers *Enter a new code*; a new code
+  from *Sessions* entered there starts the session without a new download (Windows and Linux).
 - [ ] Desktop viewer: download it on *Sessions*, start it once, then *Desktop viewer* opens the session; the first time
   it asks whether to trust the server.
 - [ ] Connection losses on the supporter's side: turn off the supporter's network for about two minutes – the browser

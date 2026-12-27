@@ -48,6 +48,8 @@ Passwörtern.
   (`shutdown /r /t 0`) und nach dem Neustart erneut prüfen – der temporäre Dienst hat sich selbst entfernt.
 - [ ] Das Netz des Kunden für etwa 20 Sekunden abschalten: Die Sitzung läuft ohne erneute Zustimmung weiter.
 - [ ] Beenden funktioniert von beiden Seiten; die Sitzungsliste zeigt die Sitzung als beendet.
+- [ ] Das Programm mit einem abgelaufenen (oder schon benutzten) Code starten: Es bietet *Neuen Code eingeben* an; ein
+  dort eingegebener neuer Code aus *Sitzungen* startet die Sitzung ohne neuen Download (Windows und Linux).
 - [ ] Desktop-Viewer: auf *Sitzungen* herunterladen, einmal starten, danach öffnet *Desktop-Viewer* die Sitzung; beim
   ersten Mal fragt er, ob er dem Server vertrauen soll.
 - [ ] Verbindungsabbrüche beim Supporter: das Netz des Supporters für etwa zwei Minuten abschalten – der Browser-Viewer
