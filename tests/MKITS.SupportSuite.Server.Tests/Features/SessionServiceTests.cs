@@ -277,6 +277,41 @@ public sealed class SessionServiceTests : IDisposable
     }
 
     [Fact]
+    public void ViewerTicket_UsedOrExpired_IsRefused_ButRecognizedAsGenuine()
+    {
+        // Only unknown tickets count toward IP bans: a link opened twice, or one that expired while the supporter answered
+        // the desktop viewer's first-use question, is not guessing.
+        var sessionId = Guid.NewGuid();
+        var used = _tickets.Issue(sessionId, _supporter, TimeSpan.FromMinutes(1));
+        var expiring = _tickets.Issue(sessionId, _supporter, TimeSpan.FromMinutes(1));
+
+        Assert.NotNull(_tickets.Redeem(used, out var first));
+        Assert.True(first);
+        Assert.Null(_tickets.Redeem(used, out var second));
+        Assert.True(second);
+
+        _time.Advance(TimeSpan.FromMinutes(2));
+        Assert.Null(_tickets.Redeem(expiring, out var late));
+        Assert.True(late);
+
+        Assert.Null(_tickets.Redeem("not-a-ticket", out var unknown));
+        Assert.False(unknown);
+
+        _tickets.Purge(_time.GetUtcNow());
+        Assert.Equal(0, _tickets.Count); // used and expired tickets are cleaned up
+    }
+
+    [Fact]
+    public async Task ViewerTicket_ConcurrentRedemptions_OnlyOneWins()
+    {
+        var ticket = _tickets.Issue(Guid.NewGuid(), _supporter, TimeSpan.FromMinutes(1));
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(() => _tickets.Redeem(ticket))));
+
+        Assert.Single(results, r => r is not null);
+    }
+
+    [Fact]
     public void ViewerTickets_PerUserLimit_DropsTheOldest_AndLeavesOthersAlone()
     {
         var sessionId = Guid.NewGuid();

@@ -45,6 +45,7 @@ public sealed class ViewerTicketStore(TimeProvider timeProvider)
             throw new InvalidOperationException("Too many outstanding viewer tickets.");
         }
 
+        // Used tickets count too (they stay until they expire): the limit keeps bounding what one user can hold.
         var own = _tickets.Where(t => t.Value.Grant.UserId == userId).OrderBy(t => t.Value.ExpiresAt).ToList();
         for (var i = 0; i <= own.Count - MaxTicketsPerUser; i++)
         {
@@ -57,19 +58,37 @@ public sealed class ViewerTicketStore(TimeProvider timeProvider)
     }
 
     /// <summary>Consumes a ticket. Returns <c>null</c> if it is unknown, already used or expired.</summary>
-    public ViewerTicketGrant? Redeem(string? ticket)
+    public ViewerTicketGrant? Redeem(string? ticket) => Redeem(ticket, out _);
+
+    /// <summary>
+    /// Consumes a ticket. Returns <c>null</c> if it is unknown, already used or expired; <paramref name="genuine"/> tells the
+    /// last two apart from an unknown one. Only unknown tickets are evidence of guessing (256 random bits cannot be
+    /// guessed): a ticket that expired while the supporter answered the desktop viewer's first-use question, or a link
+    /// opened twice, must not count toward an IP ban of the whole team's office.
+    /// </summary>
+    public ViewerTicketGrant? Redeem(string? ticket, out bool genuine)
     {
+        genuine = false;
         if (string.IsNullOrEmpty(ticket) || ticket.Length > 100)
         {
             return null;
         }
 
-        if (!_tickets.TryRemove(Hash(ticket), out var entry))
+        var key = Hash(ticket);
+        if (!_tickets.TryGetValue(key, out var entry))
         {
             return null;
         }
 
-        return entry.ExpiresAt > timeProvider.GetUtcNow() ? entry.Grant : null;
+        genuine = true;
+
+        // Used tickets stay until they expire, so a second use is recognized as genuine; only one redemption wins.
+        if (entry.Used || entry.ExpiresAt <= timeProvider.GetUtcNow() || !_tickets.TryUpdate(key, entry with { Used = true }, entry))
+        {
+            return null;
+        }
+
+        return entry.Grant;
     }
 
     /// <summary>Removes expired tickets.</summary>
@@ -88,5 +107,5 @@ public sealed class ViewerTicketStore(TimeProvider timeProvider)
 
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    private sealed record Entry(ViewerTicketGrant Grant, DateTimeOffset ExpiresAt);
+    private sealed record Entry(ViewerTicketGrant Grant, DateTimeOffset ExpiresAt, bool Used = false);
 }
