@@ -82,13 +82,14 @@ public sealed class ViewerTicketStore(TimeProvider timeProvider)
 
         genuine = true;
 
-        // Used tickets stay until they expire, so a second use is recognized as genuine; only one redemption wins.
-        if (entry.Used || entry.ExpiresAt <= timeProvider.GetUtcNow() || !_tickets.TryUpdate(key, entry with { Used = true }, entry))
+        // Used tickets stay until they expire, so a second use is recognized as genuine; only one redemption wins. The
+        // expiry is checked after the ticket is marked, so a redemption that commits late cannot grant an expired one.
+        if (entry.Used || !_tickets.TryUpdate(key, entry with { Used = true }, entry))
         {
             return null;
         }
 
-        return entry.Grant;
+        return entry.ExpiresAt > timeProvider.GetUtcNow() ? entry.Grant : null;
     }
 
     /// <summary>Removes expired tickets.</summary>
