@@ -249,7 +249,7 @@ Environment variables (`Section__Key`) override settings from the admin UI. ✅ 
 | IP bans | brute-force protection | while active, then 90 days (`Mkits__History__RetentionDays`) |
 | Recordings (only if enabled, announced to participants) | documentation | 30 days (configurable) |
 
-Session content (screen, keystrokes, files, chat, shell) of non-recorded sessions is end-to-end encrypted and **not** stored on the server. The daily update check (`Mkits__Updates__CheckForServerUpdates`) sends only the server's version to GitHub (and thereby its IP address) – no user, device or session data. You are the data controller; inform your users and customers accordingly.
+Session content (screen, keystrokes, files, chat, shell) of non-recorded sessions is end-to-end encrypted and **not** stored on the server. The daily update check (`Mkits__Updates__CheckForServerUpdates`) sends only the server's version to GitHub (and thereby its IP address) – no user, device or session data. The daily certificate check connects only to the server's own public address. You are the data controller; inform your users and customers accordingly.
 
 ## 12. Monitoring and logs
 

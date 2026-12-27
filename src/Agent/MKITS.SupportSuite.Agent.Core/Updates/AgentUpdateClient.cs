@@ -20,10 +20,15 @@ public sealed record UpdateOffer(
 public sealed class AgentUpdateClient(HttpClient http, Uri serverUri, string platform, long currentBuild, byte[]? trustedKey)
 {
     /// <summary>
-    /// Longest time a download may take. <see cref="HttpClient.Timeout"/> ends when the headers have arrived; a server or
-    /// proxy that then stops sending would hold the updater forever, and the device would never update again.
+    /// A download that receives nothing for this long is given up. <see cref="HttpClient.Timeout"/> ends when the headers
+    /// have arrived; a server or proxy that then stops sending would hold the updater forever. A slow download that keeps
+    /// receiving goes on: after a server update a whole fleet downloads at once, and on a small uplink one download can
+    /// take long – a fixed limit for the whole file made every one of them fail.
     /// </summary>
-    public TimeSpan DownloadTimeout { get; init; } = TimeSpan.FromMinutes(10);
+    public TimeSpan StallTimeout { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>Upper bound for a whole download, also one that trickles (2 hours).</summary>
+    public TimeSpan DownloadTimeout { get; init; } = TimeSpan.FromHours(2);
 
     /// <summary>Whether this build can update itself at all (release key present, not a local build).</summary>
     public bool Enabled => trustedKey is not null && currentBuild > 0;
@@ -68,7 +73,9 @@ public sealed class AgentUpdateClient(HttpClient http, Uri serverUri, string pla
     /// Downloads the file to <paramref name="targetPath"/> (via a temporary file next to it). Returns <c>false</c> – and
     /// leaves nothing behind – if the size or the SHA-256 does not match the signed manifest.
     /// </summary>
-    /// <exception cref="TimeoutException">The download took longer than <see cref="DownloadTimeout"/>.</exception>
+    /// <exception cref="TimeoutException">
+    /// Nothing arrived for <see cref="StallTimeout"/>, or the download took longer than <see cref="DownloadTimeout"/>.
+    /// </exception>
     public async Task<bool> DownloadAsync(UpdateManifest manifest, string targetPath, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(manifest);
@@ -76,13 +83,16 @@ public sealed class AgentUpdateClient(HttpClient http, Uri serverUri, string pla
         var temp = targetPath + ".download";
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(DownloadTimeout);
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token); // armed once the headers are in
         try
         {
-            return await DownloadCoreAsync(manifest, targetPath, temp, deadline.Token).ConfigureAwait(false);
+            return await DownloadCoreAsync(manifest, targetPath, temp, stall, deadline.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (stall.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            throw new TimeoutException($"The update download did not finish within {DownloadTimeout}.");
+            throw new TimeoutException(deadline.IsCancellationRequested
+                ? $"The update download did not finish within {DownloadTimeout}."
+                : $"The update download received nothing for {StallTimeout}.");
         }
         finally
         {
@@ -93,10 +103,15 @@ public sealed class AgentUpdateClient(HttpClient http, Uri serverUri, string pla
         }
     }
 
-    private async Task<bool> DownloadCoreAsync(UpdateManifest manifest, string targetPath, string temp, CancellationToken cancellationToken)
+    private async Task<bool> DownloadCoreAsync(
+        UpdateManifest manifest, string targetPath, string temp, CancellationTokenSource stall, CancellationToken deadline)
     {
+        // Waiting for the headers is bounded by HttpClient.Timeout and the overall deadline; the stall window starts with
+        // the body, so slow headers do not eat into it.
         using var response = await http.GetAsync(
-            new Uri(serverUri, $"api/agent-updates/{platform}/file"), HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            new Uri(serverUri, $"api/agent-updates/{platform}/file"), HttpCompletionOption.ResponseHeadersRead, deadline).ConfigureAwait(false);
+        stall.CancelAfter(StallTimeout);
+        var cancellationToken = stall.Token;
         if (!response.IsSuccessStatusCode || (response.Content.Headers.ContentLength is { } length && length != manifest.Size))
         {
             return false;
@@ -111,6 +126,7 @@ public sealed class AgentUpdateClient(HttpClient http, Uri serverUri, string pla
             int read;
             while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
             {
+                stall.CancelAfter(StallTimeout); // something arrived: the stall timer starts again
                 total += read;
                 if (total > manifest.Size)
                 {

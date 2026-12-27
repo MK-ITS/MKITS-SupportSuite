@@ -116,10 +116,55 @@ public sealed class AgentUpdateTests : IDisposable
         // The headers arrive, then the server (or a proxy) stops sending: HttpClient.Timeout no longer applies.
         var manifest = Manifest(200);
         using var stalled = new HttpClient(new StallingServer(_file.Length / 2));
-        var client = new AgentUpdateClient(stalled, Server, "windows-x64", 100, PublicKey) { DownloadTimeout = TimeSpan.FromMilliseconds(300) };
+        var client = new AgentUpdateClient(stalled, Server, "windows-x64", 100, PublicKey) { StallTimeout = TimeSpan.FromMilliseconds(300) };
 
         await Assert.ThrowsAsync<TimeoutException>(() => client.DownloadAsync(manifest, Path.Combine(_directory, "MKITS-Agent.exe"), CancellationToken.None));
 
+        Assert.Empty(Directory.EnumerateFiles(_directory));
+    }
+
+    [Fact]
+    public async Task Download_ThatIsSlowButKeepsReceiving_Succeeds()
+    {
+        // A whole fleet downloads after a server update: each download is slow, but it keeps receiving.
+        var manifest = Manifest(200);
+        using var slow = new HttpClient(new SlowServer(_file, chunk: _file.Length / 10, pause: TimeSpan.FromMilliseconds(100)));
+        var client = new AgentUpdateClient(slow, Server, "windows-x64", 100, PublicKey) { StallTimeout = TimeSpan.FromMilliseconds(500) };
+        var target = Path.Combine(_directory, "MKITS-Agent.exe");
+
+        Assert.True(await client.DownloadAsync(manifest, target, CancellationToken.None)); // about 1 s in all, longer than the stall timeout
+
+        Assert.Equal(_file, await File.ReadAllBytesAsync(target));
+    }
+
+    [Fact]
+    public async Task Download_WithSlowHeaders_StillGetsTheFullStallWindowForTheBody()
+    {
+        // Headers after 400 ms, the first piece of the body 300 ms later: both within the 500 ms stall window,
+        // which starts only with the body.
+        var manifest = Manifest(200);
+        using var slow = new HttpClient(new SlowServer(_file, chunk: _file.Length, pause: TimeSpan.FromMilliseconds(300), headerDelay: TimeSpan.FromMilliseconds(400)));
+        var client = new AgentUpdateClient(slow, Server, "windows-x64", 100, PublicKey) { StallTimeout = TimeSpan.FromMilliseconds(500) };
+        var target = Path.Combine(_directory, "MKITS-Agent.exe");
+
+        Assert.True(await client.DownloadAsync(manifest, target, CancellationToken.None));
+        Assert.Equal(_file, await File.ReadAllBytesAsync(target));
+    }
+
+    [Fact]
+    public async Task Download_ThatTrickles_EndsAtTheOverallLimit()
+    {
+        var manifest = Manifest(200);
+        using var slow = new HttpClient(new SlowServer(_file, chunk: 1, pause: TimeSpan.FromMilliseconds(20)));
+        var client = new AgentUpdateClient(slow, Server, "windows-x64", 100, PublicKey)
+        {
+            StallTimeout = TimeSpan.FromSeconds(5),
+            DownloadTimeout = TimeSpan.FromMilliseconds(500),
+        };
+
+        var error = await Assert.ThrowsAsync<TimeoutException>(() => client.DownloadAsync(manifest, Path.Combine(_directory, "MKITS-Agent.exe"), CancellationToken.None));
+
+        Assert.Contains("did not finish", error.Message, StringComparison.Ordinal);
         Assert.Empty(Directory.EnumerateFiles(_directory));
     }
 
@@ -177,6 +222,60 @@ public sealed class AgentUpdateTests : IDisposable
 
             await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
             return 0;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>Answers after <c>headerDelay</c> and sends the file in pieces of <c>chunk</c> bytes with a pause before each.</summary>
+    private sealed class SlowServer(byte[] file, int chunk, TimeSpan pause, TimeSpan headerDelay = default) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(headerDelay, cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream(file, chunk, pause)) };
+        }
+    }
+
+    private sealed class SlowStream(byte[] file, int chunk, TimeSpan pause) : Stream
+    {
+        private int _position;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_position >= file.Length)
+            {
+                return 0;
+            }
+
+            await Task.Delay(pause, cancellationToken).ConfigureAwait(false);
+            var count = Math.Min(Math.Min(chunk, buffer.Length), file.Length - _position);
+            file.AsSpan(_position, count).CopyTo(buffer.Span);
+            _position += count;
+            return count;
         }
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>

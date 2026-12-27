@@ -249,7 +249,7 @@ Umgebungsvariablen (`Abschnitt__Schlüssel`) haben Vorrang vor Einstellungen aus
 | IP-Sperren | Schutz vor Brute-Force-Angriffen | solange aktiv, danach 90 Tage (`Mkits__History__RetentionDays`) |
 | Aufzeichnungen (nur wenn aktiviert und allen Beteiligten angekündigt) | Dokumentation | 30 Tage (einstellbar) |
 
-Sitzungsinhalte (Bildschirm, Tastatureingaben, Dateien, Chat, Shell) nicht aufgezeichneter Sitzungen sind Ende-zu-Ende-verschlüsselt und werden auf dem Server **nicht** gespeichert. Die tägliche Update-Prüfung (`Mkits__Updates__CheckForServerUpdates`) sendet nur die Server-Version an GitHub (und damit seine IP-Adresse) – keine Benutzer-, Geräte- oder Sitzungsdaten. Sie sind Verantwortlicher im Sinne der DSGVO; informieren Sie Ihre Benutzer und Kunden entsprechend.
+Sitzungsinhalte (Bildschirm, Tastatureingaben, Dateien, Chat, Shell) nicht aufgezeichneter Sitzungen sind Ende-zu-Ende-verschlüsselt und werden auf dem Server **nicht** gespeichert. Die tägliche Update-Prüfung (`Mkits__Updates__CheckForServerUpdates`) sendet nur die Server-Version an GitHub (und damit seine IP-Adresse) – keine Benutzer-, Geräte- oder Sitzungsdaten. Die tägliche Zertifikatsprüfung verbindet sich nur mit der eigenen öffentlichen Adresse des Servers. Sie sind Verantwortlicher im Sinne der DSGVO; informieren Sie Ihre Benutzer und Kunden entsprechend.
 
 ## 12. Überwachung und Logs
 
