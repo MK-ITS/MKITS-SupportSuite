@@ -19,6 +19,8 @@
   <data name="Status_Ended" xml:space="preserve"><value>Die Sitzung wurde beendet.</value></data>
   <data name="NewCode_Button" xml:space="preserve"><value>Neuen Code eingeben</value></data>
   <data name="NewCode_Prompt" xml:space="preserve"><value>Neuer Sitzungscode von Ihrem Supporter (Eingabetaste zum Beenden):</value></data>
+  <data name="Error_CERTIFICATE_INVALID" xml:space="preserve"><value>Die Verbindung ist nicht sicher: Das Zertifikat des Support-Servers konnte nicht geprüft werden. Bitte prüfen Sie, ob Datum und Uhrzeit dieses Computers stimmen, und starten Sie das Programm erneut. Stimmen sie, sagen Sie es Ihrem Supporter.</value></data>
+  <data name="Error_SERVER_UNREACHABLE" xml:space="preserve"><value>Der Support-Server ist nicht erreichbar. Bitte prüfen Sie die Internetverbindung und starten Sie das Programm erneut.</value></data>
   <data name="Error_CODE_INVALID" xml:space="preserve"><value>Der Sitzungscode ist ungültig. Bitte fragen Sie Ihren Supporter nach einem neuen Code – Sie können ihn gleich hier eingeben, ohne das Programm erneut herunterzuladen.</value></data>
   <data name="Error_RECORDING_UNSUPPORTED" xml:space="preserve"><value>Diese Sitzung muss aufgezeichnet werden, aber diese Version des Support-Programms kann nicht aufzeichnen. Bitte laden Sie die aktuelle Version von der Support-Seite herunter.</value></data>
   <data name="Error_CODE_EXPIRED" xml:space="preserve"><value>Der Sitzungscode ist abgelaufen. Bitte fragen Sie Ihren Supporter nach einem neuen Code – Sie können ihn gleich hier eingeben, ohne das Programm erneut herunterzuladen.</value></data>

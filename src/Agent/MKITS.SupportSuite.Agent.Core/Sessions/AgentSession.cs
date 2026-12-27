@@ -167,10 +167,11 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
         {
             socket = new FrameSocket(await _connector.ConnectAsync(_options.AgentEndpoint, cancellationToken).ConfigureAwait(false), FrameSocket.ClientIdleTimeout);
         }
-        catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or HttpRequestException or IOException)
+        catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or HttpRequestException or IOException
+            or System.Security.Authentication.AuthenticationException)
         {
             _log.ConnectFailed(_options.AgentEndpoint, ex);
-            return ErrorCodes.Internal;
+            return ConnectionErrors.Classify(ex);
         }
 
         await socket.SendAsync(new Frame
