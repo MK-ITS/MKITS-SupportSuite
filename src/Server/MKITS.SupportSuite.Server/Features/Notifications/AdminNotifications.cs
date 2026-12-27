@@ -62,15 +62,40 @@ public interface IAdminNotificationOutbox
     void Enqueue(AdminNotification notification);
 }
 
-/// <summary>Bounded in-memory queue. When full, the oldest notifications are dropped (never blocks callers).</summary>
+/// <summary>
+/// Bounded in-memory queues; when one is full its oldest notifications are dropped (never blocks callers).
+/// <see cref="AdminNotification.Limited"/> notifications have a queue of their own: a flood of IP bans while the mail
+/// server is slow must not push a queued rare notification (a tampered audit log, reported once) out of the queue.
+/// The rare ones are delivered first.
+/// </summary>
 public sealed class AdminNotificationOutbox : IAdminNotificationOutbox
 {
-    private readonly Channel<AdminNotification> _channel = Channel.CreateBounded<AdminNotification>(
+    private readonly Channel<AdminNotification> _rare = Channel.CreateBounded<AdminNotification>(
+        new BoundedChannelOptions(100) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+
+    private readonly Channel<AdminNotification> _limited = Channel.CreateBounded<AdminNotification>(
         new BoundedChannelOptions(500) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
 
-    public ChannelReader<AdminNotification> Reader => _channel.Reader;
+    public void Enqueue(AdminNotification notification)
+    {
+        ArgumentNullException.ThrowIfNull(notification);
+        (notification.Limited ? _limited : _rare).Writer.TryWrite(notification);
+    }
 
-    public void Enqueue(AdminNotification notification) => _channel.Writer.TryWrite(notification);
+    /// <summary>The next notification, rare ones first; <see langword="false"/> when both queues are empty.</summary>
+    public bool TryDequeue([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out AdminNotification? notification) =>
+        _rare.Reader.TryRead(out notification) || _limited.Reader.TryRead(out notification);
+
+    /// <summary>Waits until either queue has a notification.</summary>
+    public async Task WaitAsync(CancellationToken cancellationToken)
+    {
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var rare = _rare.Reader.WaitToReadAsync(waiting.Token).AsTask();
+        var limited = _limited.Reader.WaitToReadAsync(waiting.Token).AsTask();
+        await Task.WhenAny(rare, limited).ConfigureAwait(false);
+        await waiting.CancelAsync().ConfigureAwait(false); // the other wait is not needed any more
+        cancellationToken.ThrowIfCancellationRequested();
+    }
 }
 
 /// <summary>
@@ -98,8 +123,14 @@ public sealed partial class AdminNotificationDispatcher(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var notification in queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+        while (!stoppingToken.IsCancellationRequested)
         {
+            if (!queue.TryDequeue(out var notification))
+            {
+                await queue.WaitAsync(stoppingToken).ConfigureAwait(false);
+                continue;
+            }
+
             if (!options.CurrentValue.IsConfigured)
             {
                 continue;

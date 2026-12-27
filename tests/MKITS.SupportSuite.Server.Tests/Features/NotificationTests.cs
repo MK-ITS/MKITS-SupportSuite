@@ -101,6 +101,36 @@ public sealed class NotificationTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Outbox_FloodOfBans_DoesNotPushOutARareNotification()
+    {
+        // The mail server is slow, the queue fills with bans: the queued integrity failure must survive and come first.
+        var outbox = new AdminNotificationOutbox();
+        outbox.Enqueue(AdminNotification.AuditIntegrityFailed(7));
+        for (var i = 0; i < 2000; i++)
+        {
+            outbox.Enqueue(AdminNotification.IpBanned($"198.51.100.{i % 256}/32", "auto:login", null));
+        }
+
+        Assert.True(outbox.TryDequeue(out var first));
+        Assert.Equal("Mail_AuditIntegrityFailed_Subject", first.SubjectKey);
+
+        var bans = 0;
+        while (outbox.TryDequeue(out _))
+        {
+            bans++;
+        }
+
+        Assert.Equal(500, bans); // bounded: the oldest bans were dropped
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var waiting = outbox.WaitAsync(timeout.Token);
+        Assert.False(waiting.IsCompleted);
+        outbox.Enqueue(AdminNotification.DiskSpaceLow("100", "2048"));
+        await waiting; // either queue wakes the dispatcher
+        Assert.True(outbox.TryDequeue(out var next));
+        Assert.Equal("Mail_DiskSpaceLow_Subject", next.SubjectKey);
+    }
+
     [Theory]
     [InlineData(null, null, true)]
     [InlineData("smtp.example.test", "MKITS <mkits@example.test>", true)]
