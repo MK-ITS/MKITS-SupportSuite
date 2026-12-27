@@ -84,6 +84,8 @@ Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Se
   <data name="Viewer_FileAccept" xml:space="preserve"><value>Annehmen</value></data>
   <data name="Viewer_FileDecline" xml:space="preserve"><value>Ablehnen</value></data>
   <data name="Viewer_FileReceived" xml:space="preserve"><value>Gespeichert: {0}</value></data>
+  <data name="Viewer_FileTooLarge" xml:space="preserve"><value>Der Kunde wollte „{0}“ ({1}) senden: zu groß (bis {2}).</value></data>
+  <data name="Viewer_FileBusy" xml:space="preserve"><value>Der Kunde wollte „{0}“ ({1}) senden: abgelehnt, es werden gerade andere Dateien empfangen. Lassen Sie sie danach erneut senden.</value></data>
   <data name="Viewer_FileFailed" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0} ({1})</value></data>
   <data name="Viewer_FileOffering" xml:space="preserve"><value>Biete {0} dem Kunden an …</value></data>
   <data name="Viewer_FileSent" xml:space="preserve"><value>Gesendet: {0}</value></data>

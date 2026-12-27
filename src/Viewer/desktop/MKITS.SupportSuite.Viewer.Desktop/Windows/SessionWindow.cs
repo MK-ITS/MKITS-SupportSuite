@@ -15,6 +15,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using MKITS.SupportSuite.Common.Files;
 using MKITS.SupportSuite.Common.Imaging;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
@@ -696,6 +697,11 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         _fileProgress.IsVisible = false;
         AddChatLine(Ui.Get("App_Title"), Ui.Format("Viewer_FileFailed", fileName, reason));
     });
+
+    public void OnIncomingRefused(string fileName, long size, bool tooLarge) => Dispatcher.UIThread.Post(() =>
+        AddChatLine(
+            Ui.Get("App_Title"),
+            Ui.Format(tooLarge ? "Viewer_FileTooLarge" : "Viewer_FileBusy", fileName, FormatSize(size), FormatSize(TransferFiles.MaxFileSize))));
 
     private async Task SendFileAsync()
     {

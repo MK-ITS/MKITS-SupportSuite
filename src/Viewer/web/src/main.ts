@@ -6,7 +6,7 @@ import { appendBounded, clip, MAX_CHAT_AUTHOR, MAX_CHAT_TEXT } from "./chat";
 import { SessionStatus } from "./gen/mkits/v0/frame_pb";
 import { type SessionPayload, SessionPayloadSchema, SpecialKeyKind } from "./gen/mkits/v0/session_pb";
 import { RemoteDisplay } from "./display";
-import { FileTransfers } from "./files";
+import { FileTransfers, MAX_RECEIVE_SIZE } from "./files";
 import { VideoFrameAssembler } from "./frames";
 import { Reconnector, type TicketResult } from "./reconnect";
 import { RemoteTerminals } from "./terminal";
@@ -146,7 +146,7 @@ function start(): void {
       appendBounded(chatLog, item);
       item.scrollIntoView({ block: "end" });
     }),
-    received: (name, data) => {
+    received: (name, data, release) => {
       const url = URL.createObjectURL(data);
       const link = document.createElement("a");
       link.href = url;
@@ -160,6 +160,7 @@ function start(): void {
       setTimeout(() => {
         URL.revokeObjectURL(url);
         link.removeAttribute("href");
+        release(); // no longer held: its bytes leave the memory budget
       }, 60_000);
     },
     progress: (name, done, total) => {
@@ -175,6 +176,9 @@ function start(): void {
       }
     },
     failed: (name, reason) => addChat("⚠", t("Viewer_FileFailed").replace("{0}", name) + ` (${reason})`),
+    refused: (name, size, reason) =>
+      addChat("⚠", t(reason === "too_large" ? "Viewer_FileTooLarge" : "Viewer_FileBusy")
+        .replace("{0}", name).replace("{1}", formatSize(size)).replace("{2}", formatSize(MAX_RECEIVE_SIZE))),
   });
 
   const frames = new VideoFrameAssembler();

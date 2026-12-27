@@ -26,6 +26,13 @@ public interface IFileTransferUi
 
     /// <summary>A transfer failed or was cancelled.</summary>
     void OnTransferFailed(string fileName, string reason);
+
+    /// <summary>
+    /// An offer was declined without asking – other files are being received or asked about, or it is larger than
+    /// <see cref="TransferFiles.MaxFileSize"/> (<paramref name="tooLarge"/>). Without it the customer sent a file and the
+    /// supporter never heard of it.
+    /// </summary>
+    void OnIncomingRefused(string fileName, long size, bool tooLarge);
 }
 
 /// <summary>
@@ -299,14 +306,21 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
     {
         var name = TransferFiles.SanitizeFileName(offer.Name);
         using var question = new Question();
-        bool admitted;
+        bool admitted, refused = false;
         lock (_gate)
         {
             // Open questions and running transfers are limited together: a flood of offers must not open a flood of
             // dialogs, and the same transfer is asked about only once.
-            admitted = TransferFiles.IsValidTransferId(offer.TransferId) && offer.Size <= TransferFiles.MaxFileSize
-                && !_incoming.ContainsKey(offer.TransferId) && _incoming.Count + _asking.Count < MaxConcurrentIncoming
+            var wellFormed = TransferFiles.IsValidTransferId(offer.TransferId) && !_incoming.ContainsKey(offer.TransferId)
+                && !_asking.ContainsKey(offer.TransferId);
+            admitted = wellFormed && offer.Size <= TransferFiles.MaxFileSize && _incoming.Count + _asking.Count < MaxConcurrentIncoming
                 && _asking.TryAdd(offer.TransferId, question);
+            refused = wellFormed && !admitted;
+        }
+
+        if (refused)
+        {
+            ui.OnIncomingRefused(name, offer.Size > long.MaxValue ? long.MaxValue : (long)offer.Size, tooLarge: offer.Size > TransferFiles.MaxFileSize);
         }
 
         if (!admitted)

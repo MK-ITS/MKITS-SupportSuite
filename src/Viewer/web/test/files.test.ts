@@ -11,6 +11,7 @@ import {
   FileTransfers,
   type FileUi,
   MAX_CONCURRENT_INCOMING,
+  MAX_RECEIVE_SIZE,
   QUESTION_TIMEOUT_MS,
   safeName,
 } from "../src/files";
@@ -30,6 +31,7 @@ function setup(accept = true) {
     },
     progress: () => undefined,
     failed: (name, reason) => events.push(`failed ${name} ${reason}`),
+    refused: (name, size, reason) => events.push(`refused ${name} ${size} ${reason}`),
   };
   const transfers = new FileTransfers(async (p) => void sent.push(p), ui);
   return { transfers, sent, events, blob: () => blob };
@@ -71,6 +73,7 @@ describe("FileTransfers", () => {
     const questions: string[] = [];
     const answers: ((accepted: boolean) => void)[] = [];
     const signals: AbortSignal[] = [];
+    const refusals: string[] = [];
     const ui: FileUi = {
       confirm: (name, _size, withdrawn) => {
         questions.push(name);
@@ -80,6 +83,7 @@ describe("FileTransfers", () => {
       received: () => undefined,
       progress: () => undefined,
       failed: () => undefined,
+      refused: (name, _size, reason) => refusals.push(`${name} ${reason}`),
     };
     const transfers = new FileTransfers(async (p) => void sent.push(p), ui);
     const offer = (id: string) => transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: id, name: `${id}.bin`, size: 1n } } }));
@@ -91,6 +95,7 @@ describe("FileTransfers", () => {
 
     expect(questions).toEqual(Array.from({ length: MAX_CONCURRENT_INCOMING }, (_, i) => `o${i}.bin`));
     expect(declined("o0") && declined("flood")).toBe(true);
+    expect(refusals).toEqual(["flood.bin busy"]); // the supporter hears of the declined file; a repeated id is ignored
 
     answers[0]!(false); // one question answered: room for the next offer
     await open[0];
@@ -103,6 +108,72 @@ describe("FileTransfers", () => {
     expect(questions.at(-1)).toBe("fresh.bin");
   });
 
+  it("tells the supporter about a file too large for the browser, without asking", async () => {
+    const { transfers, sent, events } = setup();
+    const size = MAX_RECEIVE_SIZE + 1;
+
+    await transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "big", name: "disk.vhdx", size: BigInt(size) } } }));
+
+    expect(events).toEqual([`refused disk.vhdx ${size} too_large`]);
+    expect(sent[0]?.body.case === "fileDecision" && !sent[0].body.value.accepted).toBe(true);
+  });
+
+  it("keeps the files received at once within the memory budget", async () => {
+    const { transfers, sent, events } = setup();
+    const offer = (id: string, size: number) => transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: id, name: `${id}.bin`, size: BigInt(size) } } }));
+    const accepted = (id: string) => sent.some((p) => p.body.case === "fileDecision" && p.body.value.transferId === id && p.body.value.accepted);
+    const gib = 1024 * 1024 * 1024;
+
+    await offer("a", 1.5 * gib); // accepted, now being received
+    await offer("b", 1 * gib); // would make 2.5 GiB in memory together
+    await offer("c", 0.25 * gib); // fits next to the first
+
+    expect(accepted("a") && !accepted("b") && accepted("c")).toBe(true);
+    expect(events).toEqual([`refused b.bin ${gib} busy`]);
+
+    await transfers.handle(payload({ body: { case: "fileCancel", value: { transferId: "a", reason: "cancelled" } } }));
+    await offer("b2", 1 * gib); // room again once the first is gone
+    expect(accepted("b2")).toBe(true);
+  });
+
+  it("ignores offers with ids outside the protocol's grammar, without telling anybody", async () => {
+    const { transfers, sent, events } = setup();
+
+    await transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "id with spaces", name: "a.bin", size: BigInt(MAX_RECEIVE_SIZE + 1) } } }));
+    await transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "!", name: "b.bin", size: 1n } } }));
+
+    expect(events).toEqual([]);
+    expect(sent.every((p) => p.body.case === "fileDecision" && !p.body.value.accepted)).toBe(true);
+  });
+
+  it("counts a received file toward the budget until the page releases it", async () => {
+    const sent: SessionPayload[] = [];
+    const refusals: string[] = [];
+    const releases: (() => void)[] = [];
+    const transfers = new FileTransfers(async (p) => void sent.push(p), {
+      confirm: async () => true,
+      received: (_name, _data, release) => releases.push(release),
+      progress: () => undefined,
+      failed: () => undefined,
+      refused: (name, _size, reason) => refusals.push(`${name} ${reason}`),
+    }, 10);
+    const accepted = (id: string) => sent.some((p) => p.body.case === "fileDecision" && p.body.value.transferId === id && p.body.value.accepted);
+    const content = new Uint8Array(8).fill(7);
+
+    await transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "r1", name: "r1.bin", size: 8n } } }));
+    await transfers.handle(payload({ body: { case: "fileChunk", value: { transferId: "r1", offset: 0n, data: content } } }));
+    await transfers.handle(payload({ body: { case: "fileComplete", value: { transferId: "r1", sha256: await sha(content) } } }));
+    await transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "r2", name: "r2.bin", size: 8n } } }));
+
+    expect(releases).toHaveLength(1);
+    expect(accepted("r2")).toBe(false); // the first file is still held by the page
+    expect(refusals).toEqual(["r2.bin busy"]);
+
+    releases[0]!();
+    await transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "r3", name: "r3.bin", size: 8n } } }));
+    expect(accepted("r3")).toBe(true);
+  });
+
   it("declines an offer the supporter leaves unanswered, as the customer's side gives up", async () => {
     vi.useFakeTimers();
     try {
@@ -113,6 +184,7 @@ describe("FileTransfers", () => {
         received: () => undefined,
         progress: () => undefined,
         failed: (name, reason) => events.push(`failed ${name} ${reason}`),
+        refused: () => undefined,
       };
       const transfers = new FileTransfers(async (p) => void sent.push(p), ui);
 
@@ -142,6 +214,7 @@ describe("FileTransfers", () => {
       received: () => undefined,
       progress: () => undefined,
       failed: (name, reason) => events.push(`failed ${name} ${reason}`),
+      refused: () => undefined,
     };
     const transfers = new FileTransfers(async (p) => void sent.push(p), ui);
 
@@ -200,7 +273,7 @@ describe("FileTransfers", () => {
         await transfers.handle(payload({ body: { case: "fileCancel", value: { transferId: p.body.value.transferId, reason: "io" } } }));
       }
     };
-    transfers = new FileTransfers(send, { confirm: async () => true, received: () => undefined, progress: () => undefined, failed: (n, r) => events.push(`failed ${n} ${r}`) });
+    transfers = new FileTransfers(send, { confirm: async () => true, received: () => undefined, progress: () => undefined, refused: () => undefined, failed: (n, r) => events.push(`failed ${n} ${r}`) });
     const content = new Uint8Array(CHUNK_SIZE * 3);
     const file = { name: "big.iso", size: content.length, slice: (s: number, e: number) => ({ arrayBuffer: async () => content.slice(s, e).buffer }) };
 
@@ -225,7 +298,7 @@ describe("FileTransfers", () => {
         transfers.reset(); // the agent reconnected meanwhile: the frame went nowhere
       }
     };
-    transfers = new FileTransfers(send, { confirm: async () => true, received: () => undefined, progress: () => undefined, failed: (n, r) => events.push(`failed ${n} ${r}`) });
+    transfers = new FileTransfers(send, { confirm: async () => true, received: () => undefined, progress: () => undefined, refused: () => undefined, failed: (n, r) => events.push(`failed ${n} ${r}`) });
     const upload = transfers.upload({ name: "a.bin", size: 1, slice: () => ({ arrayBuffer: async () => new ArrayBuffer(1) }) });
     await new Promise((r) => setTimeout(r, 0));
     const transferId = sent[0]?.body.case === "fileOffer" ? sent[0].body.value.transferId : "";
@@ -261,6 +334,7 @@ describe("FileTransfers", () => {
       received: () => undefined,
       progress: () => undefined,
       failed: (n, r) => events.push(`failed ${n} ${r}`),
+      refused: () => undefined,
     });
 
     const offer = transfers.handle(payload({ body: { case: "fileOffer", value: { transferId: "t", name: "a.txt", size: 1n } } }));

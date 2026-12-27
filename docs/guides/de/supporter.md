@@ -36,7 +36,7 @@ Mehrere Supporter können derselben Sitzung beitreten; der Kunde sieht alle, die
 | **1:1** | Zeigt den entfernten Bildschirm in Originalgröße zum Scrollen; sonst wird er ans Fenster angepasst. |
 | **Ctrl+Alt+Del, Win, Alt+Tab** | Tastenkombinationen, die sonst Ihr eigener Computer abfangen würde. Ctrl+Alt+Del (Strg+Alt+Entf) braucht den Administratormodus (ad hoc) oder einen installierten Agent. |
 | **Chat** | Textnachrichten mit dem Kunden. |
-| **Dateien** | *Datei senden* bietet dem Kunden eine Datei an; er muss annehmen, sie landet in seinem Ordner *Downloads*. Dateien des Kunden erscheinen mit *speichern*. |
+| **Dateien** | *Datei senden* bietet dem Kunden eine Datei an; er muss annehmen, sie landet in seinem Ordner *Downloads*. Dateien des Kunden erscheinen mit *speichern*. Es werden bis zu drei Dateien gleichzeitig empfangen; der Browser hält sie bis zum Speichern im Arbeitsspeicher und nimmt daher insgesamt höchstens 2 GB an (Dateien bis 4 GB: Desktop-Viewer verwenden). Eine deshalb abgelehnte Datei wird im Chat gemeldet. |
 | **Zwischenablage** | *Zwischenablage senden* überträgt Ihren Text in die Zwischenablage des entfernten Computers, *Zwischenablage des Kunden kopieren* holt seinen (der Browser fragt eventuell um Erlaubnis). |
 | **Terminal** | Eine Kommandozeile auf dem entfernten Computer (PowerShell unter Windows, die Login-Shell unter Linux) mit den Rechten des angemeldeten Benutzers. Mehrere Terminals sind möglich. |
 | **Admin-Terminal** | Eine Kommandozeile mit Administratorrechten – SYSTEM unter Windows, root unter Linux. Siehe unten. |
