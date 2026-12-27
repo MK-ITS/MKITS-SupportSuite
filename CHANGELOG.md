@@ -61,6 +61,18 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   (`docs/security-review.md`): GitHub Actions pinned to commit SHAs, recording size limits that survive agent
   restarts, at most 20 outstanding viewer tickets per user; ad-hoc agents enforce the customer's consent themselves
   (not on the server's word alone), and supporters' input pauses while the customer answers a question.
+- IP bans count only what can be a sign of guessing: a genuine enrollment token that expired, was revoked or used up,
+  and a genuine viewer ticket that expired or was used already, are refused without counting – so a deployment that
+  outlived its token, or a launch link opened twice, cannot ban a customer's or the support team's office.
+- Admin e-mails: only IP ban e-mails count toward `Mkits__Smtp__MaxNotificationsPerHour`, and they are queued apart
+  from the rare notifications (tampered audit log, certificate, disk space, release), which a flood of bans can no longer
+  suppress.
+- Customer portal: the code hint shows the configured length and validity (`Mkits__Sessions__CodeLength`,
+  `CodeLifetime`), and Linux customers are told how to make the downloaded AppImage executable.
+- Docker Compose loads `.env` into the server (`env_file`), so settings placed there (SMTP, IP ban lists, …) take
+  effect; the installation guide asks for the office's address on the allow list.
+- nginx example sized for a support team behind one address: only sign-in submissions count for the strict limit
+  (20/min), browser WebSockets have a zone of their own, and limits answer 429.
 - Web UI and all texts in English and German.
 
 ### Browser viewer
@@ -81,6 +93,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   left unanswered for two minutes; every chat window keeps the newest 500 lines; the viewers check a JPEG frame's size
   before decoding it and drop impossible sizes; partly
   received files are deleted. File transfers adapt to the slower side's connection instead of overflowing the relay.
+  An offered file that the viewer declines without asking (too large for the browser, or three files already being
+  received) is announced in the chat; the browser keeps everything it receives at once within 2 GB of memory.
 
 ### Desktop viewer
 
@@ -98,12 +112,25 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - Screen capture with DXGI Desktop Duplication (GDI fallback), H.264 via Media Foundation, secure desktop and lock
   screen in administrator mode or as service, Ctrl+Alt+Del.
 - PowerShell and SYSTEM terminals, files, clipboard; signed automatic updates with rollback.
+- After a rejected session code (mistyped, expired, used) the client offers *Enter a new code* – no new download.
+- The temporary service of the administrator mode removes itself at the next boot when a reboot or crash left it
+  behind; the client is recognized by process id and start time.
+- `--uninstall` leaves no program folder behind, also when it runs from that folder (Intune), so a reinstall before the
+  next reboot keeps its program.
 
 ### Linux client and agent
 
 - AppImage for ad-hoc sessions and Debian package for the installed agent (x86_64 and arm64).
 - X11 and Wayland (portal) capture, input, terminals (user and root), files, clipboard; signed updates.
 - H.264 video through the system's GStreamer (`x264enc` or `openh264enc`), JPEG without it; X11 capture through shared memory (MIT-SHM).
+- After a rejected session code the graphical client offers *Enter a new code*, the terminal client asks for one.
+
+### Both installed agents
+
+- An update download is given up only when it stalls (2 minutes without data, at most 2 hours in all), so a whole fleet
+  downloading through a small uplink no longer fails and waits 6 hours.
+- A configuration or identity file that exists but cannot be read at the moment (virus scanner, backup) restarts the
+  service instead of stopping it for good as "not enrolled".
 
 ### Known limitations
 
