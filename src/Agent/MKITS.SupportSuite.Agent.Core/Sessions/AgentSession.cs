@@ -170,7 +170,7 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
         catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or HttpRequestException or IOException)
         {
             _log.ConnectFailed(_options.AgentEndpoint, ex);
-            return ErrorCodes.Internal;
+            return ConnectionErrors.Classify(ex);
         }
 
         await socket.SendAsync(new Frame
