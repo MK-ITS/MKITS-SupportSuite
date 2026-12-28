@@ -27,6 +27,38 @@ public sealed class ViewerSessionTests
     }
 
     [Fact]
+    public async Task ConnectionThatDropsBeforeTheAnswer_IsALostConnection_NotAVersionProblem()
+    {
+        // "Open again" is offered for lost connections; "download the viewer again" would have sent the supporter the wrong way.
+        await using var session = new ViewerSession(Link, new DroppingConnector(), new NoEvents(), "linux");
+
+        var result = await session.RunAsync(CancellationToken.None);
+
+        Assert.Equal(ViewerErrors.ConnectionLost, result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task ConnectionThatDropsAfterTheHello_IsALostConnection_NotAnInvalidLink()
+    {
+        var connector = new ScriptedConnector(writesFail: false, new Frame { HelloAck = new HelloAck() });
+        await using var session = new ViewerSession(Link, connector, new NoEvents(), "linux");
+
+        var result = await session.RunAsync(CancellationToken.None);
+
+        Assert.Equal(ViewerErrors.ConnectionLost, result.ErrorCode);
+    }
+
+    [Fact]
+    public async Task ConnectionThatBreaksWhileSending_IsALostConnection_AndDoesNotThrow()
+    {
+        await using var session = new ViewerSession(Link, new ScriptedConnector(writesFail: true), new NoEvents(), "linux");
+
+        var result = await session.RunAsync(CancellationToken.None);
+
+        Assert.Equal(ViewerErrors.ConnectionLost, result.ErrorCode);
+    }
+
+    [Fact]
     public async Task SendBeforeTheKeyExchange_IsDropped()
     {
         await using var session = new ViewerSession(Link, new FailingConnector(), new NoEvents(), "linux");
@@ -49,6 +81,18 @@ public sealed class ViewerSessionTests
     {
         public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) =>
             Task.FromException<WebSocket>(new WebSocketException("unreachable"));
+    }
+
+    /// <summary>Connects, but the stream ends before any answer.</summary>
+    private sealed class DroppingConnector : IWebSocketConnector
+    {
+        public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) =>
+            Task.FromResult(WebSocket.CreateFromStream(new MemoryStream(), new WebSocketCreationOptions()));
+    }
+
+    private sealed class ScriptedConnector(bool writesFail, params Frame[] frames) : IWebSocketConnector
+    {
+        public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) => ScriptedStream.ClientAsync(writesFail, frames);
     }
 
     private sealed class NoEvents : IViewerSessionEvents

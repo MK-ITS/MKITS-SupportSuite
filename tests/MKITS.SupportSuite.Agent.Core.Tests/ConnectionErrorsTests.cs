@@ -29,6 +29,8 @@ public sealed class ConnectionErrorsTests
     [InlineData("bare", ConnectionErrors.CertificateInvalid)] // a connector that does not wrap the TLS failure
     [InlineData("host", ConnectionErrors.ServerUnreachable)]
     [InlineData("dropped", ConnectionErrors.ServerUnreachable)] // connected, then gone before any answer: not a refused code
+    [InlineData("after-hello", ConnectionErrors.ServerUnreachable)] // gone after the HelloAck: not AUTH_FAILED
+    [InlineData("send-fails", ConnectionErrors.ServerUnreachable)] // broke while sending: returned, not thrown
     public async Task AdHocSession_ThatCannotConnect_TellsTheCustomerWhy(string failure, string expected)
     {
         var ui = new RecordingUi();
@@ -54,6 +56,8 @@ public sealed class ConnectionErrorsTests
         {
             // A WebSocket over a stream that ends at once: the Hello goes out, no answer ever comes.
             "dropped" => Task.FromResult(WebSocket.CreateFromStream(new MemoryStream(), new WebSocketCreationOptions())),
+            "after-hello" => ScriptedStream.ClientAsync(false, new Frame { HelloAck = new HelloAck() }),
+            "send-fails" => ScriptedStream.ClientAsync(true),
             "wrapped" => throw new WebSocketException("Unable to connect", new HttpRequestException("SSL failed", new AuthenticationException("untrusted root"))),
             "bare" => throw new AuthenticationException("untrusted root"),
             _ => throw new WebSocketException("Unable to connect", new HttpRequestException("no such host", new SocketException((int)SocketError.HostNotFound))),

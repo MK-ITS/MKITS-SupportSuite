@@ -219,7 +219,23 @@ public sealed class ViewerSession : IAsyncDisposable
         }
 
         _socket = socket;
-        if (await HandshakeAsync(socket, cancellationToken).ConfigureAwait(false) is { } refused)
+        string? refused;
+        try
+        {
+            refused = await HandshakeAsync(socket, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException)
+        {
+            refused = ViewerErrors.ConnectionLost; // the connection ended while we sent
+        }
+
+        if (refused == ViewerErrors.ConnectionLost)
+        {
+            _log.HandshakeDropped(_launch.ViewerEndpoint);
+            return new ViewerSessionResult(null, refused);
+        }
+
+        if (refused is not null)
         {
             _log.ServerRefused(refused);
             return new ViewerSessionResult(null, refused);
@@ -259,17 +275,19 @@ public sealed class ViewerSession : IAsyncDisposable
             },
         }, cancellationToken).ConfigureAwait(false);
 
+        // No frame at all is a dropped connection, not the server's answer: shown as "this viewer version does not match"
+        // or "the link is no longer valid" it sent the supporter the wrong way – lost connections offer "Open again".
         var ack = await ReceiveSkippingPingsAsync(socket, cancellationToken).ConfigureAwait(false);
         if (ack?.BodyCase != Frame.BodyOneofCase.HelloAck)
         {
-            return ack?.Error?.Code ?? ErrorCodes.ProtocolMismatch;
+            return ack is null ? ViewerErrors.ConnectionLost : ack.Error?.Code ?? ErrorCodes.ProtocolMismatch;
         }
 
         await socket.SendAsync(new Frame { Authenticate = new Authenticate { ViewerTicket = new ViewerTicket { Ticket = _launch.Ticket } } }, cancellationToken).ConfigureAwait(false);
         var result = await ReceiveSkippingPingsAsync(socket, cancellationToken).ConfigureAwait(false);
         if (result?.BodyCase != Frame.BodyOneofCase.AuthResult || !result.AuthResult.Ok)
         {
-            return result?.Error?.Code ?? ErrorCodes.AuthFailed;
+            return result is null ? ViewerErrors.ConnectionLost : result.Error?.Code ?? ErrorCodes.AuthFailed;
         }
 
         ViewerId = result.AuthResult.PeerId;

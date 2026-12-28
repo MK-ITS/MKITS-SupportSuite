@@ -17,6 +17,9 @@ internal static partial class ViewerLogMessages
     [LoggerMessage(Level = LogLevel.Warning, Message = "The server refused the connection: {Code}")]
     public static partial void ServerRefused(this ILogger logger, string code);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The connection to {Endpoint} ended before the server answered")]
+    public static partial void HandshakeDropped(this ILogger logger, Uri endpoint);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Joined session {SessionId}")]
     public static partial void Joined(this ILogger logger, Guid sessionId);
 

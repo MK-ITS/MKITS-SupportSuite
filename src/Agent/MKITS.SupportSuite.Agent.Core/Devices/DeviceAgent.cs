@@ -227,7 +227,7 @@ public sealed class DeviceAgent : IAsyncDisposable
 
         await using (socket.ConfigureAwait(false))
         {
-            await socket.SendAsync(new Frame
+            var result = await SendAndReceiveAsync(socket, new Frame
             {
                 Authenticate = new Authenticate
                 {
@@ -239,8 +239,6 @@ public sealed class DeviceAgent : IAsyncDisposable
                     },
                 },
             }, cancellationToken).ConfigureAwait(false);
-
-            var result = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
             if (result is null)
             {
                 _log.HandshakeDropped(_options.AgentEndpoint);
@@ -264,7 +262,7 @@ public sealed class DeviceAgent : IAsyncDisposable
             return error;
         }
 
-        await socket.SendAsync(new Frame
+        var result = await SendAndReceiveAsync(socket, new Frame
         {
             Authenticate = new Authenticate
             {
@@ -275,8 +273,6 @@ public sealed class DeviceAgent : IAsyncDisposable
                 },
             },
         }, cancellationToken).ConfigureAwait(false);
-
-        var result = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
         if (result?.AuthResult is not { Ok: true })
         {
             await socket.DisposeAsync().ConfigureAwait(false);
@@ -308,6 +304,23 @@ public sealed class DeviceAgent : IAsyncDisposable
         return null;
     }
 
+    /// <summary>
+    /// Sends a handshake frame and returns the answer; <c>null</c> when the connection ended – before the answer or while
+    /// sending (that throws, and would have escaped <see cref="RunAsync"/>).
+    /// </summary>
+    private static async Task<Frame?> SendAndReceiveAsync(FrameSocket socket, Frame frame, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await socket.SendAsync(frame, cancellationToken).ConfigureAwait(false);
+            return await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException)
+        {
+            return null;
+        }
+    }
+
     private async Task<(FrameSocket? Socket, HelloAck? Ack, string? Error)> HelloAsync(CancellationToken cancellationToken)
     {
         FrameSocket socket;
@@ -321,7 +334,9 @@ public sealed class DeviceAgent : IAsyncDisposable
             return (null, null, ErrorCodes.Internal);
         }
 
-        await socket.SendAsync(new Frame
+        // No frame at all – also a connection that ends while we send – is a dropped connection, not the server's answer:
+        // logged as "refused: PROTOCOL_MISMATCH" it sent admins looking for a version problem.
+        var ack = await SendAndReceiveAsync(socket, new Frame
         {
             Hello = new Hello
             {
@@ -333,10 +348,6 @@ public sealed class DeviceAgent : IAsyncDisposable
                 Capabilities = { _options.Capabilities, SessionRecorder.Capability },
             },
         }, cancellationToken).ConfigureAwait(false);
-
-        // No frame at all is a dropped connection, not the server's answer: logged as "refused: PROTOCOL_MISMATCH" it sent
-        // admins looking for a version problem.
-        var ack = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
         if (ack?.BodyCase != Frame.BodyOneofCase.HelloAck)
         {
             await socket.DisposeAsync().ConfigureAwait(false);

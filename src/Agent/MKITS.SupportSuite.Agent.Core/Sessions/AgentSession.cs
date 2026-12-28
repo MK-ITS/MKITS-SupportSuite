@@ -174,53 +174,64 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
             return ConnectionErrors.Classify(ex);
         }
 
-        await socket.SendAsync(new Frame
+        // A connection that ends during the handshake – before an answer, or while we send – is a connection problem.
+        Frame? result;
+        try
         {
-            Hello = new Hello
+            await socket.SendAsync(new Frame
             {
-                ProtocolMajor = ProtocolVersion.Major,
-                ProtocolMinor = ProtocolVersion.Minor,
-                Role = PeerRole.Agent,
-                Platform = _options.Platform,
-                ProductVersion = ProductInfo.Version,
-                Capabilities = { _options.Capabilities, SessionRecorder.Capability },
-            },
-        }, cancellationToken).ConfigureAwait(false);
+                Hello = new Hello
+                {
+                    ProtocolMajor = ProtocolVersion.Major,
+                    ProtocolMinor = ProtocolVersion.Minor,
+                    Role = PeerRole.Agent,
+                    Platform = _options.Platform,
+                    ProductVersion = ProductInfo.Version,
+                    Capabilities = { _options.Capabilities, SessionRecorder.Capability },
+                },
+            }, cancellationToken).ConfigureAwait(false);
 
-        // No frame at all (the connection dropped or went idle) is a connection problem, not the server's answer: it must
-        // neither read as a version mismatch nor as a refused code or resume token (which would stop the retries).
-        var ack = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
-        if (ack?.BodyCase != Frame.BodyOneofCase.HelloAck)
-        {
-            await socket.DisposeAsync().ConfigureAwait(false);
-            if (ack is null)
+            // No frame at all (the connection dropped or went idle) is a connection problem, not the server's answer: it must
+            // neither read as a version mismatch nor as a refused code or resume token (which would stop the retries).
+            var ack = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+            if (ack?.BodyCase != Frame.BodyOneofCase.HelloAck)
             {
-                _log.HandshakeDropped(_options.AgentEndpoint);
-                return ConnectionErrors.ServerUnreachable;
+                await socket.DisposeAsync().ConfigureAwait(false);
+                if (ack is null)
+                {
+                    _log.HandshakeDropped(_options.AgentEndpoint);
+                    return ConnectionErrors.ServerUnreachable;
+                }
+
+                return ack.Error?.Code ?? ErrorCodes.ProtocolMismatch;
             }
 
-            return ack.Error?.Code ?? ErrorCodes.ProtocolMismatch;
+            var authenticate = resume
+                ? new Authenticate { Resume = new Resume { SessionId = _engine.SessionId, Token = _resumeToken } }
+                : new Authenticate { AdHocCode = new AdHocCode { Code = _options.Code, Machine = _options.Machine } };
+            await socket.SendAsync(new Frame { Authenticate = authenticate }, cancellationToken).ConfigureAwait(false);
+
+            result = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+            if (result?.BodyCase != Frame.BodyOneofCase.AuthResult || !result.AuthResult.Ok)
+            {
+                await socket.DisposeAsync().ConfigureAwait(false);
+                if (result is null)
+                {
+                    _log.HandshakeDropped(_options.AgentEndpoint);
+                    return ConnectionErrors.ServerUnreachable;
+                }
+
+                return result.Error?.Code ?? ErrorCodes.AuthFailed;
+            }
         }
-
-        var authenticate = resume
-            ? new Authenticate { Resume = new Resume { SessionId = _engine.SessionId, Token = _resumeToken } }
-            : new Authenticate { AdHocCode = new AdHocCode { Code = _options.Code, Machine = _options.Machine } };
-        await socket.SendAsync(new Frame { Authenticate = authenticate }, cancellationToken).ConfigureAwait(false);
-
-        var result = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
-        if (result?.BodyCase != Frame.BodyOneofCase.AuthResult || !result.AuthResult.Ok)
+        catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException)
         {
             await socket.DisposeAsync().ConfigureAwait(false);
-            if (result is null)
-            {
-                _log.HandshakeDropped(_options.AgentEndpoint);
-                return ConnectionErrors.ServerUnreachable;
-            }
-
-            return result.Error?.Code ?? ErrorCodes.AuthFailed;
+            _log.HandshakeDropped(_options.AgentEndpoint);
+            return ConnectionErrors.ServerUnreachable;
         }
 
-        _resumeToken = result.AuthResult.ResumeToken;
+        _resumeToken = result!.AuthResult.ResumeToken;
         _engine.Attach(socket);
         var previous = Interlocked.Exchange(ref _socket, socket);
         if (previous is not null)
