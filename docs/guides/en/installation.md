@@ -136,7 +136,7 @@ On first start without any administrator, the server writes a one-time **setup t
 sudo docker compose -f /opt/mkits/docker-compose.yml logs server | grep -i "setup token"
 ```
 
-Open `https://support.example.com/setup`, enter the token and create the first Admin account (two-factor authentication is mandatory for Admins). The token becomes invalid afterwards.
+If several lines appear (the server was restarted in between), only the newest token is valid. Open `https://support.example.com/setup`, enter the token and create the first Admin account (two-factor authentication is mandatory for Admins). The token becomes invalid afterwards.
 
 **Your own office:** if your supporters work from a network with a fixed public address, add it to the allow list right away – *IP bans* → allow list, or `Mkits__IpBan__AllowList__0=203.0.113.17/32` in `.env`. IP bans count per address, and your whole team shares that one: five mistyped passwords or authenticator codes within ten minutes would ban the office for seven days, with every supporter and Admin in it. Addresses on the allow list are never banned and are exempt from the app's rate limits (failed logins still lock the account after ten attempts). If it happened anyway: sign in from another network (e.g. a phone's hotspot) and lift the ban under *IP bans*, or add the address to `Mkits__IpBan__AllowList__0` and run `sudo docker compose up -d`. Only list networks you control.
 
