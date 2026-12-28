@@ -122,8 +122,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   behind; the client is recognized by process id and start time.
 - `--uninstall` leaves no program folder behind, also when it runs from that folder (Intune), so a reinstall before the
   next reboot keeps its program.
-- An exception no handler caught shows a short message and the program goes on, instead of WinForms' dialog with a
-  stack trace; the service writes a fatal one to `agent.log`.
+- An exception no handler caught in a window (a button, a timer) shows a short message and the program goes on, instead
+  of WinForms' dialog with a stack trace. One on a background thread still ends the process; the service writes it to
+  `agent.log` first.
 
 ### Linux client and agent
 
@@ -131,7 +132,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - X11 and Wayland (portal) capture, input, terminals (user and root), files, clipboard; signed updates.
 - H.264 video through the system's GStreamer (`x264enc` or `openh264enc`), JPEG without it; X11 capture through shared memory (MIT-SHM).
 - After a rejected session code the graphical client offers *Enter a new code*, the terminal client asks for one.
-- An exception no handler caught is logged and the program goes on (also in the desktop viewer).
+- An exception no handler caught on the UI thread is logged and the program goes on (also in the desktop viewer); one on
+  a background thread still ends the process.
 
 ### Both installed agents
 
@@ -142,8 +144,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - Connections and update downloads go through the system's proxy and sign in to it with the account's credentials when
   it asks (NTLM/Kerberos); the administration guide explains the proxy for the services (`HTTPS_PROXY`).
 - A connection that breaks during the handshake or while the agent answers (a Pong, a key exchange, a file or chat
-  message) counts as lost and is resumed or retried – it no longer ends the ad-hoc client with an exception or stops
-  the service, and the log says the connection ended instead of "PROTOCOL_MISMATCH".
+  message) counts as lost and is resumed or retried – in these cases it no longer ends the ad-hoc client with an
+  exception or stops the service, and the log says the connection ended instead of "PROTOCOL_MISMATCH".
 
 ### Ad-hoc clients (Windows and Linux)
 
