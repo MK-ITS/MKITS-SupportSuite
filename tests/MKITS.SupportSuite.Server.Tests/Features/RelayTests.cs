@@ -224,6 +224,13 @@ public sealed class RelayTests : IAsyncLifetime, IDisposable
         Assert.Equal(SessionEndReasons.ServerRestart, seen.SessionState.EndReason);
         Assert.Null(await agent.ReceiveAsync()); // closed, not left for the web server to abort
         Assert.Equal(SessionEndReasons.ServerRestart, await DbEndReasonAsync(created.SessionId));
+
+        // A customer starting the client while the server stops is told so, and not attached.
+        var late = await CreateSessionAsync();
+        await using var lateAgent = await TestPeer.ConnectAsync(_factory.Server, "/ws/agent");
+        await lateAgent.HelloAsync(PeerRole.Agent);
+        await lateAgent.SendAsync(new Frame { Authenticate = new Authenticate { AdHocCode = new AdHocCode { Code = late.Code } } });
+        await lateAgent.ExpectErrorAndCloseAsync(ErrorCodes.Internal);
     }
 
     [Fact]

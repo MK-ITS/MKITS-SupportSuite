@@ -44,6 +44,7 @@ public sealed partial class SessionHub : IDisposable
     internal static readonly TimeSpan HeartbeatTimeout = TimeSpan.FromSeconds(90);
 
     private readonly ConcurrentDictionary<Guid, LiveSession> _sessions = new();
+    private volatile bool _stopping;
     private readonly ConcurrentDictionary<string, LiveSession> _sessionByPeer = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, DeviceConnection> _devices = new();
     private readonly ConcurrentDictionary<string, Guid> _deviceByPeer = new(StringComparer.Ordinal);
@@ -107,6 +108,10 @@ public sealed partial class SessionHub : IDisposable
     {
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentNullException.ThrowIfNull(facts);
+        if (RefuseWhileStopping(agent))
+        {
+            return false;
+        }
 
         DeviceConnection? previous;
         await _deviceSessionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -168,6 +173,11 @@ public sealed partial class SessionHub : IDisposable
     /// </summary>
     public async Task<bool> StartDeviceSessionAsync(Guid sessionId, Guid deviceId, string operatorName, CancellationToken cancellationToken)
     {
+        if (_stopping)
+        {
+            return false;
+        }
+
         var facts = await _sessionService.GetFactsAsync(sessionId, cancellationToken).ConfigureAwait(false);
         if (facts is null || facts.Status == SessionStatus.Ended)
         {
@@ -219,6 +229,10 @@ public sealed partial class SessionHub : IDisposable
     public async Task<bool> AttachAgentAsync(PeerConnection agent, Guid sessionId, string? operatorName, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(agent);
+        if (RefuseWhileStopping(agent))
+        {
+            return false;
+        }
 
         var facts = await _sessionService.GetFactsAsync(sessionId, cancellationToken).ConfigureAwait(false);
         if (facts is null || facts.Status == SessionStatus.Ended)
@@ -263,6 +277,10 @@ public sealed partial class SessionHub : IDisposable
     public async Task<bool> ResumeAgentAsync(PeerConnection agent, string? sessionId, string? token, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(agent);
+        if (_stopping)
+        {
+            return false; // the endpoint answers "the server is stopping" (IsStopping) before it gets here
+        }
 
         if (!Guid.TryParse(sessionId, out var id) || string.IsNullOrEmpty(token) || !_sessions.TryGetValue(id, out var live))
         {
@@ -304,6 +322,10 @@ public sealed partial class SessionHub : IDisposable
     {
         ArgumentNullException.ThrowIfNull(viewer);
         ArgumentNullException.ThrowIfNull(grant);
+        if (RefuseWhileStopping(viewer))
+        {
+            return false;
+        }
 
         var facts = await _sessionService.GetFactsAsync(grant.SessionId, cancellationToken).ConfigureAwait(false);
         var displayName = await _sessionService.GetActiveUserDisplayNameAsync(grant.UserId, cancellationToken).ConfigureAwait(false);
@@ -562,26 +584,51 @@ public sealed partial class SessionHub : IDisposable
     /// </summary>
     public async Task ShutdownAsync(CancellationToken cancellationToken)
     {
-        var ended = _sessions.Values.ToList();
-        foreach (var live in ended)
+        // The web server keeps accepting connections until it stops: from here on the relay refuses new peers, and the
+        // drain below repeats until nothing that slipped in before the flag is left.
+        _stopping = true;
+        var ended = new List<LiveSession>();
+        while (!_sessions.IsEmpty || !_devices.IsEmpty)
         {
-            try
+            foreach (var live in _sessions.Values.ToList())
             {
-                await EndAsync(live, SessionEndReasons.ServerRestart, AuditActorType.System, null, cancellationToken).ConfigureAwait(false);
+                ended.Add(live);
+                try
+                {
+                    await EndAsync(live, SessionEndReasons.ServerRestart, AuditActorType.System, null, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    LogShutdownEndFailed(_logger, ex, live.Id); // the next start marks it ended
+                    _sessions.TryRemove(live.Id, out _);
+                }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+
+            foreach (var device in _devices.Values)
             {
-                LogShutdownEndFailed(_logger, ex, live.Id); // the next start marks it ended
+                device.Connection.Complete(); // the agents reconnect once the server is back; detaching removes them
             }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken).ConfigureAwait(false); // real time: a short poll
         }
 
         // The recordings are finalized in the background; the process must not exit before that.
         await Task.WhenAll(ended.Select(live => live.RecordingCompleted)).WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
 
-        foreach (var device in _devices.Values)
+    /// <summary><c>true</c> once <see cref="ShutdownAsync"/> began: no new peers are attached.</summary>
+    public bool IsStopping => _stopping;
+
+    /// <summary>While the server stops, new peers are told so and not attached.</summary>
+    private bool RefuseWhileStopping(PeerConnection peer)
+    {
+        if (!_stopping)
         {
-            device.Connection.Complete(); // the agents reconnect once the server is back
+            return false;
         }
+
+        peer.Send(ErrorFrame(ErrorCodes.Internal, "the server is stopping"));
+        return true;
     }
 
     /// <summary>Heartbeat for devices that are online but in no session (those in a session are handled above).</summary>
