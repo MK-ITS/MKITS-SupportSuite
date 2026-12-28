@@ -155,9 +155,11 @@ Die Schritt-für-Schritt-Anleitungen für den Alltag sind das [Handbuch für Sup
 
 Fehlgeschlagene Anmeldungen, falsche 2FA-Codes, falsche Sitzungscodes (nicht ein bereits verwendeter Code – ein Kunde, der den Client zweimal startet oder den Code erneut eingibt, erhält stattdessen einen Hinweis), unbekannte Registrierungs-Tokens und ungültige Gerätesignaturen werden je IP-Adresse gezählt (IPv6 je /64-Netz). Standard: **5 Fehlversuche innerhalb von 10 Minuten → 7 Tage gesperrt.** Eine Sperre blockiert alles von dieser Adresse – auch die installierten Agents und Supporter dahinter.
 
+Eine gesperrte Person sieht im Browser eine Seite *Zugriff gesperrt* mit ihrer Adresse (ohne Grund und Dauer), damit ein Kunde sie Ihnen vorlesen kann; suchen Sie diese Adresse auf der Seite *IP-Sperren*.
+
 Ein echter Registrierungs-Token, der abgelaufen, widerrufen oder aufgebraucht ist, wird **ohne Zählung** abgewiesen: Eine Verteilung, die nach dem Widerruf ihres Tokens weiterläuft (eine Intune-Zuweisung, ein GPO-Startskript auf neuen Computern), würde sonst nach fünf Geräten das Büro Ihres Kunden sperren. Das Server-Log nennt den Token und seine Gruppe (*Enrollment from … refused: enrollment token … is revoked*); erstellen Sie einen neuen Token, wenn diese Geräte sich registrieren sollen.
 
-*IP-Sperren* (obere Navigation): aktive Sperren ansehen, Sperre aufheben, Netz manuell sperren (Dauer in Tagen, 0 = dauerhaft), Allow- und Deny-Einträge pflegen. Einträge aus der Konfiguration werden schreibgeschützt angezeigt.
+*IP-Sperren* (obere Navigation): aktive Sperren ansehen (die neuesten 200; nach einer IP-Adresse suchen, um die Sperre zu finden, die sie abdeckt – auch das /64 einer IPv6-Adresse –, oder nach Text), Sperre aufheben, Netz manuell sperren (Dauer in Tagen, 0 = dauerhaft), Allow- und Deny-Einträge pflegen. Einträge aus der Konfiguration werden schreibgeschützt angezeigt.
 
 - **Allow-Liste:** Netze, die nie gesperrt werden (z. B. Ihr Büro). Keine Netze eintragen, die Sie nicht kontrollieren.
 - **Deny-Liste:** Netze, die immer abgewiesen werden.

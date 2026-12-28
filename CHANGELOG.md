@@ -73,6 +73,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   effect; the installation guide asks for the office's address on the allow list.
 - nginx example sized for a support team behind one address: only sign-in submissions count for the strict limit
   (20/min), browser WebSockets have a zone of their own, and limits answer 429.
+- A blocked address no longer gets an empty page: a browser shows *Access blocked* with the address (in English or
+  German, without reason or duration), so a customer can tell the administrator. The *IP bans* page shows the newest
+  200 bans and finds the one that covers an address (also an IPv6 /64), so it stays usable after an attack.
 - A session code that was already used (the customer started the client twice, or typed the code on the portal again)
   is answered with *already used* (`CODE_USED`) instead of *invalid*, and no longer counts toward an IP ban – five such
   mistakes used to block the customer's whole network for seven days.

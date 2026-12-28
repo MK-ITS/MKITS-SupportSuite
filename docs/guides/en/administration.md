@@ -155,9 +155,11 @@ The step-by-step guides for daily work are the [supporter guide](supporter.md) a
 
 Failed logins, wrong 2FA codes, wrong session codes (not a code that was already used – a customer who starts the client twice or enters the code again is told so instead), unknown enrollment tokens and invalid device signatures are counted per IP address (IPv6 per /64 network). Defaults: **5 failures within 10 minutes → blocked for 7 days.** A ban blocks everything from that address – also the installed agents and supporters behind it.
 
+A blocked person in a browser sees a page *Access blocked* with their address (no reason, no duration), so a customer can read it out to you; search for that address on the *IP bans* page.
+
 A genuine enrollment token that has expired, been revoked or used up is refused **without counting**: a deployment that still runs after you revoked its token (an Intune assignment, a GPO startup script on new computers) would otherwise ban your customer's office after five devices. The server log names the token and its group (*Enrollment from … refused: enrollment token … is revoked*); create a new token if those devices should enroll.
 
-*IP bans* (top navigation): view active bans, lift a ban, ban a network manually (duration in days, 0 = permanent), manage allow and deny entries. Entries from the configuration are shown read-only.
+*IP bans* (top navigation): view active bans (the newest 200; search by an IP address to find the ban that covers it – also the /64 of an IPv6 address – or by text), lift a ban, ban a network manually (duration in days, 0 = permanent), manage allow and deny entries. Entries from the configuration are shown read-only.
 
 - **Allow list:** networks that are never banned (e.g. your office). Do not add networks you do not control.
 - **Deny list:** networks that are always rejected.

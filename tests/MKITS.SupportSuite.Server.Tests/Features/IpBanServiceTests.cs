@@ -129,6 +129,38 @@ public sealed class IpBanServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task FindActiveBans_ByAddress_FindsTheNetworkThatContainsIt_AndLimitsTheList()
+    {
+        for (var i = 0; i < 30; i++)
+        {
+            await _service.CreateBanAsync($"198.51.100.{i}", "auto:login", TimeSpan.FromDays(7), createdByUserId: null);
+            _time.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        await _service.CreateBanAsync("2001:db8:1:2::/64", "auto:session_code", TimeSpan.FromDays(7), createdByUserId: null);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await _service.CreateBanAsync("192.0.2.0/24", "office printer", TimeSpan.FromDays(7), createdByUserId: null);
+
+        var (newest, total) = await _service.FindActiveBansAsync(null, 10);
+        Assert.Equal(32, total);
+        Assert.Equal(10, newest.Count);
+        Assert.Equal("192.0.2.0/24", newest[0].Network); // newest first
+
+        // The customer reads out the address the blocked page showed: an IPv6 client is banned by its /64.
+        var (byIpv6, ipv6Total) = await _service.FindActiveBansAsync(" 2001:db8:1:2:aaaa:bbbb:cccc:dddd ", 10);
+        Assert.Equal(1, ipv6Total);
+        Assert.Equal("2001:db8:1:2::/64", Assert.Single(byIpv6).Network);
+        Assert.Equal("192.0.2.0/24", Assert.Single((await _service.FindActiveBansAsync("192.0.2.77", 10)).Bans).Network);
+        Assert.Equal("198.51.100.7/32", Assert.Single((await _service.FindActiveBansAsync("::ffff:198.51.100.7", 10)).Bans).Network);
+
+        // Other text: network or reason.
+        Assert.Equal("192.0.2.0/24", Assert.Single((await _service.FindActiveBansAsync("PRINTER", 10)).Bans).Network);
+        Assert.Equal(30, (await _service.FindActiveBansAsync("198.51.100.", 10)).Total);
+        Assert.Equal(0, (await _service.FindActiveBansAsync("%", 10)).Total); // taken literally, not as a wildcard
+        Assert.Equal(0, (await _service.FindActiveBansAsync("203.0.113.1", 10)).Total);
+    }
+
+    [Fact]
     public async Task Ban_Expires_AfterBanDuration()
     {
         await FailManyTimesAsync(Attacker);

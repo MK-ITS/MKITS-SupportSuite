@@ -120,6 +120,11 @@
   <data name="IpBans_Intro" xml:space="preserve"><value>Netze werden nach wiederholten fehlgeschlagenen Anmeldungen, Setup-Tokens oder Sitzungscodes automatisch gesperrt. Gesperrte Clients erhalten nur ein 403.</value></data>
   <data name="IpBans_Active" xml:space="preserve"><value>Aktive Sperren</value></data>
   <data name="IpBans_NoBans" xml:space="preserve"><value>Keine aktiven Sperren.</value></data>
+  <data name="Blocked_Title" xml:space="preserve"><value>Zugriff gesperrt</value></data>
+  <data name="Blocked_Text" xml:space="preserve"><value>Der Zugriff von Ihrer Adresse {0} ist gesperrt. Wenn Sie Zugriff brauchen, nennen Sie diese Adresse dem Administrator dieses Servers.</value></data>
+  <data name="IpBans_Search" xml:space="preserve"><value>Sperre suchen (IP-Adresse oder Text)</value></data>
+  <data name="IpBans_Shown" xml:space="preserve"><value>{0} von {1} Sperren angezeigt, neueste zuerst – suchen Sie nach der Adresse, um eine bestimmte zu finden.</value></data>
+  <data name="IpBans_NoMatch" xml:space="preserve"><value>Keine aktive Sperre passt.</value></data>
   <data name="IpBans_Column_Network" xml:space="preserve"><value>Netz</value></data>
   <data name="IpBans_Column_Reason" xml:space="preserve"><value>Grund</value></data>
   <data name="IpBans_Column_Created" xml:space="preserve"><value>Erstellt</value></data>

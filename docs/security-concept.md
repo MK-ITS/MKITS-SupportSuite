@@ -63,7 +63,7 @@
 
 - Sliding window per IP: default **5 failures within 10 minutes → ban for 7 days** (all configurable).
 - **Allow list** (CIDR): never banned (e.g. office network). **Deny list** (CIDR): always rejected.
-- Bans are enforced as the first middleware (before authentication) and on WebSocket upgrade; banned IPs receive `403` without details.
+- Bans are enforced as the first middleware (before authentication) and on WebSocket upgrade; banned IPs receive `403` without ban details (no reason, no duration). A browser request gets a short page that says the address is blocked and shows that address (its own), so a customer can give it to the administrator; agents, WebSockets and API calls get an empty body.
 - Bans persist in SQLite; counters in memory. Admins can view, create and lift bans; every ban/unban is audited; optional e-mail notification to Admins (SMTP).
 - IPv6: counted and banned per **/64** by default (configurable), as single addresses are cheap to rotate.
 
