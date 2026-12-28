@@ -31,6 +31,9 @@ public enum CodeCheckResult
     Valid,
     Invalid,
     Expired,
+
+    /// <summary>A client already connected with this code (the session runs, or ended less than a day ago).</summary>
+    Used,
 }
 
 /// <summary>Result of <see cref="SessionService.RedeemCodeAsync"/>. <see cref="ErrorCode"/> is one of <see cref="ErrorCodes"/>.</summary>
@@ -82,7 +85,8 @@ public sealed class SessionService(
     public const string ErrorServerBusy = "Sessions_Error_ServerBusy";
 
     /// <summary>Expired codes are still recognized as "expired" (not "invalid") for this long, so customers get a helpful message.</summary>
-    private static readonly TimeSpan ExpiredCodeMemory = TimeSpan.FromDays(1);
+    /// <summary>How long after its session ended an expired or used code is still recognized as such.</summary>
+    private static readonly TimeSpan CodeMemory = TimeSpan.FromDays(1);
 
     private const int MaxLabelLength = 200;
 
@@ -225,7 +229,12 @@ public sealed class SessionService(
                 await ipBans.RecordFailureAsync(agent.Address, FailureKinds.SessionCode, cancellationToken).ConfigureAwait(false);
             }
 
-            return new RedeemResult(null, lookup.Result == CodeCheckResult.Expired ? ErrorCodes.CodeExpired : ErrorCodes.CodeInvalid);
+            return new RedeemResult(null, lookup.Result switch
+            {
+                CodeCheckResult.Expired => ErrorCodes.CodeExpired,
+                CodeCheckResult.Used => ErrorCodes.CodeUsed,
+                _ => ErrorCodes.CodeInvalid,
+            });
         }
 
         var now = timeProvider.GetUtcNow();
@@ -237,17 +246,17 @@ public sealed class SessionService(
         var updated = await db.Sessions
             .Where(s => s.Id == sessionId && s.Status == SessionStatus.WaitingForAgent && s.CodeHash != null && s.CodeExpiresAt > now)
             .ExecuteUpdateAsync(
+                // The hash stays (the status makes the code unusable): a second start of the client learns "already used".
                 update => update
                     .SetProperty(s => s.Status, SessionStatus.WaitingForViewer)
-                    .SetProperty(s => s.CodeHash, (byte[]?)null)
                     .SetProperty(s => s.AgentMachineName, machineName)
                     .SetProperty(s => s.AgentIp, ip),
                 cancellationToken).ConfigureAwait(false);
 
         if (updated == 0)
         {
-            // Another agent won the race, or the code expired a moment ago.
-            return new RedeemResult(null, ErrorCodes.CodeInvalid);
+            // Another agent won the race (the client started twice), or – rarely – the code expired a moment ago.
+            return new RedeemResult(null, ErrorCodes.CodeUsed);
         }
 
         var ownerName = await db.Users.Where(u => u.Id == lookup.OwnerUserId)
@@ -511,14 +520,14 @@ public sealed class SessionService(
 
         var hash = ComputeCodeHash(code);
         var now = timeProvider.GetUtcNow();
-        var expiredSince = now - ExpiredCodeMemory;
+        var endedSince = now - CodeMemory;
 
+        // Hashes are kept only for codes that are open, used (until a day after the session) or expired (a day).
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var match = await db.Sessions.AsNoTracking()
-            .Where(s => s.CodeHash == hash && (s.Status == SessionStatus.WaitingForAgent
-                || (s.EndReason == SessionEndReasons.CodeExpired && s.EndedAt > expiredSince)))
+            .Where(s => s.CodeHash == hash && (s.Status != SessionStatus.Ended || s.EndedAt > endedSince))
             .OrderByDescending(s => s.CreatedAt)
-            .Select(s => new { s.Id, s.Status, s.CodeExpiresAt, s.OwnerUserId })
+            .Select(s => new { s.Id, s.Status, s.EndReason, s.CodeExpiresAt, s.OwnerUserId })
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
         if (match is null)
@@ -526,9 +535,17 @@ public sealed class SessionService(
             return (CodeCheckResult.Invalid, null, Guid.Empty);
         }
 
-        return match.Status == SessionStatus.WaitingForAgent && match.CodeExpiresAt > now
-            ? (CodeCheckResult.Valid, match.Id, match.OwnerUserId)
-            : (CodeCheckResult.Expired, match.Id, match.OwnerUserId);
+        CodeCheckResult result;
+        if (match.Status == SessionStatus.WaitingForAgent)
+        {
+            result = match.CodeExpiresAt > now ? CodeCheckResult.Valid : CodeCheckResult.Expired;
+        }
+        else
+        {
+            result = match.EndReason == SessionEndReasons.CodeExpired ? CodeCheckResult.Expired : CodeCheckResult.Used;
+        }
+
+        return (result, match.Id, match.OwnerUserId);
     }
 
     private void OnEnded(SupportSession session) =>
@@ -536,12 +553,14 @@ public sealed class SessionService(
 
     private static void MarkEnded(SupportSession session, string reason, DateTimeOffset now)
     {
+        var used = session.Status != SessionStatus.WaitingForAgent;
         session.Status = SessionStatus.Ended;
         session.EndReason = reason;
         session.EndedAt = now;
 
-        // Keep the hash of expired codes for a day (friendly "expired" message); forget all others immediately.
-        if (reason != SessionEndReasons.CodeExpired)
+        // Keep the hash of expired and used codes for a day (a friendly "expired" or "already used" instead of
+        // "invalid", which counts toward an IP ban); forget revoked ones immediately.
+        if (reason != SessionEndReasons.CodeExpired && !used)
         {
             session.CodeHash = null;
         }

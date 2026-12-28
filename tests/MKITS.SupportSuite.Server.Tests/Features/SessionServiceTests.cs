@@ -152,12 +152,11 @@ public sealed class SessionServiceTests : IDisposable
         Assert.Equal(created.SessionId, first.SessionId);
         Assert.Equal("Alice Supporter", first.OperatorName);
         Assert.Null(second.SessionId);
-        Assert.Equal(ErrorCodes.CodeInvalid, second.ErrorCode);
+        Assert.Equal(ErrorCodes.CodeUsed, second.ErrorCode);
 
         await using var db = _database.CreateDbContext();
         var session = await db.Sessions.SingleAsync();
         Assert.Equal(SessionStatus.WaitingForViewer, session.Status);
-        Assert.Null(session.CodeHash);
         Assert.Equal("CUSTOMER-PC", session.AgentMachineName);
         Assert.Equal("198.51.100.20", session.AgentIp);
     }
@@ -171,6 +170,46 @@ public sealed class SessionServiceTests : IDisposable
             .Select(i => _service.RedeemCodeAsync(created.Code, new AgentInfo($"PC-{i}", Customer))));
 
         Assert.Single(results, r => r.SessionId is not null);
+        Assert.All(results.Where(r => r.SessionId is null), r => Assert.Equal(ErrorCodes.CodeUsed, r.ErrorCode));
+    }
+
+    [Fact]
+    public async Task CheckCode_Used_ReportsUsed_WithoutFailure_ForADayAfterTheSession()
+    {
+        var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
+        await _service.RedeemCodeAsync(created.Code, new AgentInfo("CUSTOMER-PC", Customer));
+
+        // The customer starts the client again, or types the code on the portal again: no step toward a ban.
+        for (var i = 0; i < _banOptions.MaxFailures; i++)
+        {
+            Assert.Equal(CodeCheckResult.Used, await _service.CheckCodeAsync(created.Code, Customer));
+            Assert.Equal(ErrorCodes.CodeUsed, (await _service.RedeemCodeAsync(created.Code, new AgentInfo("CUSTOMER-PC", Customer))).ErrorCode);
+        }
+
+        Assert.True(_ipBans.IsAllowed(Customer));
+
+        Assert.True(await _service.EndAsync(created.SessionId, _supporter, actorIsAdmin: false));
+        _time.Advance(TimeSpan.FromHours(23));
+        Assert.Equal(CodeCheckResult.Used, await _service.CheckCodeAsync(created.Code, Customer));
+        _time.Advance(TimeSpan.FromHours(2));
+        Assert.Equal(CodeCheckResult.Invalid, await _service.CheckCodeAsync(created.Code, Customer));
+    }
+
+    [Fact]
+    public async Task CheckCode_NewSessionWithTheCodeOfAUsedOne_IsValid()
+    {
+        var used = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
+        await _service.RedeemCodeAsync(used.Code, new AgentInfo("PC", Customer));
+        // Another session gets the same code by chance: only open codes must be unique.
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
+        await using var db = _database.CreateDbContext();
+        var session = await db.Sessions.SingleAsync(s => s.Id == created.SessionId);
+        session.CodeHash = SessionService.ComputeCodeHash(used.Code);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(CodeCheckResult.Valid, await _service.CheckCodeAsync(used.Code, Customer));
+        Assert.Equal(created.SessionId, (await _service.RedeemCodeAsync(used.Code, new AgentInfo("PC-2", Customer))).SessionId);
     }
 
     [Fact]

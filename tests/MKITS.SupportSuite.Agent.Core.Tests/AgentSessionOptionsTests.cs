@@ -13,6 +13,7 @@ public sealed class AgentSessionOptionsTests
     [Theory]
     [InlineData(ErrorCodes.CodeInvalid, true)]
     [InlineData(ErrorCodes.CodeExpired, true)]
+    [InlineData(ErrorCodes.CodeUsed, true)] // started twice, or again after closing it
     [InlineData(ErrorCodes.SessionEnded, true)] // ended before the client got in
     [InlineData(ErrorCodes.AuthFailed, true)] // resume refused, e.g. after a server restart
     [InlineData(ErrorCodes.IpBlocked, false)] // a new code would not help

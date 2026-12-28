@@ -11,6 +11,12 @@ public static class ErrorCodes
     public const string IpBlocked = "IP_BLOCKED";
     public const string CodeInvalid = "CODE_INVALID";
     public const string CodeExpired = "CODE_EXPIRED";
+
+    /// <summary>
+    /// The code was valid but has already been used – usually the client was started a second time (a double click, a
+    /// restart after closing it). Unlike <see cref="CodeInvalid"/>, it does not count toward an IP ban.
+    /// </summary>
+    public const string CodeUsed = "CODE_USED";
     public const string SessionEnded = "SESSION_ENDED";
     public const string ConsentDenied = "CONSENT_DENIED";
     public const string NotAuthorized = "NOT_AUTHORIZED";

@@ -73,6 +73,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   effect; the installation guide asks for the office's address on the allow list.
 - nginx example sized for a support team behind one address: only sign-in submissions count for the strict limit
   (20/min), browser WebSockets have a zone of their own, and limits answer 429.
+- A session code that was already used (the customer started the client twice, or typed the code on the portal again)
+  is answered with *already used* (`CODE_USED`) instead of *invalid*, and no longer counts toward an IP ban – five such
+  mistakes used to block the customer's whole network for seven days.
 - A restart or update ends the running sessions as *server restarted* – agents and viewers see it at once instead of
   trying to reconnect, recordings are finalized, and the server stops within seconds instead of being killed.
 - Web UI and all texts in English and German (a test checks that every text of the server, the agents and the desktop

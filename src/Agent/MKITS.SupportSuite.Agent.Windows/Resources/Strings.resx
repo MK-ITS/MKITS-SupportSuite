@@ -20,6 +20,7 @@
   <data name="Error_CODE_INVALID" xml:space="preserve"><value>The session code is not valid. Please ask your supporter for a new code – you can enter it right here, without downloading the program again.</value></data>
   <data name="Error_RECORDING_UNSUPPORTED" xml:space="preserve"><value>This session has to be recorded, but this version of the support program cannot record. Please download the current version from the support page.</value></data>
   <data name="Error_CODE_EXPIRED" xml:space="preserve"><value>The session code has expired. Please ask your supporter for a new code – you can enter it right here, without downloading the program again.</value></data>
+  <data name="Error_CODE_USED" xml:space="preserve"><value>This code has already been used – the support program may already be running in another window. If you closed it, please ask your supporter for a new code – you can enter it right here.</value></data>
   <data name="Error_IP_BLOCKED" xml:space="preserve"><value>Your network address is blocked by the server.</value></data>
   <data name="Error_PROTOCOL_MISMATCH" xml:space="preserve"><value>This client version does not match the server. Please download it again.</value></data>
   <data name="Error_Unexpected" xml:space="preserve"><value>Something unexpected went wrong ({0}). The program goes on – if something no longer works, close it and start it again.</value></data>

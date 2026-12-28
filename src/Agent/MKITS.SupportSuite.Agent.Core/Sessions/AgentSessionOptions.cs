@@ -54,7 +54,7 @@ public sealed class AgentSessionOptions
     /// restarted).
     /// </summary>
     public static bool NeedsNewCode(string? errorCode) =>
-        errorCode is ErrorCodes.CodeInvalid or ErrorCodes.CodeExpired or ErrorCodes.SessionEnded or ErrorCodes.AuthFailed;
+        errorCode is ErrorCodes.CodeInvalid or ErrorCodes.CodeExpired or ErrorCodes.CodeUsed or ErrorCodes.SessionEnded or ErrorCodes.AuthFailed;
 
     /// <summary>The same options with another session code.</summary>
     public AgentSessionOptions WithCode(string code) => new()
