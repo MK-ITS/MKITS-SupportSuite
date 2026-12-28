@@ -28,6 +28,7 @@
   <data name="Error_CODE_EXPIRED" xml:space="preserve"><value>The session code has expired. Please ask your supporter for a new code – you can enter it right here, without downloading the program again.</value></data>
   <data name="Error_IP_BLOCKED" xml:space="preserve"><value>Your network address is blocked by the server.</value></data>
   <data name="Error_PROTOCOL_MISMATCH" xml:space="preserve"><value>This client version does not match the server. Please download it again.</value></data>
+  <data name="Error_Unexpected" xml:space="preserve"><value>Something unexpected went wrong ({0}). The program goes on – if something no longer works, close it and start it again.</value></data>
   <data name="Error_Generic" xml:space="preserve"><value>The connection to the server failed ({0}).</value></data>
   <data name="Supporters" xml:space="preserve"><value>Connected: {0}</value></data>
   <data name="SecurityCode" xml:space="preserve"><value>Security code for {0}: {1} – if in doubt, compare it with your supporter on the phone.</value></data>
