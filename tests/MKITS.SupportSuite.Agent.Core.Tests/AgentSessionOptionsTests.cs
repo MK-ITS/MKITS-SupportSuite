@@ -13,12 +13,14 @@ public sealed class AgentSessionOptionsTests
     [Theory]
     [InlineData(ErrorCodes.CodeInvalid, true)]
     [InlineData(ErrorCodes.CodeExpired, true)]
+    [InlineData(ErrorCodes.SessionEnded, true)] // ended before the client got in
+    [InlineData(ErrorCodes.AuthFailed, true)] // resume refused, e.g. after a server restart
     [InlineData(ErrorCodes.IpBlocked, false)] // a new code would not help
     [InlineData(ErrorCodes.ProtocolMismatch, false)]
     [InlineData(null, false)]
-    public void IsCodeRejection_OnlyForRefusedCodes(string? errorCode, bool expected)
+    public void NeedsNewCode_WhenOnlyANewCodeHelps(string? errorCode, bool expected)
     {
-        Assert.Equal(expected, AgentSessionOptions.IsCodeRejection(errorCode));
+        Assert.Equal(expected, AgentSessionOptions.NeedsNewCode(errorCode));
     }
 
     [Fact]

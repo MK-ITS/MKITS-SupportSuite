@@ -87,7 +87,8 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
     }
 
     /// <summary>
-    /// The code was not valid (mistyped, expired, already used) and the customer chose to enter a new one: the program
+    /// Only a new code helps (the code was refused, the session ended before the client got in, or it could not be
+    /// resumed – <see cref="AgentSessionOptions.NeedsNewCode"/>) and the customer chose to enter a new one: the program
     /// then asks for it and starts again. Without it, the only way on was to download the program again with a new code.
     /// </summary>
     public bool NewCodeRequested { get; private set; }
@@ -130,7 +131,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
 
         if (status == AgentStatus.Ended)
         {
-            _newCode.Visible = AgentSessionOptions.IsCodeRejection(detail);
+            _newCode.Visible = AgentSessionOptions.NeedsNewCode(detail);
             _helper?.Shutdown();
             _elevate.Enabled = false;
             _ended = true;

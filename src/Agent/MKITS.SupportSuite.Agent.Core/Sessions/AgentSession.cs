@@ -187,11 +187,13 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
             },
         }, cancellationToken).ConfigureAwait(false);
 
+        // No frame at all (the connection dropped or went idle) is a connection problem, not the server's answer: it must
+        // neither read as a version mismatch nor as a refused code or resume token (which would stop the retries).
         var ack = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
         if (ack?.BodyCase != Frame.BodyOneofCase.HelloAck)
         {
             await socket.DisposeAsync().ConfigureAwait(false);
-            return ack?.Error?.Code ?? ErrorCodes.ProtocolMismatch;
+            return ack is null ? ConnectionErrors.ServerUnreachable : ack.Error?.Code ?? ErrorCodes.ProtocolMismatch;
         }
 
         var authenticate = resume
@@ -203,7 +205,7 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
         if (result?.BodyCase != Frame.BodyOneofCase.AuthResult || !result.AuthResult.Ok)
         {
             await socket.DisposeAsync().ConfigureAwait(false);
-            return result?.Error?.Code ?? ErrorCodes.AuthFailed;
+            return result is null ? ConnectionErrors.ServerUnreachable : result.Error?.Code ?? ErrorCodes.AuthFailed;
         }
 
         _resumeToken = result.AuthResult.ResumeToken;

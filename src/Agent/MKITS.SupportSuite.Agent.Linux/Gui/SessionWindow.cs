@@ -58,7 +58,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
     public SessionWindow(AgentSessionOptions options, Func<CancellationToken, Task<IDesktopAccess>> openDesktop)
         : this(window => new AdHocSessionHost(options, openDesktop, window, window.UserHandlers), bridged: false)
     {
-        // A rejected code (mistyped, expired, already used): a new one from the supporter works in this program – without
+        // Only a new code helps (refused, ended before we got in, not resumable): a new one works in this program – without
         // it the only way on was to download the program again.
         _enterNewCode = () => new ConnectWindow(
             target => new SessionWindow(AgentSessionOptions.FromTarget(target, options.Machine, options.Platform), openDesktop).Show(),
@@ -195,7 +195,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
         if (status == AgentStatus.Ended)
         {
             _ended = true;
-            _newCode.IsVisible = _enterNewCode is not null && AgentSessionOptions.IsCodeRejection(detail);
+            _newCode.IsVisible = _enterNewCode is not null && AgentSessionOptions.NeedsNewCode(detail);
             _end.IsEnabled = false;
             _send.IsEnabled = false;
             _clipboardTimer.Stop();

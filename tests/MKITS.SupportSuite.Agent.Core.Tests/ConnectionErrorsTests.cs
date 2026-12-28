@@ -28,6 +28,7 @@ public sealed class ConnectionErrorsTests
     [InlineData("wrapped", ConnectionErrors.CertificateInvalid)]
     [InlineData("bare", ConnectionErrors.CertificateInvalid)] // a connector that does not wrap the TLS failure
     [InlineData("host", ConnectionErrors.ServerUnreachable)]
+    [InlineData("dropped", ConnectionErrors.ServerUnreachable)] // connected, then gone before any answer: not a refused code
     public async Task AdHocSession_ThatCannotConnect_TellsTheCustomerWhy(string failure, string expected)
     {
         var ui = new RecordingUi();
@@ -43,16 +44,19 @@ public sealed class ConnectionErrorsTests
         var result = await session.RunAsync(CancellationToken.None);
 
         Assert.Equal(expected, result.ErrorCode);
+        Assert.False(AgentSessionOptions.NeedsNewCode(result.ErrorCode));
         Assert.Equal((AgentStatus.Ended, expected), ui.Statuses.Last());
     }
 
     private sealed class FailingConnector(string failure) : IWebSocketConnector
     {
-        public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) => throw failure switch
+        public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) => failure switch
         {
-            "wrapped" => new WebSocketException("Unable to connect", new HttpRequestException("SSL failed", new AuthenticationException("untrusted root"))),
-            "bare" => new AuthenticationException("untrusted root"),
-            _ => new WebSocketException("Unable to connect", new HttpRequestException("no such host", new SocketException((int)SocketError.HostNotFound))),
+            // A WebSocket over a stream that ends at once: the Hello goes out, no answer ever comes.
+            "dropped" => Task.FromResult(WebSocket.CreateFromStream(new MemoryStream(), new WebSocketCreationOptions())),
+            "wrapped" => throw new WebSocketException("Unable to connect", new HttpRequestException("SSL failed", new AuthenticationException("untrusted root"))),
+            "bare" => throw new AuthenticationException("untrusted root"),
+            _ => throw new WebSocketException("Unable to connect", new HttpRequestException("no such host", new SocketException((int)SocketError.HostNotFound))),
         };
     }
 
