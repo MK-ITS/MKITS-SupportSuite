@@ -296,28 +296,37 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
                 return _endReason is not null;
             }
 
-            string? ended = null;
-            if (await _engine.HandleAsync(frame, cancellationToken, reason => ended = reason).ConfigureAwait(false))
+            // Answering (a Pong, a key exchange) fails when the connection just broke: a lost connection like a missing frame,
+            // not an exception that ends the session (and the ad-hoc window).
+            try
             {
-                if (ended is not null)
+                string? ended = null;
+                if (await _engine.HandleAsync(frame, cancellationToken, reason => ended = reason).ConfigureAwait(false))
                 {
-                    _endReason = ended;
-                    return true;
+                    if (ended is not null)
+                    {
+                        _endReason = ended;
+                        return true;
+                    }
+
+                    continue;
                 }
 
-                continue;
+                switch (frame.BodyCase)
+                {
+                    case Frame.BodyOneofCase.Ping:
+                        await socket.SendAsync(new Frame { Pong = new Pong { TimestampMs = frame.Ping.TimestampMs } }, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case Frame.BodyOneofCase.Error:
+                        _endReason = frame.Error.Code;
+                        return true;
+                    default:
+                        break; // unknown or irrelevant frames are ignored (forward compatibility)
+                }
             }
-
-            switch (frame.BodyCase)
+            catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException)
             {
-                case Frame.BodyOneofCase.Ping:
-                    await socket.SendAsync(new Frame { Pong = new Pong { TimestampMs = frame.Ping.TimestampMs } }, cancellationToken).ConfigureAwait(false);
-                    break;
-                case Frame.BodyOneofCase.Error:
-                    _endReason = frame.Error.Code;
-                    return true;
-                default:
-                    break; // unknown or irrelevant frames are ignored (forward compatibility)
+                return _endReason is not null; // as for a missing frame
             }
         }
 

@@ -245,6 +245,17 @@ public sealed class ViewerSession : IAsyncDisposable
         while (true)
         {
             var frame = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+            bool ended;
+            try
+            {
+                ended = frame is not null && await HandleAsync(socket, frame, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException)
+            {
+                frame = null; // answering (a Pong, the key exchange) failed: the connection just broke
+                ended = false;
+            }
+
             if (frame is null)
             {
                 _log.Closed();
@@ -253,7 +264,7 @@ public sealed class ViewerSession : IAsyncDisposable
                     : new ViewerSessionResult(null, _lastError ?? ViewerErrors.ConnectionLost);
             }
 
-            if (await HandleAsync(socket, frame, cancellationToken).ConfigureAwait(false))
+            if (ended)
             {
                 return new ViewerSessionResult(_endReason, null);
             }
