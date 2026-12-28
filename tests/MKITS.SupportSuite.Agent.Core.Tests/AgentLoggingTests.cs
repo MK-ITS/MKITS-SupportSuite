@@ -105,6 +105,39 @@ public sealed class AgentLoggingTests
         Assert.Equal("WARN DeviceAgent: The connection to wss://support.example.test/ws/agent ended before the server answered", line);
     }
 
+    [Fact]
+    public async Task DeviceAgent_ConnectionThatBreaksWhileSending_IsLogged_AndDoesNotEndTheAgent()
+    {
+        // A send that throws used to escape RunAsync: the Windows service stopped with "agent failed", the ad-hoc window crashed.
+        var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var logs = new LineLoggerProvider(lines.Enqueue, timestamps: false);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var options = new DeviceAgentOptions
+        {
+            ServerUri = new Uri("https://support.example.test"),
+            EnrollmentToken = "token",
+            Machine = new MachineInfo { MachineName = "pc", OsName = "Test", OsVersion = "1" },
+            Platform = "linux",
+            MinReconnectDelay = TimeSpan.FromMinutes(5),
+            LoggerFactory = logs,
+        };
+        await using var agent = new DeviceAgent(options, new BrokenConnector(stop), new EmptyStore(), new SilentUi(), []);
+
+        Assert.Equal(DeviceAgentStopReason.Cancelled, await agent.RunAsync(stop.Token));
+
+        Assert.Equal("WARN DeviceAgent: The connection to wss://support.example.test/ws/agent ended before the server answered", Assert.Single(lines));
+    }
+
+    /// <summary>Connects, but every write fails (the connection broke).</summary>
+    private sealed class BrokenConnector(CancellationTokenSource stop) : IWebSocketConnector
+    {
+        public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken)
+        {
+            stop.CancelAfter(TimeSpan.FromMilliseconds(200));
+            return ScriptedStream.ClientAsync(writesFail: true);
+        }
+    }
+
     /// <summary>Connects, but the stream ends before any answer (a proxy or load balancer cutting the connection).</summary>
     private sealed class DroppingConnector(CancellationTokenSource stop) : IWebSocketConnector
     {

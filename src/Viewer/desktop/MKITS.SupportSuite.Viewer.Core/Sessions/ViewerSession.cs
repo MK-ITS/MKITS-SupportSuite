@@ -219,7 +219,23 @@ public sealed class ViewerSession : IAsyncDisposable
         }
 
         _socket = socket;
-        if (await HandshakeAsync(socket, cancellationToken).ConfigureAwait(false) is { } refused)
+        string? refused;
+        try
+        {
+            refused = await HandshakeAsync(socket, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException)
+        {
+            refused = ViewerErrors.ConnectionLost; // the connection ended while we sent
+        }
+
+        if (refused == ViewerErrors.ConnectionLost)
+        {
+            _log.HandshakeDropped(_launch.ViewerEndpoint);
+            return new ViewerSessionResult(null, refused);
+        }
+
+        if (refused is not null)
         {
             _log.ServerRefused(refused);
             return new ViewerSessionResult(null, refused);
