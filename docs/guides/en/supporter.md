@@ -63,7 +63,9 @@ link.
   Terminals and the *1:1* view are only in the browser viewer for now.
 - Received files go to your *Downloads* folder after you accepted them.
 - If the connection drops, click **Open again**: your browser opens the session's link in the web UI, which starts the
-  app with a fresh one-time link (each link works once) and closes the old window.
+  app with a fresh one-time link (each link works once) and closes the old window. The same helps when the app says the
+  link is no longer valid: a link lives a minute, and the browser's question whether to open the app or the first
+  start can take longer.
 
 ## 3. Installed devices (permanent access)
 

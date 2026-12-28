@@ -115,6 +115,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   link (no separate login), trust prompt per server; screen, input, monitors, quality, special keys, chat, files and
   clipboard (held keys and buttons are released when the window loses focus, as in the browser viewer). Downloads on
   the *Sessions* page and as release assets (ADR-0032).
+- A link that expired before the app connected (it lives a minute; the browser's "open the app?" question, a first
+  start or the trust question can take longer) offers *Open again* instead of only telling the supporter to go back
+  to the web interface.
 - A connection that ends during the handshake, or breaks while the viewer answers, is reported as lost (with *Open
   again*), not as an outdated viewer or an invalid link, and never ends the viewer with an exception.
 

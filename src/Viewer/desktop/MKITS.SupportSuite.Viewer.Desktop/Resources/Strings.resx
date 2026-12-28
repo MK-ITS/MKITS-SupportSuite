@@ -50,7 +50,7 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_StatusEnded" xml:space="preserve"><value>Session ended: {0}</value></data>
   <data name="Viewer_Error_CONSENT_DENIED" xml:space="preserve"><value>The customer denied the connection.</value></data>
   <data name="Viewer_Error_SESSION_ENDED" xml:space="preserve"><value>The session has ended.</value></data>
-  <data name="Viewer_Error_AUTH_FAILED" xml:space="preserve"><value>The link is no longer valid. Open the session again in the web interface.</value></data>
+  <data name="Viewer_Error_AUTH_FAILED" xml:space="preserve"><value>The link is no longer valid (it works once and for a minute). Click Open again.</value></data>
   <data name="Viewer_Error_RATE_LIMITED" xml:space="preserve"><value>Too many supporters are connected to this session.</value></data>
   <data name="Viewer_Error_KEY_EXCHANGE_FAILED" xml:space="preserve"><value>The encrypted connection could not be established.</value></data>
   <data name="Viewer_Error_DEVICE_SIGNATURE_INVALID" xml:space="preserve"><value>The device could not prove its identity. The connection was not established.</value></data>
