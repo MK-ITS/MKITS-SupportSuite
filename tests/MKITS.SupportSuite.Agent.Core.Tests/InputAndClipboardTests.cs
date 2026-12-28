@@ -163,6 +163,18 @@ public sealed class InputAndClipboardTests
         Assert.Equal("thanks", last.Payload.ChatMessage.Text);
     }
 
+    [Fact]
+    public async Task Chat_OnlySupportersWhoMayNotReadTheChat_KeepsTheMessage()
+    {
+        var chat = new ChatHandler(new RecordingPresenter());
+        _context.Permissions = MKITS.SupportSuite.Common.Protocol.ViewerPermissions.Files; // no "view": the chat channel is closed to it
+
+        Assert.False(await chat.SendAsync(_context, "Customer", "hello?", CancellationToken.None));
+        await chat.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+
+        Assert.Empty(_context.Sent);
+    }
+
     private Task Send(InputHandler input, SessionPayload payload) => input.HandleAsync(_context, "v1", payload, CancellationToken.None);
 
     private sealed class RecordingPresenter : IChatPresenter

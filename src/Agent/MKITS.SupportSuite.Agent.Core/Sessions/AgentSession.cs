@@ -134,6 +134,9 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
     public IReadOnlyCollection<string> ReadyViewerIds => _engine.ReadyViewerIds;
 
     /// <inheritdoc />
+    public IReadOnlyCollection<string> ReadyViewerIdsWith(Common.Protocol.ViewerPermissions required) => _engine.ReadyViewerIdsWith(required);
+
+    /// <inheritdoc />
     public Common.Protocol.ViewerPermissions PermissionsOf(string viewerId) => _engine.PermissionsOf(viewerId);
 
     /// <inheritdoc />
