@@ -17,12 +17,25 @@
             <StatusMessage Kind="error" Text="@_error" />
 
             <h2>@L["IpBans_Active"]</h2>
+            @if (_total > 0 || !string.IsNullOrWhiteSpace(_search))
+            {
+                <div class="form">
+                    <label for="ban-search">@L["IpBans_Search"]</label>
+                    <input id="ban-search" type="search" @bind="_search" @bind:event="onchange" @bind:after="SearchAsync" placeholder="203.0.113.7" maxlength="100" />
+                </div>
+            }
+
             @if (_bans.Count == 0)
             {
-                <p class="hint">@L["IpBans_NoBans"]</p>
+                <p class="hint">@(string.IsNullOrWhiteSpace(_search) ? L["IpBans_NoBans"] : L["IpBans_NoMatch"])</p>
             }
             else
             {
+                @if (_total > _bans.Count)
+                {
+                    <p class="hint">@L["IpBans_Shown", _bans.Count, _total]</p>
+                }
+
                 <table class="table">
                     <thead>
                         <tr>
@@ -114,7 +127,12 @@
 </AuthorizeView>
 
 @code {
+    /// <summary>Most bans shown at once: after an attack there can be thousands (search finds the others).</summary>
+    private const int MaxShown = 200;
+
     private IReadOnlyList<IpBan> _bans = [];
+    private int _total;
+    private string? _search;
     private IReadOnlyList<IpListEntry> _entries = [];
     private (IReadOnlyList<string> AllowList, IReadOnlyList<string> DenyList) _configured = ([], []);
     private Guid _actorId;
@@ -204,9 +222,13 @@
         _error = L[key];
     }
 
+    private Task SearchAsync() => LoadBansAsync();
+
+    private async Task LoadBansAsync() => (_bans, _total) = await BanService.FindActiveBansAsync(_search, MaxShown);
+
     private async Task ReloadAsync()
     {
-        _bans = await BanService.GetActiveBansAsync();
+        await LoadBansAsync();
         _entries = await BanService.GetListEntriesAsync();
         _configured = BanService.GetConfiguredLists();
     }

@@ -250,6 +250,35 @@ public sealed partial class IpBanService(
             .ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Active bans for the admin UI, newest first, at most <paramref name="limit"/>, and how many match in all – after an
+    /// attack there can be thousands, and the one a customer calls about must still be found. <paramref name="search"/>:
+    /// an IP address finds the bans whose network contains it (an IPv6 client is banned by its /64); other text is
+    /// looked for in the network and the reason.
+    /// </summary>
+    public async Task<(IReadOnlyList<IpBan> Bans, int Total)> FindActiveBansAsync(string? search, int limit, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+        IEnumerable<IpBan> matches = await GetActiveBansAsync(cancellationToken).ConfigureAwait(false);
+        var text = search?.Trim();
+        if (!string.IsNullOrEmpty(text))
+        {
+            if (IPAddress.TryParse(text, out var address))
+            {
+                var normalized = IpNetworks.Normalize(address);
+                matches = matches.Where(b => System.Net.IPNetwork.TryParse(b.Network, out var network) && network.Contains(normalized));
+            }
+            else
+            {
+                matches = matches.Where(b => b.Network.Contains(text, StringComparison.OrdinalIgnoreCase)
+                    || b.Reason.Contains(text, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        var all = matches.ToList();
+        return (all.Take(limit).ToList(), all.Count);
+    }
+
     /// <summary>Allow/deny entries managed in the admin UI.</summary>
     public async Task<IReadOnlyList<IpListEntry>> GetListEntriesAsync(CancellationToken cancellationToken = default)
     {

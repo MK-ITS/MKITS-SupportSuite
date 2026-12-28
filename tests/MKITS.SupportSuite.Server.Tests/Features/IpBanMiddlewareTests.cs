@@ -11,7 +11,7 @@ public sealed class IpBanMiddlewareTests(MkitsWebApplicationFactory factory)
     : IClassFixture<MkitsWebApplicationFactory>
 {
     [Fact]
-    public async Task BannedNetwork_GetsBare403_OthersPass()
+    public async Task BannedNetwork_GetsBare403_OthersPass() // without Accept: text/html (agents, API calls)
     {
         using var client = factory.CreateClient();
         var service = factory.Services.GetRequiredService<IpBanService>();
@@ -24,6 +24,37 @@ public sealed class IpBanMiddlewareTests(MkitsWebApplicationFactory factory)
         Assert.Empty(await banned.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.OK, other.StatusCode);
     }
+
+    [Fact]
+    public async Task BannedBrowser_GetsAPageWithItsAddress_InItsLanguage()
+    {
+        using var client = factory.CreateClient();
+        var service = factory.Services.GetRequiredService<IpBanService>();
+        await service.CreateBanAsync("198.51.100.0/24", "secret reason", TimeSpan.FromHours(1), createdByUserId: null);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/", UriKind.Relative));
+        request.Headers.Add(MkitsWebApplicationFactory.TestRemoteIpHeader, "198.51.100.43");
+        request.Headers.Add("Accept", "text/html,application/xhtml+xml");
+        request.Headers.Add("Accept-Language", "fr;q=0.9, de-DE;q=0.8, en;q=0.5");
+        using var response = await client.SendAsync(request);
+        var page = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("198.51.100.43", page, StringComparison.Ordinal);
+        Assert.Contains("Zugriff gesperrt", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret reason", page, StringComparison.Ordinal); // no ban details
+    }
+
+    [Theory]
+    [InlineData("", "en")]
+    [InlineData("de-DE,de;q=0.9,en;q=0.8", "de")]
+    [InlineData("en-US,en;q=0.9,de;q=0.8", "en")]
+    [InlineData("fr-FR, de;q=0.5", "de")]
+    [InlineData("de;q=0, en;q=0.1", "en")]
+    [InlineData("not a header", "en")]
+    public void CultureFor_TakesTheFirstSupportedLanguage(string acceptLanguage, string expected) =>
+        Assert.Equal(expected, IpBanMiddleware.CultureFor(acceptLanguage).Name);
 
     [Fact]
     public async Task ForwardedForHeader_FromUntrustedClient_IsIgnored()
