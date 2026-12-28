@@ -30,6 +30,30 @@ public sealed class ScreenCaptureTests
     }
 
     [Fact]
+    public void CaptureStream_SizeTheEncoderRefuses_GetsJpegAfterAFewTries()
+    {
+        var created = 0;
+        using var source = new DesktopScreenSource([new FakeGrabber(succeed: true)], () => [Monitor1], (_, _, _) =>
+        {
+            created++;
+            throw new System.Runtime.InteropServices.COMException("MF_E_INVALIDMEDIATYPE"); // e.g. wider than 4096
+        });
+
+        // Refused a few times in a row: nothing yet (the streamer asks again with a keyframe).
+        for (var i = 0; i < DesktopScreenSource.MaxEncoderRefusals; i++)
+        {
+            Assert.Null(source.CaptureStream(1, "v1", VideoCodec.H264, 60, keyframe: true, CancellationToken.None));
+        }
+
+        // Then this size gets JPEG – without trying the encoder again.
+        var frame = source.CaptureStream(1, "v1", VideoCodec.H264, 60, keyframe: true, CancellationToken.None);
+        Assert.NotNull(frame);
+        Assert.Equal(VideoCodec.Jpeg, frame.Codec);
+        Assert.Equal([0xFF, 0xD8], frame.Data.Take(2));
+        Assert.Equal(DesktopScreenSource.MaxEncoderRefusals, created);
+    }
+
+    [Fact]
     public void Capture_NoGrabberOrUnknownMonitor_ReturnsNull()
     {
         var grabber = new FakeGrabber(succeed: false);

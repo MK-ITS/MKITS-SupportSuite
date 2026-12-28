@@ -24,6 +24,13 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
     private readonly Func<IReadOnlyList<DesktopDisplay>> _displays;
     private readonly Dictionary<uint, FrameBuffer> _frames = [];
     private readonly Dictionary<string, (H264Encoder Encoder, int Quality)> _encoders = new(StringComparer.Ordinal);
+    private readonly Func<int, int, int, H264Encoder> _createEncoder;
+
+    /// <summary>
+    /// Image sizes the encoder refused <see cref="MaxEncoderRefusals"/> times in a row (e.g. a 5120×1440 monitor: wider
+    /// than Windows' H.264 encoder supports). Streams of these sizes get JPEG – before, they stayed black.
+    /// </summary>
+    private readonly Dictionary<(int Width, int Height), int> _refusals = [];
     private readonly Lock _gate = new();
     private bool _disposed;
 
@@ -34,11 +41,17 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
 
     /// <param name="grabbers">Capture methods, preferred first.</param>
     /// <param name="displays">The monitors (internal for tests).</param>
-    internal DesktopScreenSource(IReadOnlyList<IDesktopGrabber> grabbers, Func<IReadOnlyList<DesktopDisplay>> displays)
+    /// <param name="createEncoder">Creates an H.264 encoder (width, height, bitrate; tests pass their own).</param>
+    internal DesktopScreenSource(
+        IReadOnlyList<IDesktopGrabber> grabbers, Func<IReadOnlyList<DesktopDisplay>> displays, Func<int, int, int, H264Encoder>? createEncoder = null)
     {
         _grabbers = grabbers;
         _displays = displays;
+        _createEncoder = createEncoder ?? ((width, height, bitrate) => new H264Encoder(width, height, bitrate));
     }
+
+    /// <summary>Refusals in a row after which an image size counts as one the encoder cannot do.</summary>
+    internal const int MaxEncoderRefusals = 3;
 
     public IReadOnlyCollection<VideoCodec> StreamCodecs => H264Encoder.IsAvailable ? [VideoCodec.H264] : [];
 
@@ -48,16 +61,7 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
     {
         lock (_gate)
         {
-            if (Grab(monitorId) is not { } frame)
-            {
-                return null;
-            }
-
-            using var stream = new MemoryStream();
-            using var parameters = new EncoderParameters(1);
-            parameters.Param[0] = new EncoderParameter(Encoder.Quality, (long)Math.Clamp(quality, 1, 100));
-            frame.Bitmap.Save(stream, JpegCodec, parameters);
-            return new EncodedFrame(VideoCodec.Jpeg, frame.Width, frame.Height, stream.ToArray(), Keyframe: true);
+            return Grab(monitorId) is { } frame ? Jpeg(frame, quality) : null;
         }
     }
 
@@ -82,6 +86,12 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
                 return null;
             }
 
+            if (_refusals.GetValueOrDefault((width, height)) >= MaxEncoderRefusals)
+            {
+                ReleaseStream(streamKey);
+                return Jpeg(frame, quality); // the viewer draws JPEG frames on an H.264 stream too
+            }
+
             try
             {
                 // A new encoder starts with a keyframe: used for keyframe requests and size or quality changes.
@@ -89,7 +99,21 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
                     || current.Encoder.Height != height || current.Quality != quality)
                 {
                     ReleaseStream(streamKey);
-                    current = (new H264Encoder(width, height, Bitrate(width, height, quality)), quality);
+                    H264Encoder encoder;
+                    try
+                    {
+                        encoder = _createEncoder(width, height, Bitrate(width, height, quality));
+                    }
+                    catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
+                    {
+                        // Refused at the start (a size the encoder does not support, or briefly no resources): once
+                        // too often in a row for this size, it gets JPEG; until then the streamer asks again.
+                        _refusals[(width, height)] = _refusals.GetValueOrDefault((width, height)) + 1;
+                        return null;
+                    }
+
+                    _refusals.Remove((width, height));
+                    current = (encoder, quality);
                     _encoders[streamKey] = current;
                 }
 
@@ -103,6 +127,15 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
                 return null;
             }
         }
+    }
+
+    private static EncodedFrame Jpeg(FrameBuffer frame, int quality)
+    {
+        using var stream = new MemoryStream();
+        using var parameters = new EncoderParameters(1);
+        parameters.Param[0] = new EncoderParameter(Encoder.Quality, (long)Math.Clamp(quality, 1, 100));
+        frame.Bitmap.Save(stream, JpegCodec, parameters);
+        return new EncodedFrame(VideoCodec.Jpeg, frame.Width, frame.Height, stream.ToArray(), Keyframe: true);
     }
 
     public void ReleaseStream(string streamKey)

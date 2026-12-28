@@ -31,7 +31,9 @@ public interface IScreenSource
     /// <summary>
     /// Captures and encodes the next frame of a continuous stream (e.g. H.264): one encoder per <paramref name="streamKey"/>,
     /// frames depend on the previous ones, <paramref name="keyframe"/> forces a self-contained frame. <c>null</c> if
-    /// nothing could be captured. The capture stays in the process that captures (no raw frames cross process borders).
+    /// nothing could be captured. A JPEG frame instead: an image the encoder cannot do (e.g. too wide) – viewers draw
+    /// it, and the stream continues with a keyframe once encoding works again. The capture stays in the process that
+    /// captures (no raw frames cross process borders).
     /// </summary>
     EncodedFrame? CaptureStream(uint monitorId, string streamKey, VideoCodec codec, int quality, bool keyframe, CancellationToken cancellationToken) => null;
 
@@ -311,6 +313,18 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
                     }
 
                     continue;
+                }
+
+                // JPEG in place of the stream (an image the encoder cannot do): unchanged images are not sent again, and
+                // once encoding works again the stream starts with a keyframe (the viewer's decoder missed it all).
+                if (frame.Codec == VideoCodec.Jpeg)
+                {
+                    var send = viewer.ShouldSend(SHA256.HashData(frame.Data), now);
+                    viewer.ForceNextFrame();
+                    if (!send)
+                    {
+                        continue;
+                    }
                 }
             }
             else
