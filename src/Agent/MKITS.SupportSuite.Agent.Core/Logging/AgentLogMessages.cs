@@ -20,6 +20,9 @@ internal static partial class AgentLogMessages
     [LoggerMessage(Level = LogLevel.Warning, Message = "The server refused the connection: {Code}")]
     public static partial void ServerRefused(this ILogger logger, string code);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The connection to {Endpoint} ended before the server answered")]
+    public static partial void HandshakeDropped(this ILogger logger, Uri endpoint);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Connection lost; reconnecting in {Delay}")]
     public static partial void Reconnecting(this ILogger logger, TimeSpan delay);
 

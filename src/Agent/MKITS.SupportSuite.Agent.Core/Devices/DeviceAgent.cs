@@ -243,7 +243,7 @@ public sealed class DeviceAgent : IAsyncDisposable
             var result = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
             return result?.AuthResult is { Ok: true } auth && Guid.TryParse(auth.PeerId, out var deviceId)
                 ? (deviceId, null)
-                : (null, result?.Error?.Code ?? ErrorCodes.Internal);
+                : (null, result is null ? ConnectionErrors.ServerUnreachable : result.Error?.Code ?? ErrorCodes.Internal);
         }
     }
 
@@ -274,7 +274,7 @@ public sealed class DeviceAgent : IAsyncDisposable
         if (result?.AuthResult is not { Ok: true })
         {
             await socket.DisposeAsync().ConfigureAwait(false);
-            return result?.Error?.Code ?? ErrorCodes.Internal;
+            return result is null ? ConnectionErrors.ServerUnreachable : result.Error?.Code ?? ErrorCodes.Internal;
         }
 
         _engine!.Attach(socket);
@@ -322,12 +322,21 @@ public sealed class DeviceAgent : IAsyncDisposable
             },
         }, cancellationToken).ConfigureAwait(false);
 
+        // No frame at all is a dropped connection, not the server's answer: logged as "refused: PROTOCOL_MISMATCH" it sent
+        // admins looking for a version problem.
         var ack = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
         if (ack?.BodyCase != Frame.BodyOneofCase.HelloAck)
         {
             await socket.DisposeAsync().ConfigureAwait(false);
-            _log.ServerRefused(ack?.Error?.Code ?? ErrorCodes.ProtocolMismatch);
-            return (null, null, ack?.Error?.Code ?? ErrorCodes.ProtocolMismatch);
+            if (ack is null)
+            {
+                _log.HandshakeDropped(_options.AgentEndpoint);
+                return (null, null, ConnectionErrors.ServerUnreachable);
+            }
+
+            var error = ack.Error?.Code ?? ErrorCodes.ProtocolMismatch;
+            _log.ServerRefused(error);
+            return (null, null, error);
         }
 
         return (socket, ack.HelloAck, null);

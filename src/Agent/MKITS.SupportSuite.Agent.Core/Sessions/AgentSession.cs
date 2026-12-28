@@ -193,7 +193,13 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
         if (ack?.BodyCase != Frame.BodyOneofCase.HelloAck)
         {
             await socket.DisposeAsync().ConfigureAwait(false);
-            return ack is null ? ConnectionErrors.ServerUnreachable : ack.Error?.Code ?? ErrorCodes.ProtocolMismatch;
+            if (ack is null)
+            {
+                _log.HandshakeDropped(_options.AgentEndpoint);
+                return ConnectionErrors.ServerUnreachable;
+            }
+
+            return ack.Error?.Code ?? ErrorCodes.ProtocolMismatch;
         }
 
         var authenticate = resume
@@ -205,7 +211,13 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
         if (result?.BodyCase != Frame.BodyOneofCase.AuthResult || !result.AuthResult.Ok)
         {
             await socket.DisposeAsync().ConfigureAwait(false);
-            return result is null ? ConnectionErrors.ServerUnreachable : result.Error?.Code ?? ErrorCodes.AuthFailed;
+            if (result is null)
+            {
+                _log.HandshakeDropped(_options.AgentEndpoint);
+                return ConnectionErrors.ServerUnreachable;
+            }
+
+            return result.Error?.Code ?? ErrorCodes.AuthFailed;
         }
 
         _resumeToken = result.AuthResult.ResumeToken;
