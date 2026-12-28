@@ -93,6 +93,9 @@ public sealed class FakeScreenSource : IScreenSource
 
     public List<string> Released { get; } = [];
 
+    /// <summary>The stream answers with JPEG (an image its encoder cannot do).</summary>
+    public bool StreamAsJpeg { get; set; }
+
     public IReadOnlyCollection<VideoCodec> StreamCodecs => Streams;
 
     public EncodedFrame? CaptureStream(uint monitorId, string streamKey, VideoCodec codec, int quality, bool keyframe, CancellationToken cancellationToken)
@@ -104,7 +107,9 @@ public sealed class FakeScreenSource : IScreenSource
         }
 
         var monitor = Monitors.Single(m => m.Id == monitorId);
-        return new EncodedFrame(codec, monitor.Width, monitor.Height, [Content, (byte)monitorId], keyframe);
+        return StreamAsJpeg
+            ? new EncodedFrame(VideoCodec.Jpeg, monitor.Width, monitor.Height, [Content, (byte)monitorId], Keyframe: true)
+            : new EncodedFrame(codec, monitor.Width, monitor.Height, [Content, (byte)monitorId], keyframe);
     }
 
     public void ReleaseStream(string streamKey) => Released.Add(streamKey);

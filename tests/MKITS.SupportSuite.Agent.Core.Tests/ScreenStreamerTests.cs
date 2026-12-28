@@ -268,6 +268,31 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task H264Viewer_ImageTheEncoderCannotDo_GetsJpeg_WithoutRepeats_ThenTheStreamAgain()
+    {
+        _screen.Streams.Add(VideoCodec.H264);
+        _screen.StreamAsJpeg = true; // e.g. a 5120×1440 monitor: wider than the encoder supports
+        await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await AcceptAsync("v1", VideoCodec.H264, VideoCodec.Jpeg);
+
+        await TickAsync();
+        await Ack("v1");
+        await TickAsync(); // unchanged image: not sent again, as for a JPEG viewer
+        Assert.Equal(VideoCodec.Jpeg, Assert.Single(_context.Frames("v1")).Codec);
+
+        _screen.Content++;
+        await TickAsync();
+        Assert.Equal(2, _context.Frames("v1").Count);
+
+        _screen.StreamAsJpeg = false; // e.g. a smaller monitor selected
+        await Ack("v1");
+        _screen.Content++;
+        await TickAsync();
+        var resumed = _context.Frames("v1")[^1];
+        Assert.Equal((VideoCodec.H264, true), (resumed.Codec, resumed.Keyframe)); // the decoder starts afresh
+    }
+
+    [Fact]
     public async Task H264_NotOfferedBySource_FallsBackToJpeg_AndStreamsAreReleased()
     {
         await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
