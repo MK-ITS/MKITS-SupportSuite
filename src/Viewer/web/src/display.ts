@@ -122,6 +122,8 @@ export class RemoteDisplay {
   private h264: H264Stream | null = null;
   private lastSequence = 0n;
   private codecs: VideoCodec[] = [];
+  /** Set once this browser failed the agent's H.264 stream: JPEG for the rest of the page, reconnects included. */
+  private h264Unusable = false;
   private started = false;
   private quality = qualityFor("balanced");
   private readonly held = new HeldInput();
@@ -159,7 +161,7 @@ export class RemoteDisplay {
    * Called once the end-to-end keys exist.
    */
   async startStreaming(): Promise<void> {
-    this.codecs = this.decoders && (await supportsH264()) ? [VideoCodec.H264, VideoCodec.JPEG] : [];
+    this.codecs = this.decoders && !this.h264Unusable && (await supportsH264()) ? [VideoCodec.H264, VideoCodec.JPEG] : [];
     this.started = true;
     this.sendQuality();
   }
@@ -210,6 +212,7 @@ export class RemoteDisplay {
    * broken hardware decoder): ask for JPEG for the rest of the session instead of showing a black screen.
    */
   private fallBackToJpeg(): void {
+    this.h264Unusable = true; // the baseline probe in startStreaming() would say yes again after a reconnect
     this.codecs = [];
     this.h264?.close();
     this.h264 = null;
