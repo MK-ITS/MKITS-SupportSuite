@@ -22,6 +22,7 @@
   <data name="Error_CODE_EXPIRED" xml:space="preserve"><value>Der Sitzungscode ist abgelaufen. Bitte fragen Sie Ihren Supporter nach einem neuen Code – Sie können ihn gleich hier eingeben, ohne das Programm erneut herunterzuladen.</value></data>
   <data name="Error_IP_BLOCKED" xml:space="preserve"><value>Ihre Netzwerkadresse ist vom Server gesperrt.</value></data>
   <data name="Error_PROTOCOL_MISMATCH" xml:space="preserve"><value>Diese Client-Version passt nicht zum Server. Bitte laden Sie ihn erneut herunter.</value></data>
+  <data name="Error_Unexpected" xml:space="preserve"><value>Etwas Unerwartetes ist schiefgegangen ({0}). Das Programm läuft weiter – funktioniert etwas nicht mehr, schließen Sie es und starten Sie es erneut.</value></data>
   <data name="Error_Generic" xml:space="preserve"><value>Die Verbindung zum Server ist fehlgeschlagen ({0}).</value></data>
   <data name="Supporters" xml:space="preserve"><value>Verbunden: {0}</value></data>
   <data name="SecurityCode" xml:space="preserve"><value>Sicherheitscode für {0}: {1}</value></data>
