@@ -31,6 +31,7 @@
   <data name="EndSession" xml:space="preserve"><value>End session</value></data>
   <data name="Chat_Send" xml:space="preserve"><value>Send</value></data>
   <data name="Chat_You" xml:space="preserve"><value>You</value></data>
+  <data name="Chat_Pending" xml:space="preserve"><value>No supporter is connected right now – your message will be delivered as soon as one is.</value></data>
   <data name="Consent_Title" xml:space="preserve"><value>Allow remote support?</value></data>
   <data name="Consent_Text" xml:space="preserve"><value>{0} wants to connect to this computer.
 

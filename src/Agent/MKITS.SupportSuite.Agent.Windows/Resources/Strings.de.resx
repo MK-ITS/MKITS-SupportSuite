@@ -31,6 +31,7 @@
   <data name="EndSession" xml:space="preserve"><value>Sitzung beenden</value></data>
   <data name="Chat_Send" xml:space="preserve"><value>Senden</value></data>
   <data name="Chat_You" xml:space="preserve"><value>Sie</value></data>
+  <data name="Chat_Pending" xml:space="preserve"><value>Gerade ist kein Supporter verbunden – Ihre Nachricht wird zugestellt, sobald einer verbunden ist.</value></data>
   <data name="Consent_Title" xml:space="preserve"><value>Fernwartung erlauben?</value></data>
   <data name="Consent_Text" xml:space="preserve"><value>{0} möchte sich mit diesem Computer verbinden.
 
