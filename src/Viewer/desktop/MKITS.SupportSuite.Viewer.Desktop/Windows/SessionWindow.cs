@@ -283,8 +283,8 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         _fileSend.IsEnabled = false;
         _clipboardSend.IsEnabled = false;
 
-        // Lost or unreachable (not ended, not refused): the link's ticket is used up – offer to open it anew.
-        _reopen.IsVisible = result.ErrorCode is ViewerErrors.ConnectionLost or ViewerErrors.ConnectionFailed;
+        // Lost, unreachable or the link expired (not ended, not denied): offer to open it anew with a fresh ticket.
+        _reopen.IsVisible = ViewerErrors.OffersReopen(result.ErrorCode);
     }
 
     /// <summary>

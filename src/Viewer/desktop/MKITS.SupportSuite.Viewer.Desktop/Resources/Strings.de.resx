@@ -50,7 +50,7 @@ Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Se
   <data name="Viewer_StatusEnded" xml:space="preserve"><value>Sitzung beendet: {0}</value></data>
   <data name="Viewer_Error_CONSENT_DENIED" xml:space="preserve"><value>Der Kunde hat die Verbindung abgelehnt.</value></data>
   <data name="Viewer_Error_SESSION_ENDED" xml:space="preserve"><value>Die Sitzung wurde beendet.</value></data>
-  <data name="Viewer_Error_AUTH_FAILED" xml:space="preserve"><value>Der Link ist nicht mehr gültig. Öffnen Sie die Sitzung erneut in der Weboberfläche.</value></data>
+  <data name="Viewer_Error_AUTH_FAILED" xml:space="preserve"><value>Der Link ist nicht mehr gültig (er gilt einmal und eine Minute lang). Klicken Sie auf Erneut öffnen.</value></data>
   <data name="Viewer_Error_RATE_LIMITED" xml:space="preserve"><value>Mit dieser Sitzung sind zu viele Supporter verbunden.</value></data>
   <data name="Viewer_Error_KEY_EXCHANGE_FAILED" xml:space="preserve"><value>Die verschlüsselte Verbindung konnte nicht aufgebaut werden.</value></data>
   <data name="Viewer_Error_DEVICE_SIGNATURE_INVALID" xml:space="preserve"><value>Das Gerät konnte seine Identität nicht nachweisen. Die Verbindung wurde nicht aufgebaut.</value></data>

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using MKITS.SupportSuite.Common.Protocol;
+
 namespace MKITS.SupportSuite.Viewer.Core.Sessions;
 
 /// <summary>
@@ -20,6 +22,15 @@ public static class ViewerErrors
 
     /// <summary>The agent's ephemeral key was unusable.</summary>
     public const string KeyExchangeFailed = "KEY_EXCHANGE_FAILED";
+
+    /// <summary>
+    /// Whether opening the session again from the browser can help: the connection was lost or never made, or the
+    /// link's one-time ticket was refused (<c>AUTH_FAILED</c>) – it lives a minute, and the browser's "open the app?"
+    /// question, a slow first start or the trust question for a new server can take longer. The browser holds the
+    /// sign-in and gets a fresh ticket.
+    /// </summary>
+    public static bool OffersReopen(string? errorCode) =>
+        errorCode is ConnectionLost or ConnectionFailed or ErrorCodes.AuthFailed;
 }
 
 /// <summary>Why <see cref="ViewerSession.RunAsync"/> returned.</summary>
