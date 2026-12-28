@@ -43,7 +43,12 @@ public sealed class ConsoleLineReaderTests : IDisposable
         Assert.Equal("12345678", await first.WaitAsync(Timeout));
 
         _typed.Add("y"); // typed between questions: it belongs to none
-        await Task.Delay(200);
+        while (_typed.Count > 0)
+        {
+            await Task.Delay(10); // the reader thread took it ...
+        }
+
+        await Task.Delay(300); // ... and handed it on
 
         var next = _reader.ReadLineAsync(CancellationToken.None);
         _typed.Add("n");
