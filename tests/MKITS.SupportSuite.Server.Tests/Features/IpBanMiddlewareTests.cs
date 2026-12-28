@@ -56,6 +56,16 @@ public sealed class IpBanMiddlewareTests(MkitsWebApplicationFactory factory)
     public void CultureFor_TakesTheFirstSupportedLanguage(string acceptLanguage, string expected) =>
         Assert.Equal(expected, IpBanMiddleware.CultureFor(acceptLanguage).Name);
 
+    [Theory]
+    [InlineData("text/html,application/xhtml+xml,*/*;q=0.8", true)]
+    [InlineData("TEXT/HTML", true)]
+    [InlineData("text/html;q=0, application/json", false)] // explicitly refused
+    [InlineData("application/json", false)]
+    [InlineData("text/htmlx", false)]
+    [InlineData("", false)]
+    public void AcceptsHtml_OnlyWithAcceptedTextHtml(string accept, bool expected) =>
+        Assert.Equal(expected, IpBanMiddleware.AcceptsHtml(accept));
+
     [Fact]
     public async Task ForwardedForHeader_FromUntrustedClient_IsIgnored()
     {

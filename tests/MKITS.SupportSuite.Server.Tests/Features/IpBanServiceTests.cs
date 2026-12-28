@@ -155,6 +155,8 @@ public sealed class IpBanServiceTests : IDisposable
 
         // Other text: network or reason.
         Assert.Equal("192.0.2.0/24", Assert.Single((await _service.FindActiveBansAsync("PRINTER", 10)).Bans).Network);
+        Assert.Equal(30, (await _service.FindActiveBansAsync("198.51.100.", 10)).Total);
+        Assert.Equal(0, (await _service.FindActiveBansAsync("%", 10)).Total); // taken literally, not as a wildcard
         Assert.Equal(0, (await _service.FindActiveBansAsync("203.0.113.1", 10)).Total);
     }
 

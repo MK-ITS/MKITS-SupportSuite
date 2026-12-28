@@ -259,24 +259,36 @@ public sealed partial class IpBanService(
     public async Task<(IReadOnlyList<IpBan> Bans, int Total)> FindActiveBansAsync(string? search, int limit, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
-        IEnumerable<IpBan> matches = await GetActiveBansAsync(cancellationToken).ConfigureAwait(false);
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var now = timeProvider.GetUtcNow();
+        var active = db.IpBans.AsNoTracking().Where(b => b.LiftedAt == null && (b.ExpiresAt == null || b.ExpiresAt > now));
         var text = search?.Trim();
-        if (!string.IsNullOrEmpty(text))
+
+        if (!string.IsNullOrEmpty(text) && IPAddress.TryParse(text, out var address))
         {
-            if (IPAddress.TryParse(text, out var address))
-            {
-                var normalized = IpNetworks.Normalize(address);
-                matches = matches.Where(b => System.Net.IPNetwork.TryParse(b.Network, out var network) && network.Contains(normalized));
-            }
-            else
-            {
-                matches = matches.Where(b => b.Network.Contains(text, StringComparison.OrdinalIgnoreCase)
-                    || b.Reason.Contains(text, StringComparison.OrdinalIgnoreCase));
-            }
+            // Containment cannot be expressed in SQL on the stored text: only the networks are read, then the matches.
+            var normalized = IpNetworks.Normalize(address);
+            var networks = await active.Select(b => new { b.Id, b.Network, b.CreatedAt }).ToListAsync(cancellationToken).ConfigureAwait(false);
+            var matches = networks
+                .Where(b => System.Net.IPNetwork.TryParse(b.Network, out var network) && network.Contains(normalized))
+                .OrderByDescending(b => b.CreatedAt)
+                .Select(b => b.Id)
+                .ToList();
+            var shown = matches.Take(limit).ToList();
+            var bans = await active.Where(b => shown.Contains(b.Id)).ToListAsync(cancellationToken).ConfigureAwait(false);
+            return (bans.OrderByDescending(b => b.CreatedAt).ToList(), matches.Count);
         }
 
-        var all = matches.ToList();
-        return (all.Take(limit).ToList(), all.Count);
+        if (!string.IsNullOrEmpty(text))
+        {
+            // LIKE is case-insensitive for ASCII in SQLite; the user's % and _ are taken literally.
+            var pattern = "%" + text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
+            active = active.Where(b => EF.Functions.Like(b.Network, pattern, "\\") || EF.Functions.Like(b.Reason, pattern, "\\"));
+        }
+
+        var total = await active.CountAsync(cancellationToken).ConfigureAwait(false);
+        var page = await active.OrderByDescending(b => b.CreatedAt).Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return (page, total);
     }
 
     /// <summary>Allow/deny entries managed in the admin UI.</summary>

@@ -39,7 +39,12 @@ public sealed class IpBanMiddleware(RequestDelegate next, IpBanService ipBanServ
     private static bool WantsPage(HttpRequest request) =>
         HttpMethods.IsGet(request.Method)
         && !request.HttpContext.WebSockets.IsWebSocketRequest
-        && request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase);
+        && AcceptsHtml(request.Headers.Accept.ToString());
+
+    /// <summary>Whether an <c>Accept</c> header lists <c>text/html</c> with a quality above zero.</summary>
+    internal static bool AcceptsHtml(string accept) =>
+        MediaTypeHeaderValue.TryParseList([accept], out var types)
+        && types.Any(t => t.MediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase) && t.Quality != 0);
 
     private Task WritePageAsync(HttpContext context, IPAddress address)
     {

@@ -121,7 +121,7 @@
   <data name="IpBans_Active" xml:space="preserve"><value>Aktive Sperren</value></data>
   <data name="IpBans_NoBans" xml:space="preserve"><value>Keine aktiven Sperren.</value></data>
   <data name="Blocked_Title" xml:space="preserve"><value>Zugriff gesperrt</value></data>
-  <data name="Blocked_Text" xml:space="preserve"><value>Von Ihrer Adresse {0} kamen zu viele Fehlversuche, deshalb ist der Zugriff von ihr eine Zeit lang gesperrt. Wenn Sie jetzt Zugriff brauchen, nennen Sie diese Adresse dem Administrator dieses Servers.</value></data>
+  <data name="Blocked_Text" xml:space="preserve"><value>Der Zugriff von Ihrer Adresse {0} ist gesperrt. Wenn Sie Zugriff brauchen, nennen Sie diese Adresse dem Administrator dieses Servers.</value></data>
   <data name="IpBans_Search" xml:space="preserve"><value>Sperre suchen (IP-Adresse oder Text)</value></data>
   <data name="IpBans_Shown" xml:space="preserve"><value>{0} von {1} Sperren angezeigt, neueste zuerst – suchen Sie nach der Adresse, um eine bestimmte zu finden.</value></data>
   <data name="IpBans_NoMatch" xml:space="preserve"><value>Keine aktive Sperre passt.</value></data>
