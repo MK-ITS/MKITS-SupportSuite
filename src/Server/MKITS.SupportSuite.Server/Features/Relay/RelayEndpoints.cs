@@ -22,6 +22,7 @@ public static class RelaySetup
         services.AddSingleton<RelayConnectionHandler>();
         services.AddSingleton<DeviceSessionLauncher>();
         services.AddHostedService<RelayMaintenance>();
+        services.AddHostedService<RelayShutdown>();
         return services;
     }
 

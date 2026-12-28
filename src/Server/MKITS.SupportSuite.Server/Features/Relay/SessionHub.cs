@@ -554,6 +554,32 @@ public sealed partial class SessionHub : IDisposable
         }
     }
 
+    /// <summary>
+    /// At shutdown (a restart or an update): ends every live session as <c>server_restart</c>, telling its agent and
+    /// viewers, and closes the idle device connections. Without it the peers only saw the connection drop: viewers tried
+    /// to reconnect for minutes, ad-hoc clients tried to resume into a session the next start marks ended, recordings
+    /// were not finalized, and the open WebSockets held the shutdown until Docker killed the server.
+    /// </summary>
+    public async Task ShutdownAsync(CancellationToken cancellationToken)
+    {
+        foreach (var live in _sessions.Values.ToList())
+        {
+            try
+            {
+                await EndAsync(live, SessionEndReasons.ServerRestart, AuditActorType.System, null, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogShutdownEndFailed(_logger, ex, live.Id); // the next start marks it ended
+            }
+        }
+
+        foreach (var device in _devices.Values)
+        {
+            device.Connection.Complete(); // the agents reconnect once the server is back
+        }
+    }
+
     /// <summary>Heartbeat for devices that are online but in no session (those in a session are handled above).</summary>
     public void TickIdleDevices()
     {
@@ -1162,6 +1188,9 @@ public sealed partial class SessionHub : IDisposable
     internal static Frame ErrorFrame(string code, string detail) => new() { Error = new Error { Code = code, Detail = detail } };
 
     private static byte[] HashToken(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Session {SessionId} could not be ended at shutdown; the next start marks it ended")]
+    private static partial void LogShutdownEndFailed(ILogger logger, Exception exception, Guid sessionId);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The recording of session {SessionId} could not be finalized (size and end are missing)")]
     private static partial void LogRecordingCompleteFailed(ILogger logger, Exception exception, string sessionId);
