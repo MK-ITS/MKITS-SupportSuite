@@ -47,6 +47,19 @@ public sealed class AdHocClientFileNameTests
     }
 
     [Fact]
+    public void TryParse_OverlongOrHostileNames_ReturnNull_WithoutThrowing()
+    {
+        // Parsing runs first thing in the client: it must never throw (it once timed out on a loaded CI runner).
+        var longHost = new string('a', 300);
+        Assert.Null(AdHocClientFileName.TryParse($"MKITS-Support_{longHost}.example.com_12345678.exe"));
+        Assert.Null(AdHocClientFileName.TryParse("MKITS-Support_" + string.Concat(Enumerable.Repeat("a.", 120)) + "_x"));
+
+        // The longest name that still fits: parsed as before.
+        var host = string.Join('.', Enumerable.Repeat(new string('h', 50), 4)) + ".example.com";
+        Assert.Equal(new AdHocClientTarget(host, null, "12345678"), AdHocClientFileName.TryParse($"MKITS-Support_{host}_12345678.exe"));
+    }
+
+    [Fact]
     public void BuildThenParse_RoundTrips()
     {
         var name = AdHocClientFileName.Build("support.example.com", 8443, "87654321", ".exe");
