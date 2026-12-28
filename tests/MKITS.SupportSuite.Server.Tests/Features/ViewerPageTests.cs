@@ -39,7 +39,7 @@ public sealed class ViewerPageTests
     public void TextKeys_CoverEveryErrorAViewerCanReceive()
     {
         // Codes only an agent receives (session codes, its own reconnect, recording) need no viewer text.
-        string[] agentOnly = [ErrorCodes.CodeInvalid, ErrorCodes.CodeExpired, ErrorCodes.Superseded, ErrorCodes.RecordingUnsupported];
+        string[] agentOnly = [ErrorCodes.CodeInvalid, ErrorCodes.CodeExpired, ErrorCodes.CodeUsed, ErrorCodes.Superseded, ErrorCodes.RecordingUnsupported];
         var codes = typeof(ErrorCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
             .Where(f => f.IsLiteral)
             .Select(f => (string)f.GetRawConstantValue()!)

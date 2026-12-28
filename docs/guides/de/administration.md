@@ -153,7 +153,7 @@ Die Schritt-für-Schritt-Anleitungen für den Alltag sind das [Handbuch für Sup
 
 ### 7.1 IP-Sperren
 
-Fehlgeschlagene Anmeldungen, falsche 2FA-Codes, falsche Sitzungscodes, unbekannte Registrierungs-Tokens und ungültige Gerätesignaturen werden je IP-Adresse gezählt (IPv6 je /64-Netz). Standard: **5 Fehlversuche innerhalb von 10 Minuten → 7 Tage gesperrt.** Eine Sperre blockiert alles von dieser Adresse – auch die installierten Agents und Supporter dahinter.
+Fehlgeschlagene Anmeldungen, falsche 2FA-Codes, falsche Sitzungscodes (nicht ein bereits verwendeter Code – ein Kunde, der den Client zweimal startet oder den Code erneut eingibt, erhält stattdessen einen Hinweis), unbekannte Registrierungs-Tokens und ungültige Gerätesignaturen werden je IP-Adresse gezählt (IPv6 je /64-Netz). Standard: **5 Fehlversuche innerhalb von 10 Minuten → 7 Tage gesperrt.** Eine Sperre blockiert alles von dieser Adresse – auch die installierten Agents und Supporter dahinter.
 
 Ein echter Registrierungs-Token, der abgelaufen, widerrufen oder aufgebraucht ist, wird **ohne Zählung** abgewiesen: Eine Verteilung, die nach dem Widerruf ihres Tokens weiterläuft (eine Intune-Zuweisung, ein GPO-Startskript auf neuen Computern), würde sonst nach fünf Geräten das Büro Ihres Kunden sperren. Das Server-Log nennt den Token und seine Gruppe (*Enrollment from … refused: enrollment token … is revoked*); erstellen Sie einen neuen Token, wenn diese Geräte sich registrieren sollen.
 

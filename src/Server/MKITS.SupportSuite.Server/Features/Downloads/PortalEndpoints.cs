@@ -123,7 +123,12 @@ public static class PortalEndpoints
         var check = await sessions.CheckCodeAsync(code, context.Connection.RemoteIpAddress, context.RequestAborted).ConfigureAwait(false);
         if (check != CodeCheckResult.Valid)
         {
-            return Results.Redirect(check == CodeCheckResult.Expired ? "/?error=expired" : "/?error=invalid");
+            return Results.Redirect(check switch
+            {
+                CodeCheckResult.Expired => "/?error=expired",
+                CodeCheckResult.Used => "/?error=used",
+                _ => "/?error=invalid",
+            });
         }
 
         if (catalog.Get(clientPlatform) is not { } client)

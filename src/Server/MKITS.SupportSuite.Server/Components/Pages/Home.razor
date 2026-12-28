@@ -115,6 +115,7 @@
         {
             "invalid" => L["Portal_Error_Invalid"].Value,
             "expired" => L["Portal_Error_Expired"].Value,
+            "used" => L["Portal_Error_Used"].Value,
             _ => null,
         };
     }
@@ -134,6 +135,9 @@
                 break;
             case CodeCheckResult.Expired:
                 _error = L["Portal_Error_Expired"];
+                break;
+            case CodeCheckResult.Used:
+                _error = L["Portal_Error_Used"];
                 break;
             default:
                 _error = L["Portal_Error_Invalid"];

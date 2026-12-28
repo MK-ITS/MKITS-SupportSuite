@@ -223,6 +223,7 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Portal_CodeHint" xml:space="preserve"><value>The code has {0} digits and is valid for {1} minutes. Nothing is installed permanently.</value></data>
   <data name="Portal_Error_Invalid" xml:space="preserve"><value>This code is not valid. Please check it or ask your supporter for a new one.</value></data>
   <data name="Portal_Error_Expired" xml:space="preserve"><value>This code has expired. Please ask your supporter for a new one.</value></data>
+  <data name="Portal_Error_Used" xml:space="preserve"><value>This code has already been used: the support program is connected with it. If you closed the program, please ask your supporter for a new code.</value></data>
   <data name="Portal_Download_Title" xml:space="preserve"><value>Download the support client</value></data>
   <data name="Portal_Download_None" xml:space="preserve"><value>No support client is available on this server yet. Please contact your supporter.</value></data>
   <data name="Portal_Download_WindowsX64" xml:space="preserve"><value>Download for Windows</value></data>

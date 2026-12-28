@@ -223,6 +223,7 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Portal_CodeHint" xml:space="preserve"><value>Der Code hat {0} Ziffern und ist {1} Minuten gültig. Es wird nichts dauerhaft installiert.</value></data>
   <data name="Portal_Error_Invalid" xml:space="preserve"><value>Dieser Code ist nicht gültig. Bitte prüfen Sie ihn oder fragen Sie Ihren Supporter nach einem neuen.</value></data>
   <data name="Portal_Error_Expired" xml:space="preserve"><value>Dieser Code ist abgelaufen. Bitte fragen Sie Ihren Supporter nach einem neuen.</value></data>
+  <data name="Portal_Error_Used" xml:space="preserve"><value>Dieser Code wurde bereits verwendet: Das Support-Programm ist damit verbunden. Wenn Sie das Programm geschlossen haben, fragen Sie Ihren Supporter bitte nach einem neuen Code.</value></data>
   <data name="Portal_Download_Title" xml:space="preserve"><value>Support-Client herunterladen</value></data>
   <data name="Portal_Download_None" xml:space="preserve"><value>Auf diesem Server ist noch kein Support-Client verfügbar. Bitte wenden Sie sich an Ihren Supporter.</value></data>
   <data name="Portal_Download_WindowsX64" xml:space="preserve"><value>Für Windows herunterladen</value></data>

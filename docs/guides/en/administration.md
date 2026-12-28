@@ -153,7 +153,7 @@ The step-by-step guides for daily work are the [supporter guide](supporter.md) a
 
 ### 7.1 IP bans
 
-Failed logins, wrong 2FA codes, wrong session codes, unknown enrollment tokens and invalid device signatures are counted per IP address (IPv6 per /64 network). Defaults: **5 failures within 10 minutes → blocked for 7 days.** A ban blocks everything from that address – also the installed agents and supporters behind it.
+Failed logins, wrong 2FA codes, wrong session codes (not a code that was already used – a customer who starts the client twice or enters the code again is told so instead), unknown enrollment tokens and invalid device signatures are counted per IP address (IPv6 per /64 network). Defaults: **5 failures within 10 minutes → blocked for 7 days.** A ban blocks everything from that address – also the installed agents and supporters behind it.
 
 A genuine enrollment token that has expired, been revoked or used up is refused **without counting**: a deployment that still runs after you revoked its token (an Intune assignment, a GPO startup script on new computers) would otherwise ban your customer's office after five devices. The server log names the token and its group (*Enrollment from … refused: enrollment token … is revoked*); create a new token if those devices should enroll.
 

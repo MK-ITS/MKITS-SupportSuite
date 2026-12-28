@@ -14,7 +14,8 @@ jederzeit selbst in der Hand haben.
      `chmod +x ~/Downloads/MKITS-Support*.AppImage`) und starten Sie sie.
 
    Meldet das Programm, dass der Code ungültig oder abgelaufen ist, fragen Sie Ihren Supporter nach einem neuen und
-   klicken Sie auf **Neuen Code eingeben** – ein neuer Download ist nicht nötig.
+   klicken Sie auf **Neuen Code eingeben** – ein neuer Download ist nicht nötig. Meldet es, dass der Code bereits
+   verwendet wurde, ist das Programm vermutlich schon in einem anderen Fenster geöffnet: Nutzen Sie dieses.
 4. Das Programm zeigt den **Namen Ihres Supporters** und die **Adresse des Servers**. Prüfen Sie beides. Nur wenn es
    stimmt, klicken Sie auf **Erlauben**. Wenn Ihnen etwas merkwürdig vorkommt, klicken Sie auf **Ablehnen** – dann
    passiert nichts.

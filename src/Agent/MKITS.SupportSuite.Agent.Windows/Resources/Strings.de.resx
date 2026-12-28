@@ -20,6 +20,7 @@
   <data name="Error_CODE_INVALID" xml:space="preserve"><value>Der Sitzungscode ist ungültig. Bitte fragen Sie Ihren Supporter nach einem neuen Code – Sie können ihn gleich hier eingeben, ohne das Programm erneut herunterzuladen.</value></data>
   <data name="Error_RECORDING_UNSUPPORTED" xml:space="preserve"><value>Diese Sitzung muss aufgezeichnet werden, aber diese Version des Support-Programms kann nicht aufzeichnen. Bitte laden Sie die aktuelle Version von der Support-Seite herunter.</value></data>
   <data name="Error_CODE_EXPIRED" xml:space="preserve"><value>Der Sitzungscode ist abgelaufen. Bitte fragen Sie Ihren Supporter nach einem neuen Code – Sie können ihn gleich hier eingeben, ohne das Programm erneut herunterzuladen.</value></data>
+  <data name="Error_CODE_USED" xml:space="preserve"><value>Dieser Code wurde bereits verwendet – das Support-Programm läuft vielleicht schon in einem anderen Fenster. Wenn Sie es geschlossen haben, fragen Sie Ihren Supporter bitte nach einem neuen Code – Sie können ihn gleich hier eingeben.</value></data>
   <data name="Error_IP_BLOCKED" xml:space="preserve"><value>Ihre Netzwerkadresse ist vom Server gesperrt.</value></data>
   <data name="Error_PROTOCOL_MISMATCH" xml:space="preserve"><value>Diese Client-Version passt nicht zum Server. Bitte laden Sie ihn erneut herunter.</value></data>
   <data name="Error_Unexpected" xml:space="preserve"><value>Etwas Unerwartetes ist schiefgegangen ({0}). Das Programm läuft weiter – funktioniert etwas nicht mehr, schließen Sie es und starten Sie es erneut.</value></data>
