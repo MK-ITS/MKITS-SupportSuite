@@ -352,7 +352,10 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
 
         _chatInput.Text = string.Empty;
         ShowMessage(Ui.Get("Chat_You"), text, DateTimeOffset.Now);
-        await _chat.SendAsync(context, Environment.UserName, text, _closing.Token);
+        if (!await _chat.SendAsync(context, Environment.UserName, text, _closing.Token))
+        {
+            ShowMessage(Ui.Get("App_Title"), Ui.Get("Chat_Pending"), DateTimeOffset.Now);
+        }
     }
 
     private async Task SendFileAsync()

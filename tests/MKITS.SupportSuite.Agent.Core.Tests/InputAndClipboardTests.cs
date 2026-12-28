@@ -133,6 +133,48 @@ public sealed class InputAndClipboardTests
         Assert.Equal("Sam Supporter", Assert.Single(presenter.Messages).Author);
     }
 
+    [Fact]
+    public async Task Chat_WrittenWhileNoSupporterIsConnected_GoesToTheNextOne()
+    {
+        var chat = new ChatHandler(new RecordingPresenter());
+        _context.Viewers.Clear(); // nobody there yet (or the connection is being resumed)
+
+        Assert.False(await chat.SendAsync(_context, "Customer", "it is the second monitor", CancellationToken.None));
+        for (var i = 0; i < ChatHandler.MaxPending; i++)
+        {
+            Assert.False(await chat.SendAsync(_context, "Customer", $"line {i}", CancellationToken.None));
+        }
+
+        Assert.Empty(_context.Sent);
+
+        _context.Viewers.Add("v2");
+        await chat.OnViewerReadyAsync(_context, "v2", CancellationToken.None);
+
+        // the newest MaxPending, in order, to the supporter who connected
+        var delivered = _context.Sent.Select(s => (s.ViewerId, s.Payload.ChatMessage.Text)).ToList();
+        Assert.Equal(Enumerable.Range(0, ChatHandler.MaxPending).Select(i => ((string?)"v2", $"line {i}")), delivered);
+
+        // delivered once: a second supporter does not get them again
+        await chat.OnViewerReadyAsync(_context, "v3", CancellationToken.None);
+        Assert.Equal(ChatHandler.MaxPending, _context.Sent.Count);
+        Assert.True(await chat.SendAsync(_context, "Customer", "thanks", CancellationToken.None));
+        var last = _context.Sent.Last();
+        Assert.Null(last.ViewerId); // to every supporter
+        Assert.Equal("thanks", last.Payload.ChatMessage.Text);
+    }
+
+    [Fact]
+    public async Task Chat_OnlySupportersWhoMayNotReadTheChat_KeepsTheMessage()
+    {
+        var chat = new ChatHandler(new RecordingPresenter());
+        _context.Permissions = MKITS.SupportSuite.Common.Protocol.ViewerPermissions.Files; // no "view": the chat channel is closed to it
+
+        Assert.False(await chat.SendAsync(_context, "Customer", "hello?", CancellationToken.None));
+        await chat.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+
+        Assert.Empty(_context.Sent);
+    }
+
     private Task Send(InputHandler input, SessionPayload payload) => input.HandleAsync(_context, "v1", payload, CancellationToken.None);
 
     private sealed class RecordingPresenter : IChatPresenter

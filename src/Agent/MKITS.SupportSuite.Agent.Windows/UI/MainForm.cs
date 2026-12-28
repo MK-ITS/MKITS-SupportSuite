@@ -305,7 +305,10 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
 
         _chatInput.Clear();
         ShowMessage(UiText.Get("Chat_You"), text, DateTimeOffset.Now);
-        await _chat.SendAsync(_session, Environment.UserName, text, _closing.Token);
+        if (!await _chat.SendAsync(_session, Environment.UserName, text, _closing.Token))
+        {
+            ShowMessage(UiText.Get("App_Title"), UiText.Get("Chat_Pending"), DateTimeOffset.Now);
+        }
     }
 
     /// <summary>

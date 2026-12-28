@@ -21,6 +21,9 @@ public sealed class RecordingContext : ISessionContext
 
     public MKITS.SupportSuite.Common.Protocol.ViewerPermissions PermissionsOf(string viewerId) => Permissions;
 
+    public IReadOnlyCollection<string> ReadyViewerIdsWith(MKITS.SupportSuite.Common.Protocol.ViewerPermissions required) =>
+        Permissions.HasFlag(required) ? Viewers : [];
+
     /// <summary>Server-reported viewer names (<see cref="ISessionContext.DisplayNameOf"/>); empty = unknown.</summary>
     public Dictionary<string, string> DisplayNames { get; } = new(StringComparer.Ordinal);
 

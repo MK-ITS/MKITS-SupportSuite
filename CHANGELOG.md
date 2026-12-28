@@ -153,6 +153,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - A connection that breaks during the handshake or while the agent answers (a Pong, a key exchange, a file or chat
   message) counts as lost and is resumed or retried – in these cases it no longer ends the ad-hoc client with an
   exception or stops the service, and the log says the connection ended instead of "PROTOCOL_MISMATCH".
+- A chat message the customer writes while no supporter is connected (before the first one joins, or while the
+  connection is resumed; also in the ad-hoc clients) is delivered to the next supporter who connects, and the window says so – it used to vanish
+  while the window showed it as sent.
 
 ### Ad-hoc clients (Windows and Linux)
 

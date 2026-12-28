@@ -76,6 +76,10 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     public IReadOnlyCollection<string> ReadyViewerIds => _viewers.Values.Where(v => v.Cipher is not null).Select(v => v.Id).ToList();
 
     /// <inheritdoc />
+    public IReadOnlyCollection<string> ReadyViewerIdsWith(ViewerPermissions required) =>
+        _viewers.Values.Where(v => v.Cipher is not null && v.Permissions.HasFlag(required)).Select(v => v.Id).ToList();
+
+    /// <inheritdoc />
     public ViewerPermissions PermissionsOf(string viewerId) =>
         _viewers.TryGetValue(viewerId, out var viewer) ? viewer.Permissions : ViewerPermissions.None;
 

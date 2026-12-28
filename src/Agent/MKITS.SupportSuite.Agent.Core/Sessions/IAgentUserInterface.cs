@@ -80,6 +80,13 @@ public interface ISessionContext
     IReadOnlyCollection<string> ReadyViewerIds { get; }
 
     /// <summary>
+    /// Ready viewers that may receive payloads needing <paramref name="required"/> (a broadcast skips the others). A
+    /// context that does not know the permissions – the session window's bridge; the service filters there – returns
+    /// every ready viewer.
+    /// </summary>
+    IReadOnlyCollection<string> ReadyViewerIdsWith(Common.Protocol.ViewerPermissions required) => ReadyViewerIds;
+
+    /// <summary>
     /// What a viewer may do (for checks inside a channel, e.g. admin shells – ADR-0029). Unknown viewers, and contexts
     /// that do not know the permissions, have none.
     /// </summary>
