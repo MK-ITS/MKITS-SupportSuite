@@ -36,7 +36,7 @@ public sealed class ScreenCaptureTests
         using var source = new DesktopScreenSource([new FakeGrabber(succeed: true)], () => [Monitor1], (_, _, _) =>
         {
             created++;
-            throw new System.Runtime.InteropServices.COMException("MF_E_INVALIDMEDIATYPE"); // e.g. wider than 4096
+            throw new InvalidOperationException("media type refused"); // e.g. wider than 4096 (COMException in reality)
         });
 
         // Refused a few times in a row: nothing yet (the streamer asks again with a keyframe).
