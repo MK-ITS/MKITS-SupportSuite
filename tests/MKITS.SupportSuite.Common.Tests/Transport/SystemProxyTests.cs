@@ -22,6 +22,15 @@ public sealed class SystemProxyTests
     }
 
     [Fact]
+    public void KeepsCredentialsTheProxyConfigurationAlreadyHas()
+    {
+        var configured = new NetworkCredential("svc-mkits", "secret");
+        var system = new WebProxy("http://proxy.example.test:3128") { Credentials = configured };
+
+        Assert.Same(configured, new SystemProxy(system).Credentials);
+    }
+
+    [Fact]
     public void UpdateDownloads_GoThroughTheSameProxy()
     {
         using var handler = SystemProxy.CreateHandler();

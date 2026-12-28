@@ -15,10 +15,19 @@ public sealed class SystemProxy : IWebProxy
 {
     private readonly IWebProxy _system;
 
-    public SystemProxy(IWebProxy? system = null) => _system = system ?? HttpClient.DefaultProxy;
+    public SystemProxy(IWebProxy? system = null)
+    {
+        _system = system ?? HttpClient.DefaultProxy;
 
-    /// <summary>The current account's credentials (none on Linux), offered only when the proxy asks for them.</summary>
-    public ICredentials? Credentials { get; set; } = CredentialCache.DefaultCredentials;
+        // Credentials the proxy configuration already has (HTTPS_PROXY=http://user:password@proxy:3128) are kept.
+        Credentials = _system.Credentials ?? CredentialCache.DefaultCredentials;
+    }
+
+    /// <summary>
+    /// The configured proxy's own credentials, otherwise the current account's (none on Linux); offered only when the
+    /// proxy asks for them.
+    /// </summary>
+    public ICredentials? Credentials { get; set; }
 
     public Uri? GetProxy(Uri destination) => _system.GetProxy(destination);
 
