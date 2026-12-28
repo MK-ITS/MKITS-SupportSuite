@@ -37,7 +37,7 @@ public sealed class FileTransfersTests : IDisposable
             // The customer's side confirms every file it received completely (FileAck{saved}).
             if (payload.BodyCase == SessionPayload.BodyOneofCase.FileComplete)
             {
-                await _files.HandleAsync(Saved(payload.FileComplete.TransferId), cancellationToken);
+                await _files!.HandleAsync(Saved(payload.FileComplete.TransferId), cancellationToken); // assigned before anything is sent
             }
 
             return true;
