@@ -192,6 +192,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
             await viewer.SendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                // A viewer reset meanwhile (connection loss, re-keying) has no cipher any more: nothing to send to it.
                 if (viewer.Cipher is not { } cipher)
                 {
                     continue;
@@ -212,10 +213,11 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
             }
             catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException)
             {
-                // The connection just broke. The receive loop notices it and resumes; the viewers' keys are reset then,
-                // and transfers stop. Throwing here reached the customer's buttons ("Send file", chat, the clipboard
-                // timer) as an unhandled exception and crashed the client window.
-                _log.SendOnLostConnection(payload.BodyCase.ToString());
+                // The connection just broke (or the viewer's keys were reset while it was encrypted). The receive loop
+                // notices the loss and resumes; the viewers' keys are reset then, and transfers stop. Throwing here reached
+                // the customer's buttons ("Send file", chat, the clipboard timer) as an unhandled exception and crashed the
+                // client window.
+                _log.SendOnLostConnection(payload.BodyCase);
                 return;
             }
             finally
@@ -504,10 +506,12 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
 
         public void ReplaceCipher(SessionCipher cipher) => Interlocked.Exchange(ref _cipher, cipher)?.Dispose();
 
-        public void Dispose()
-        {
-            Interlocked.Exchange(ref _cipher, null)?.Dispose();
-            SendLock.Dispose();
-        }
+        /// <summary>
+        /// Drops the keys. <see cref="SendLock"/> is deliberately not disposed: a send may still wait on it or hold it
+        /// (the viewer is reset when the connection breaks, often in the middle of a send). Disposing it made the holder's
+        /// release throw and left the waiter hanging forever – a "Send file" that never returned. Without a wait handle
+        /// a semaphore holds nothing that needs disposing.
+        /// </summary>
+        public void Dispose() => Interlocked.Exchange(ref _cipher, null)?.Dispose();
     }
 }

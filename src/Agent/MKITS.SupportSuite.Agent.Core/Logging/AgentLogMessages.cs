@@ -24,7 +24,7 @@ internal static partial class AgentLogMessages
     public static partial void HandshakeDropped(this ILogger logger, Uri endpoint);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Connection lost while sending {Payload}; dropped")]
-    public static partial void SendOnLostConnection(this ILogger logger, string payload);
+    public static partial void SendOnLostConnection(this ILogger logger, Common.Protocol.V0.SessionPayload.BodyOneofCase payload);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Connection lost; reconnecting in {Delay}")]
     public static partial void Reconnecting(this ILogger logger, TimeSpan delay);
