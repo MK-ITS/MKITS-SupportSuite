@@ -130,7 +130,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
 
         if (status == AgentStatus.Ended)
         {
-            _newCode.Visible = AgentSessionOptions.IsCodeRejection(detail);
+            _newCode.Visible = AgentSessionOptions.NeedsNewCode(detail);
             _helper?.Shutdown();
             _elevate.Enabled = false;
             _ended = true;

@@ -48,10 +48,13 @@ public sealed class AgentSessionOptions
     }
 
     /// <summary>
-    /// Whether the server refused the session code itself (mistyped, expired, already used): a new code from the supporter
-    /// can be entered in the same program, the server is right.
+    /// Whether only a new code from the supporter helps, which can be entered in the same program (the server is right):
+    /// the server refused the code (mistyped, expired, already used), the session ended before the client got in, or it
+    /// could not be resumed after a lost connection (<c>AUTH_FAILED</c> for the resume token – e.g. the server was
+    /// restarted).
     /// </summary>
-    public static bool IsCodeRejection(string? errorCode) => errorCode is ErrorCodes.CodeInvalid or ErrorCodes.CodeExpired;
+    public static bool NeedsNewCode(string? errorCode) =>
+        errorCode is ErrorCodes.CodeInvalid or ErrorCodes.CodeExpired or ErrorCodes.SessionEnded or ErrorCodes.AuthFailed;
 
     /// <summary>The same options with another session code.</summary>
     public AgentSessionOptions WithCode(string code) => new()

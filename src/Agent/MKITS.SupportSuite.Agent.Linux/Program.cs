@@ -113,7 +113,7 @@ static async Task<int> RunTerminalAsync(AgentSessionOptions options, Func<Cancel
             }
 
             // A rejected code (mistyped, expired, already used): a new one from the supporter works without a new download.
-            if (!AgentSessionOptions.IsCodeRejection(result.ErrorCode) || Console.IsInputRedirected)
+            if (!AgentSessionOptions.NeedsNewCode(result.ErrorCode) || Console.IsInputRedirected)
             {
                 return 1;
             }

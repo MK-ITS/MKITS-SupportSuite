@@ -195,7 +195,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
         if (status == AgentStatus.Ended)
         {
             _ended = true;
-            _newCode.IsVisible = _enterNewCode is not null && AgentSessionOptions.IsCodeRejection(detail);
+            _newCode.IsVisible = _enterNewCode is not null && AgentSessionOptions.NeedsNewCode(detail);
             _end.IsEnabled = false;
             _send.IsEnabled = false;
             _clipboardTimer.Stop();
