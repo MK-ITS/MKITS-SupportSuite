@@ -122,6 +122,8 @@ export class RemoteDisplay {
   private h264: H264Stream | null = null;
   private lastSequence = 0n;
   private codecs: VideoCodec[] = [];
+  /** Set once this browser failed the agent's H.264 stream: JPEG for the rest of the page, reconnects included. */
+  private h264Unusable = false;
   private started = false;
   private quality = qualityFor("balanced");
   private readonly held = new HeldInput();
@@ -159,7 +161,7 @@ export class RemoteDisplay {
    * Called once the end-to-end keys exist.
    */
   async startStreaming(): Promise<void> {
-    this.codecs = this.decoders && (await supportsH264()) ? [VideoCodec.H264, VideoCodec.JPEG] : [];
+    this.codecs = this.decoders && !this.h264Unusable && (await supportsH264()) ? [VideoCodec.H264, VideoCodec.JPEG] : [];
     this.started = true;
     this.sendQuality();
   }
@@ -169,8 +171,15 @@ export class RemoteDisplay {
     const gap = this.lastSequence !== 0n && frame.frameSequence !== this.lastSequence + 1n;
     this.lastSequence = frame.frameSequence;
     this.drawing = this.drawing.then(async () => {
-      if (frame.codec === VideoCodec.H264 && this.decoders) {
-        this.h264 ??= new H264Stream(this.decoders, (decoded) => this.drawDecoded(decoded), () => this.sendQuality());
+      // H.264 frames still on the way after the switch to JPEG are dropped (and acknowledged below).
+      if (frame.codec === VideoCodec.H264 && this.decoders && this.codecs.includes(VideoCodec.H264)) {
+        this.h264 ??= new H264Stream(
+          this.decoders,
+          (decoded) => this.drawDecoded(decoded),
+          () => this.sendQuality(),
+          undefined,
+          () => this.fallBackToJpeg(),
+        );
         this.h264.decode(frame.data, frame.keyframe, Number(frame.timestampUs), gap);
       } else if (frame.codec === VideoCodec.JPEG && acceptableJpeg(frame.data)) {
         // The size is checked before decoding: a small frame can declare a huge image (see jpeg.ts).
@@ -196,6 +205,18 @@ export class RemoteDisplay {
     if (this.started) {
       this.sendQuality();
     }
+  }
+
+  /**
+   * This browser announced H.264 but cannot decode the agent's stream (a profile or level its decoder lacks, or a
+   * broken hardware decoder): ask for JPEG for the rest of the session instead of showing a black screen.
+   */
+  private fallBackToJpeg(): void {
+    this.h264Unusable = true; // the baseline probe in startStreaming() would say yes again after a reconnect
+    this.codecs = [];
+    this.h264?.close();
+    this.h264 = null;
+    this.sendQuality();
   }
 
   /** Re-sending the settings also asks the agent for a keyframe. */

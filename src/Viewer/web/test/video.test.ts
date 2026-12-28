@@ -2,7 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 import { describe, expect, it } from "vitest";
-import { avcCodecString, type DecoderFactory, type DecoderLike, H264Stream, nalUnits } from "../src/video";
+import { avcCodecString, type DecoderFactory, type DecoderLike, H264Stream, MAX_DECODER_FAILURES, nalUnits } from "../src/video";
 
 // Annex B: SPS (High profile 0x64, constraints 0x00, level 4.0 = 0x28), PPS, IDR slice.
 const keyframe = new Uint8Array([0, 0, 0, 1, 0x67, 0x64, 0x00, 0x28, 0xac, 0, 0, 0, 1, 0x68, 0xee, 0x3c, 0x80, 0, 0, 1, 0x65, 0x88, 0x84]);
@@ -78,5 +78,61 @@ describe("H264Stream", () => {
     const { stream, requests } = setup();
     expect(stream.decode(delta, true, 0, false)).toBe(false);
     expect(requests()).toBe(1);
+  });
+
+  it("gives up after repeated decoder failures without a decoded frame, so the viewer can switch to JPEG", () => {
+    // A decoder that cannot do this profile/level: configure succeeds, then the error callback closes it.
+    let fail: ((e: unknown) => void) | null = null;
+    let output: ((frame: { close(): void }) => void) | null = null;
+    const decoder = new FakeDecoder();
+    const factory: DecoderFactory = {
+      create: (out, error) => {
+        output = out;
+        fail = error;
+        decoder.state = "unconfigured";
+        return decoder;
+      },
+      chunk: (init) => init,
+    };
+    let unusable = 0;
+    let clock = 0;
+    const stream = new H264Stream(factory, () => undefined, () => undefined, () => clock, () => unusable++);
+
+    // One failure, then a decoded frame: it works after all, the count starts again.
+    stream.decode(keyframe, true, 0, false);
+    fail!(new Error("decode"));
+    stream.decode(keyframe, true, 1, false);
+    output!({ close: () => undefined });
+    for (let i = 0; i < MAX_DECODER_FAILURES - 1; i++) {
+      clock += 1000;
+      stream.decode(keyframe, true, 2 + i, false);
+      decoder.close();
+      fail!(new Error("NotSupportedError"));
+    }
+    expect(unusable).toBe(0);
+
+    clock += 1000;
+    stream.decode(keyframe, true, 10, false);
+    decoder.close();
+    fail!(new Error("NotSupportedError"));
+    expect(unusable).toBe(1);
+
+    // Once only, also when more errors follow.
+    fail!(new Error("again"));
+    expect(unusable).toBe(1);
+  });
+
+  it("counts a configure that throws as a failure, not as an exception for the caller", () => {
+    const decoder = new FakeDecoder();
+    decoder.configure = () => {
+      throw new TypeError("invalid config");
+    };
+    let unusable = 0;
+    const stream = new H264Stream({ create: () => decoder, chunk: (init) => init }, () => undefined, () => undefined, () => 0, () => unusable++);
+
+    for (let i = 0; i < MAX_DECODER_FAILURES; i++) {
+      expect(stream.decode(keyframe, true, i, false)).toBe(false);
+    }
+    expect(unusable).toBe(1);
   });
 });

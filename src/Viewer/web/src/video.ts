@@ -4,8 +4,14 @@
 /**
  * H.264 in the browser viewer (ADR-0027): WebCodecs decoding of the agent's Annex B stream. Frames depend on each
  * other, so a gap in the frame sequence (the relay drops video for slow viewers) or a decoder error discards delta
- * frames until the next keyframe, which is requested from the agent.
+ * frames until the next keyframe, which is requested from the agent. A stream the browser cannot decode at all (a
+ * profile or level its decoder lacks – the support check covers one baseline configuration only – or a broken
+ * hardware decoder) would stay black forever: after {@link MAX_DECODER_FAILURES} failures without a single decoded
+ * frame the stream gives up and the viewer falls back to JPEG.
  */
+
+/** Decoder failures in a row (no frame decoded in between) after which H.264 counts as unusable in this browser. */
+export const MAX_DECODER_FAILURES = 3;
 
 /** The parts of WebCodecs' VideoDecoder used here (injectable for tests). */
 export interface DecoderLike {
@@ -73,12 +79,16 @@ export class H264Stream {
   private decoder: DecoderLike | null = null;
   private waitingForKeyframe = true;
   private lastRequest = -Infinity;
+  private failures = 0;
+  private givenUp = false;
 
+  /** `unusable` runs once when this browser cannot decode the stream (the caller switches to JPEG). */
   constructor(
     private readonly factory: DecoderFactory,
     private readonly draw: (frame: { close(): void }) => void,
     private readonly requestKeyframe: () => void,
     private readonly now: () => number = () => performance.now(),
+    private readonly unusable: () => void = () => undefined,
   ) {}
 
   /**
@@ -100,11 +110,22 @@ export class H264Stream {
         this.lose();
         return false;
       }
-      if (!this.decoder || this.decoder.state === "closed") {
-        this.decoder = this.factory.create((frame) => this.draw(frame), () => this.lose());
+      try {
+        if (!this.decoder || this.decoder.state === "closed") {
+          this.decoder = this.factory.create(
+            (frame) => {
+              this.failures = 0; // it works
+              this.draw(frame);
+            },
+            () => this.fail(), // e.g. NotSupportedError for this profile or level: the decoder is closed
+          );
+        }
+        // Every keyframe starts afresh (it carries SPS/PPS – the size may have changed with the monitor).
+        this.decoder.configure({ codec, optimizeForLatency: true });
+      } catch {
+        this.fail();
+        return false;
       }
-      // Every keyframe starts afresh (it carries SPS/PPS – the size may have changed with the monitor).
-      this.decoder.configure({ codec, optimizeForLatency: true });
       this.waitingForKeyframe = false;
     }
 
@@ -112,9 +133,20 @@ export class H264Stream {
       this.decoder!.decode(this.factory.chunk({ type: keyframe ? "key" : "delta", timestamp: timestampUs, data }));
       return true;
     } catch {
-      this.lose();
+      this.fail();
       return false;
     }
+  }
+
+  /** The decoder failed (not a frame lost on the way): after too many in a row, H.264 is no use here. */
+  private fail(): void {
+    this.failures++;
+    if (this.failures >= MAX_DECODER_FAILURES && !this.givenUp) {
+      this.givenUp = true;
+      this.unusable();
+      return;
+    }
+    this.lose();
   }
 
   close(): void {
