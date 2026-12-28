@@ -210,6 +210,30 @@ public sealed class RelayTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Shutdown_EndsLiveSessions_AsServerRestart_AndTellsThePeers()
+    {
+        var (agent, viewer, created) = await StartActiveSessionAsync();
+        await using var agentHandle = agent;
+        await using var viewerHandle = viewer;
+
+        await Hub.ShutdownAsync(CancellationToken.None);
+
+        var ended = await agent.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Ended);
+        Assert.Equal(SessionEndReasons.ServerRestart, ended.SessionState.EndReason);
+        var seen = await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Ended);
+        Assert.Equal(SessionEndReasons.ServerRestart, seen.SessionState.EndReason);
+        Assert.Null(await agent.ReceiveAsync()); // closed, not left for the web server to abort
+        Assert.Equal(SessionEndReasons.ServerRestart, await DbEndReasonAsync(created.SessionId));
+
+        // A customer starting the client while the server stops is told so, and not attached.
+        var late = await CreateSessionAsync();
+        await using var lateAgent = await TestPeer.ConnectAsync(_factory.Server, "/ws/agent");
+        await lateAgent.HelloAsync(PeerRole.Agent);
+        await lateAgent.SendAsync(new Frame { Authenticate = new Authenticate { AdHocCode = new AdHocCode { Code = late.Code } } });
+        await lateAgent.ExpectErrorAndCloseAsync(ErrorCodes.Internal);
+    }
+
+    [Fact]
     public async Task CustomerEndsSession_IsRecorded()
     {
         var (agent, viewer, created) = await StartActiveSessionAsync();

@@ -22,6 +22,7 @@ public static class RelaySetup
         services.AddSingleton<RelayConnectionHandler>();
         services.AddSingleton<DeviceSessionLauncher>();
         services.AddHostedService<RelayMaintenance>();
+        services.AddHostedService<RelayShutdown>();
         return services;
     }
 
@@ -209,6 +210,11 @@ public sealed partial class RelayConnectionHandler(
 
     private async Task<bool> ResumeAsync(PeerConnection peer, Resume resume, CancellationToken cancellationToken)
     {
+        if (hub.IsStopping)
+        {
+            return Fail(peer, ErrorCodes.Internal, "the server is stopping"); // not a failed resume: not counted
+        }
+
         if (await hub.ResumeAgentAsync(peer, resume.SessionId, resume.Token, cancellationToken).ConfigureAwait(false))
         {
             return true;
