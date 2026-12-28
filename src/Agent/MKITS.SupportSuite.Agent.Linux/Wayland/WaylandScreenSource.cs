@@ -52,7 +52,15 @@ internal sealed class WaylandScreenSource(IReadOnlyList<(PortalStream Stream, Pi
         }
 
         return streams[(int)monitorId - 1].Capture.WithLatestFrame<EncodedFrame?>(
-            (pixels, width, height, stride, bgrx) => _streams.Encode(streamKey, pixels, width, height, stride, bgrx, quality, keyframe),
+            (pixels, width, height, stride, bgrx) => _streams.Encode(streamKey, pixels, width, height, stride, bgrx, quality, keyframe, () =>
+            {
+                lock (_encoderLock)
+                {
+                    return _encoder.Encode(pixels, width, height, stride, bgrx, quality) is { } jpeg
+                        ? new EncodedFrame(VideoCodec.Jpeg, width, height, jpeg, Keyframe: true)
+                        : null;
+                }
+            }),
             null);
     }
 

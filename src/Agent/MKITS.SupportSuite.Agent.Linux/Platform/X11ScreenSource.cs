@@ -95,7 +95,10 @@ internal sealed class X11ScreenSource(X11Display display, bool sharedMemory = tr
     public EncodedFrame? CaptureStream(uint monitorId, string streamKey, VideoCodec codec, int quality, bool keyframe, CancellationToken cancellationToken) =>
         codec == VideoCodec.H264
             ? WithImage(monitorId, (pixels, width, height, stride, bgrx) =>
-                _streams.Encode(streamKey, pixels, width, height, stride, bgrx, quality, keyframe))
+                _streams.Encode(streamKey, pixels, width, height, stride, bgrx, quality, keyframe, () =>
+                    _encoder.Encode(pixels, width, height, stride, bgrx, quality) is { } jpeg
+                        ? new EncodedFrame(VideoCodec.Jpeg, width, height, jpeg, Keyframe: true)
+                        : null))
             : null;
 
     public void ReleaseStream(string streamKey) => _streams.Release(streamKey);
