@@ -88,6 +88,9 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
 
     public bool IsEnded => Status == SessionStatus.Ended;
 
+    /// <summary>Finalizing the recording after the end (runs in the background; awaited at shutdown).</summary>
+    public Task RecordingCompleted { get; set; } = Task.CompletedTask;
+
     public PeerConnection? Agent
     {
         get => _agent;

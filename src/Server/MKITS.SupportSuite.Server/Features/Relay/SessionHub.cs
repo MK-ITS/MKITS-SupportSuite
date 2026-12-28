@@ -562,7 +562,8 @@ public sealed partial class SessionHub : IDisposable
     /// </summary>
     public async Task ShutdownAsync(CancellationToken cancellationToken)
     {
-        foreach (var live in _sessions.Values.ToList())
+        var ended = _sessions.Values.ToList();
+        foreach (var live in ended)
         {
             try
             {
@@ -573,6 +574,9 @@ public sealed partial class SessionHub : IDisposable
                 LogShutdownEndFailed(_logger, ex, live.Id); // the next start marks it ended
             }
         }
+
+        // The recordings are finalized in the background; the process must not exit before that.
+        await Task.WhenAll(ended.Select(live => live.RecordingCompleted)).WaitAsync(cancellationToken).ConfigureAwait(false);
 
         foreach (var device in _devices.Values)
         {
@@ -949,7 +953,7 @@ public sealed partial class SessionHub : IDisposable
 
     private void CloseLocked(LiveSession live, string reason)
     {
-        _ = CompleteRecordingAsync(live); // under the session lock: the file is closed in the background
+        live.RecordingCompleted = CompleteRecordingAsync(live); // under the session lock: the file is closed in the background
         live.Status = SessionStatus.Ended;
         var ended = new Frame { SessionState = new SessionState { SessionId = live.WireId, Status = WireStatus.Ended, EndReason = reason } };
         foreach (var peer in live.Peers().ToList())
