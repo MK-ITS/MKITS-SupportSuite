@@ -73,7 +73,10 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   effect; the installation guide asks for the office's address on the allow list.
 - nginx example sized for a support team behind one address: only sign-in submissions count for the strict limit
   (20/min), browser WebSockets have a zone of their own, and limits answer 429.
-- Web UI and all texts in English and German.
+- A restart or update ends the running sessions as *server restarted* – agents and viewers see it at once instead of
+  trying to reconnect, recordings are finalized, and the server stops within seconds instead of being killed.
+- Web UI and all texts in English and German (a test checks that every text of the server, the agents and the desktop
+  viewer exists in both, with the same placeholders).
 
 ### Browser viewer
 
@@ -102,6 +105,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   link (no separate login), trust prompt per server; screen, input, monitors, quality, special keys, chat, files and
   clipboard (held keys and buttons are released when the window loses focus, as in the browser viewer). Downloads on
   the *Sessions* page and as release assets (ADR-0032).
+- A connection that ends during the handshake, or breaks while the viewer answers, is reported as lost (with *Open
+  again*), not as an outdated viewer or an invalid link, and never ends the viewer with an exception.
 
 ### Windows client and agent
 
@@ -117,6 +122,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   behind; the client is recognized by process id and start time.
 - `--uninstall` leaves no program folder behind, also when it runs from that folder (Intune), so a reinstall before the
   next reboot keeps its program.
+- An exception no handler caught shows a short message and the program goes on, instead of WinForms' dialog with a
+  stack trace; the service writes a fatal one to `agent.log`.
 
 ### Linux client and agent
 
@@ -124,6 +131,7 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - X11 and Wayland (portal) capture, input, terminals (user and root), files, clipboard; signed updates.
 - H.264 video through the system's GStreamer (`x264enc` or `openh264enc`), JPEG without it; X11 capture through shared memory (MIT-SHM).
 - After a rejected session code the graphical client offers *Enter a new code*, the terminal client asks for one.
+- An exception no handler caught is logged and the program goes on (also in the desktop viewer).
 
 ### Both installed agents
 
@@ -131,6 +139,18 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   downloading through a small uplink no longer fails and waits 6 hours.
 - A configuration or identity file that exists but cannot be read at the moment (virus scanner, backup) restarts the
   service instead of stopping it for good as "not enrolled".
+- Connections and update downloads go through the system's proxy and sign in to it with the account's credentials when
+  it asks (NTLM/Kerberos); the administration guide explains the proxy for the services (`HTTPS_PROXY`).
+- A connection that breaks during the handshake or while the agent answers (a Pong, a key exchange, a file or chat
+  message) counts as lost and is resumed or retried – it no longer ends the ad-hoc client with an exception or stops
+  the service, and the log says the connection ended instead of "PROTOCOL_MISMATCH".
+
+### Ad-hoc clients (Windows and Linux)
+
+- They say why they cannot reach the server: the certificate could not be verified (check the date and time) or the
+  server cannot be reached (check the internet connection); a session that ended before they got in or could not be
+  resumed is explained too, with *Enter a new code*.
+- The file name is parsed without a time limit, which could expire on a busy computer and crash the client at its start.
 
 ### Known limitations
 
