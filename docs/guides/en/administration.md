@@ -118,6 +118,8 @@ Exit codes: `0` ok, `2` invalid arguments, `5` not elevated, `6` service error, 
 
 Tokens are stored only as hashes and can be revoked. Revoke tokens after a rollout.
 
+**Networks with a web proxy:** agents and clients connect through the system's proxy, as the browser does, and sign in to it with the Windows account when it asks (NTLM/Kerberos). The proxy must let WebSockets through to port 443 (a `CONNECT` tunnel) and must not break up TLS – otherwise the client reports that the server's certificate could not be verified. The ad-hoc client uses the customer's own proxy settings. The **installed agent runs as a service** and does not see a user's settings: set the proxy machine-wide – Windows: `setx /M HTTPS_PROXY http://proxy.example.com:3128`, then restart the service *MKITS SupportSuite Agent* (the machine account signs in to the proxy, if it requires a sign-in); Linux: `sudo systemctl edit mkits-agent`, add `[Service]` and `Environment=HTTPS_PROXY=http://proxy.example.com:3128`, then `sudo systemctl restart mkits-agent`. Updates are downloaded through the same proxy.
+
 ### 5.3 Managing devices
 
 The device list shows the group, OS, agent version, last seen (when its last connection ended; a connected device is shown as online) and last IP; search it by name, group, system, version or address and filter it by status. A notice above it counts the devices awaiting approval and shows them with one click. Actions: approve, move to another group, disable (ends a running session and disconnects the device), remove (the agent must be enrolled again). Supporters see the devices they have access to on **Devices** (`/devices`) with the online state and connect or join a running session from there.

@@ -6,6 +6,7 @@ using System.ServiceProcess;
 using MKITS.SupportSuite.Agent.Core.Devices;
 using MKITS.SupportSuite.Agent.Core.Updates;
 using MKITS.SupportSuite.Common;
+using MKITS.SupportSuite.Common.Transport;
 
 namespace MKITS.SupportSuite.Agent.Windows.Permanent;
 
@@ -27,7 +28,7 @@ internal static class AgentUpdater
     /// <summary>Runs in the service until cancelled.</summary>
     public static async Task RunAsync(Uri server, DeviceAgent agent, CancellationToken cancellationToken)
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+        using var http = new HttpClient(SystemProxy.CreateHandler()) { Timeout = TimeSpan.FromMinutes(10) };
         var client = new AgentUpdateClient(http, server, Platform, ProductInfo.BuildNumber, ProductInfo.AgentUpdatePublicKey);
         if (!client.Enabled)
         {

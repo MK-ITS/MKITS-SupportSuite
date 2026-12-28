@@ -22,6 +22,7 @@ public sealed class ClientWebSocketConnector : IWebSocketConnector
         {
             socket.Options.AddSubProtocol(FrameCodec.SubProtocol);
             socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
+            socket.Options.Proxy = new SystemProxy(); // also through a company proxy that asks for the Windows sign-in
             await socket.ConnectAsync(uri, cancellationToken).ConfigureAwait(false);
             return socket;
         }
