@@ -82,6 +82,7 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
     /// <summary><c>--agent-user &lt;pipe&gt;</c>: connects to the service and runs the window until the session is over.</summary>
     public static int Run(string pipeName)
     {
+        CrashHandler.InstallForWindows();
         if (!pipeName.StartsWith("MKITS-User-", StringComparison.Ordinal) || pipeName.Length > 64)
         {
             return 2;

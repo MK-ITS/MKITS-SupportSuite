@@ -38,6 +38,7 @@ internal sealed class AgentService : ServiceBase
     protected override void OnStart(string[] args)
     {
         AgentLog.Path = AgentPaths.LogFile;
+        UI.CrashHandler.InstallForProcess();
         AgentLog.Write($"service starting ({Common.ProductInfo.Version})");
         _worker = Task.Run(() => RunAsync(_stopping.Token));
     }

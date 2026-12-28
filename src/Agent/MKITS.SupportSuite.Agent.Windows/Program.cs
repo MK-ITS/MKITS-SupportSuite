@@ -49,6 +49,7 @@ internal static class Program
                 break;
         }
 
+        CrashHandler.InstallForWindows();
         ApplicationConfiguration.Initialize();
 
         var options = FromArguments(args) ?? FromFileName() ?? FromDialog();
