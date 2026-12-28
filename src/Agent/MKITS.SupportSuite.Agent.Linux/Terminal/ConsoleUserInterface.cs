@@ -11,31 +11,50 @@ namespace MKITS.SupportSuite.Agent.Linux.Terminal;
 /// Terminal user interface of the Linux ad-hoc client (Phase 11A; a graphical window follows): status lines, the
 /// consent question on the terminal, chat messages and the security code. The session can always be ended with Ctrl+C.
 /// </summary>
-internal sealed class ConsoleUserInterface : IAgentUserInterface, IChatPresenter
+internal sealed class ConsoleUserInterface : IAgentUserInterface, IChatPresenter, IDisposable
 {
-    private readonly Lock _consoleGate = new();
+    private readonly ConsoleLineReader _input;
+    private readonly SemaphoreSlim _question = new(1, 1);
 
-    public Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken)
+    /// <param name="input">The terminal's lines, shared with the client's other questions (a new code).</param>
+    public ConsoleUserInterface(ConsoleLineReader input) => _input = input;
+
+    public async Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(prompt);
 
-        return Task.Run(() =>
+        // One question at a time; a withdrawn one gives up its turn at once.
+        await _question.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            lock (_consoleGate)
+            Write(Ui.Format("Consent_Question", prompt.SupporterDisplayName, prompt.OperatorName, prompt.ServerHost));
+            Write(Ui.Format("Consent_Permissions", string.Join(", ", prompt.Permissions.Select(p => Ui.Get("Permission_" + p)))));
+            if (prompt.Recording)
             {
-                Write(Ui.Format("Consent_Question", prompt.SupporterDisplayName, prompt.OperatorName, prompt.ServerHost));
-                Write(Ui.Format("Consent_Permissions", string.Join(", ", prompt.Permissions.Select(p => Ui.Get("Permission_" + p)))));
-                if (prompt.Recording)
-                {
-                    Write(Ui.Get("Recording_Consent"));
-                }
-
-                Console.Write(Ui.Get("Consent_Prompt") + " ");
-                var answer = Console.ReadLine()?.Trim();
-                return string.Equals(answer, Ui.Get("Consent_YesLetter"), StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase);
+                Write(Ui.Get("Recording_Consent"));
             }
-        }, cancellationToken);
+
+            Console.Write(Ui.Get("Consent_Prompt") + " ");
+            string? answer;
+            try
+            {
+                answer = (await _input.ReadLineAsync(cancellationToken).ConfigureAwait(false))?.Trim();
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // The request timed out or the supporter left: an answer typed now would go nowhere.
+                Console.WriteLine();
+                Write(Ui.Format("Consent_Withdrawn", prompt.SupporterDisplayName));
+                throw;
+            }
+
+            return string.Equals(answer, Ui.Get("Consent_YesLetter"), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            _question.Release();
+        }
     }
 
     public void OnRecordingChanged(bool recording)
@@ -72,6 +91,8 @@ internal sealed class ConsoleUserInterface : IAgentUserInterface, IChatPresenter
 
     public void ShowMessage(string author, string text, DateTimeOffset timestamp) =>
         Write($"[{timestamp.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)}] {author}: {text}");
+
+    public void Dispose() => _question.Dispose();
 
     private static void Write(string line) => Console.WriteLine(line);
 }

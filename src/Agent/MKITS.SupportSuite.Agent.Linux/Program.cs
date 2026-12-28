@@ -103,7 +103,8 @@ static async Task<int> RunTerminalAsync(AgentSessionOptions options, Func<Cancel
 
     await using (desktop)
     {
-        var ui = new ConsoleUserInterface();
+        var input = new ConsoleLineReader();
+        using var ui = new ConsoleUserInterface(input);
         while (true)
         {
             var result = await RunTerminalSessionAsync(options, desktop, ui);
@@ -120,7 +121,7 @@ static async Task<int> RunTerminalAsync(AgentSessionOptions options, Func<Cancel
             }
 
             Console.Write(Ui.Get("NewCode_Prompt") + " ");
-            if (SessionCodeFormat.Normalize(Console.ReadLine()) is not { } code)
+            if (SessionCodeFormat.Normalize(await input.ReadLineAsync(CancellationToken.None)) is not { } code)
             {
                 return 1;
             }

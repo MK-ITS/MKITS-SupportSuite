@@ -37,6 +37,7 @@
   <data name="Consent_Permissions" xml:space="preserve"><value>The supporter may: {0}. You can end the session at any time with Ctrl+C.</value></data>
   <data name="Consent_Prompt" xml:space="preserve"><value>Allow? [y/N]</value></data>
   <data name="Consent_YesLetter" xml:space="preserve"><value>y</value></data>
+  <data name="Consent_Withdrawn" xml:space="preserve"><value>The request of {0} was withdrawn (not answered in time, or the supporter left). Nothing was allowed.</value></data>
   <data name="App_Title" xml:space="preserve"><value>MKITS Remote Support</value></data>
   <data name="Gui_Status_Active" xml:space="preserve"><value>Remote support is active – your screen is visible to the supporter.</value></data>
   <data name="Gui_Status_Ended" xml:space="preserve"><value>The session has ended. You can close this window.</value></data>
