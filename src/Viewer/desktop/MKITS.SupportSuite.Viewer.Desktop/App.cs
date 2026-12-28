@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
 using MKITS.SupportSuite.Common.Viewer;
 using MKITS.SupportSuite.Viewer.Core.Trust;
 using MKITS.SupportSuite.Viewer.Desktop.Windows;
@@ -31,6 +32,14 @@ internal sealed class App(StartMode mode) : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            // Last resort for an exception no handler caught: it ended the viewer – and the supporter's session view.
+            // Logged (where there is a console) and survived; several such exceptions have been fixed in the clients.
+            Dispatcher.UIThread.UnhandledException += (_, e) =>
+            {
+                Console.Error.WriteLine($"unexpected error: {e.Exception}");
+                e.Handled = true;
+            };
+
             desktop.ShutdownMode = ShutdownMode.OnLastWindowClose;
             desktop.MainWindow = CreateMainWindow();
         }

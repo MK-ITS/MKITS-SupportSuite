@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
 
 namespace MKITS.SupportSuite.Agent.Linux.Gui;
 
@@ -17,6 +18,19 @@ internal sealed class App(Action<IClassicDesktopStyleApplicationLifetime> start)
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            // Last resort for an exception no handler caught (a button, a timer, an async continuation): it ended the
+            // program – mid-session. It is logged (terminal or journal), the customer is told in the session window, and
+            // the program goes on. Several such exceptions have been fixed; this keeps the next one from being a crash.
+            Dispatcher.UIThread.UnhandledException += (_, e) =>
+            {
+                Console.Error.WriteLine($"unexpected error: {e.Exception}");
+                e.Handled = true;
+                foreach (var window in desktop.Windows.OfType<SessionWindow>())
+                {
+                    window.ShowMessage(Ui.Get("App_Title"), Ui.Format("Error_Unexpected", e.Exception.Message), DateTimeOffset.Now);
+                }
+            };
+
             start(desktop);
         }
 
