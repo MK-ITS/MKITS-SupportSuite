@@ -113,6 +113,10 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
                 if (_outgoing.TryGetValue(Key(viewerId, payload.FileAck.TransferId), out var acknowledged))
                 {
                     acknowledged.Acknowledge(payload.FileAck.Received);
+                    if (payload.FileAck.Saved)
+                    {
+                        acknowledged.MarkSaved();
+                    }
                 }
 
                 break;
@@ -274,6 +278,9 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
             {
                 FileComplete = new FileComplete { TransferId = transferId, Sha256 = ByteString.CopyFrom(hash.GetHashAndReset()) },
             }, outgoing.Token).ConfigureAwait(false);
+
+            // Sent is not saved: the viewer may still fail the checksum or have nowhere to put the file.
+            await outgoing.WaitForSavedAsync(_timeProvider).ConfigureAwait(false);
             return true;
         }
         catch (OperationCanceledException) when (outgoing.Reason is { } reason && !cancellationToken.IsCancellationRequested)
@@ -513,9 +520,17 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // Without a word the supporter would see the file as sent.
             transfer.Discard();
             ui.OnTransferFailed(transfer.FileName, "io");
+            await context.SendAsync(viewerId, new SessionPayload { FileCancel = new FileCancel { TransferId = complete.TransferId, Reason = "io" } }, cancellationToken).ConfigureAwait(false);
+            return;
         }
+
+        await context.SendAsync(viewerId, new SessionPayload
+        {
+            FileAck = new FileAck { TransferId = complete.TransferId, Received = (ulong)transfer.Size, Saved = true },
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task FailAsync(ISessionContext context, string viewerId, string transferId, Incoming transfer, string reason, CancellationToken cancellationToken)
@@ -550,6 +565,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         private string? _reason;
         private long _acknowledged;
         private TaskCompletionSource _progress = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _saved = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public CancellationToken Token => _cts.Token;
 
@@ -608,6 +624,25 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
             }
         }
 
+        /// <summary>The receiver confirmed that it verified the file and stored it under its final name.</summary>
+        public void MarkSaved() => _saved.TrySetResult();
+
+        /// <summary>
+        /// Waits for the receiver's confirmation after <c>FileComplete</c>. A <c>FileCancel</c> (checksum, storage)
+        /// cancels instead; no answer within <see cref="TransferFiles.SaveTimeout"/> counts as sent (older receiver).
+        /// </summary>
+        public async Task WaitForSavedAsync(TimeProvider timeProvider)
+        {
+            try
+            {
+                await _saved.Task.WaitAsync(TransferFiles.SaveTimeout, timeProvider, Token).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // A receiver before protocol 0.8 never confirms; it would have cancelled on a failure.
+            }
+        }
+
         public void Dispose() => _cts.Dispose();
     }
 
@@ -650,14 +685,28 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
 
         public void Dispose()
         {
-            stream.Dispose();
-            _hash.Dispose();
-            _lock.Dispose();
+            try
+            {
+                stream.Dispose();
+            }
+            finally
+            {
+                _hash.Dispose();
+                _lock.Dispose();
+            }
         }
 
         public void Discard()
         {
-            Dispose();
+            try
+            {
+                Dispose();
+            }
+            catch (IOException)
+            {
+                // The last buffered write failed once more (disk full): the handle is closed all the same.
+            }
+
             try
             {
                 File.Delete(PartPath);

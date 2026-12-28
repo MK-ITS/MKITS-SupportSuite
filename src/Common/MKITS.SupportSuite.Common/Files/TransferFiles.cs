@@ -34,6 +34,13 @@ public static class TransferFiles
     /// <summary>A sender gives up (reason <c>timeout</c>) when no acknowledgment arrives for this long.</summary>
     public static readonly TimeSpan AckTimeout = TimeSpan.FromSeconds(60);
 
+    /// <summary>
+    /// After <c>FileComplete</c> a sender waits this long for <c>FileAck{saved}</c> (the receiver verified and stored the
+    /// file) or a <c>FileCancel</c> (checksum, storage). No answer counts as sent: a receiver before protocol 0.8 never
+    /// confirms.
+    /// </summary>
+    public static readonly TimeSpan SaveTimeout = TimeSpan.FromSeconds(30);
+
     /// <summary>Largest file accepted or offered.</summary>
     public const long MaxFileSize = 4L * 1024 * 1024 * 1024;
 
@@ -98,7 +105,8 @@ public static class TransferFiles
         var path = Path.Combine(directory, fileName);
         var stem = Path.GetFileNameWithoutExtension(fileName);
         var extension = Path.GetExtension(fileName);
-        for (var i = 1; File.Exists(path) && i < 10_000; i++)
+        // A folder of the same name counts as taken too: moving the file onto it would fail and lose the transfer.
+        for (var i = 1; (File.Exists(path) || Directory.Exists(path)) && i < 10_000; i++)
         {
             path = Path.Combine(directory, $"{stem} ({i}){extension}");
         }

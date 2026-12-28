@@ -1,6 +1,6 @@
 # Wire protocol
 
-> Status: **implemented on the server (Phase 5, permanent devices Phase 10)**, protocol version **0.7**. Normative schema: [`proto/mkits/v0/`](../proto/mkits/v0/).
+> Status: **implemented on the server (Phase 5, permanent devices Phase 10)**, protocol version **0.8**. Normative schema: [`proto/mkits/v0/`](../proto/mkits/v0/).
 > Versioning rules: [`ProtocolVersion`](../src/Common/MKITS.SupportSuite.Common/Protocol/ProtocolVersion.cs). Serialization decision: ADR-0017. Encryption: ADR-0018.
 
 ## 1. Transport
@@ -88,7 +88,7 @@ Handshake timeouts: `Hello` within 10 s after the upgrade, `Authenticate` within
 | 2 | `INPUT` | viewer → agent | `PointerEvent{monitor_id, x, y (0..65535), buttons, wheel}`, `KeyEvent{code, key, down, modifiers}`, `SpecialKey{CTRL_ALT_DEL, WIN, …}` |
 | 3 | `DISPLAY` | both | `MonitorList` (on joining, and again when monitors are plugged in or out or change resolution – a viewer whose monitor is gone is switched to the primary one), `SelectMonitor`, `QualitySettings`, `FrameAck` (flow control) |
 | 4 | `CLIPBOARD` | both | `ClipboardText` (UTF-8, at most what fits into one message); files via channel 5 |
-| 5 | `FILE` | both | `FileOffer`, `FileDecision{accepted}`, `FileChunk` (64 KiB), `FileComplete{sha256}`, `FileCancel`, `FileAck{received}` |
+| 5 | `FILE` | both | `FileOffer`, `FileDecision{accepted}`, `FileChunk` (64 KiB), `FileComplete{sha256}`, `FileCancel`, `FileAck{received, saved}` |
 | 6 | `CHAT` | both | `ChatMessage{author, text, timestamp}`. The agent shows a viewer's message under the server's name for that viewer (`ViewerJoined.display_name`), not under `author`, and with the arrival time |
 | 7 | `SHELL` | both | `ShellOpen{type, cols, rows, elevated}`, `ShellData`, `ShellResize`, `ShellExit{code}`, `ShellAck{received}` – `elevated` asks for administrator/root rights (ADR-0028); refused with code -1 if the agent cannot elevate |
 
@@ -121,7 +121,11 @@ from the receiver, unanswered within two minutes counts as no (on both sides: th
 transfers together; further offers are declined without asking. A receiver that accepted but cannot create the file
 (folder not writable, disk full) answers `accepted: false` at once. Either side may send `FileCancel{reason}` at any time –
 also after accepting (e.g. `io` when the receiver cannot store the file, `checksum`, `invalid_chunk`); the sender then
-stops streaming and does not send `FileComplete`. A transfer also ends when the other side leaves or the keys are
+stops streaming and does not send `FileComplete`. After `FileComplete` the receiver answers with
+`FileAck{saved: true}` once the checksum matched and the file has its final name (a free name: an existing file or
+folder of that name is never replaced), or with `FileCancel` (`checksum`, `io`); only then does the sender report the
+file as sent. A sender waits 30 s for that answer and otherwise counts the file as sent (receivers before 0.8 never
+confirm). A transfer also ends when the other side leaves or the keys are
 renewed (`connection`): partly received files are deleted, open questions count as declined, nothing is resumed.
 
 **Flow control (files):** the receiver acknowledges every stored chunk with `FileAck{transfer_id, received}` (bytes
@@ -170,5 +174,6 @@ P-256 is chosen over X25519 because it is available in WebCrypto in all supporte
 
 - Unknown fields are ignored (Protobuf default) – allows adding fields in minor versions.
 - Unknown message types and channels are ignored and logged at debug level.
-- Version history: **0.1** initial schema; **0.2** adds `Authenticate.resume`, `AuthResult.resume_token`, `ConsentRequest.viewer_id`, `ConsentResponse.viewer_id`; **0.3** adds `ViewerJoined.permissions` and implements enrollment, device signatures and presence on the server; **0.4** adds `SessionAssigned.recording_key`, `Frame.recording_data` (`RecordingData`, `RecordingHeader`) and `recording.proto` (ADR-0031; capability `recording.v0`); **0.5** adds `VideoFrame.part` and `VideoFrame.part_count` (large frames in parts); **0.6** adds `FileAck` (flow control for files); **0.7** adds `ShellAck` (flow control for terminal output).
+- Version history: **0.1** initial schema; **0.2** adds `Authenticate.resume`, `AuthResult.resume_token`, `ConsentRequest.viewer_id`, `ConsentResponse.viewer_id`; **0.3** adds `ViewerJoined.permissions` and implements enrollment, device signatures and presence on the server; **0.4** adds `SessionAssigned.recording_key`, `Frame.recording_data` (`RecordingData`, `RecordingHeader`) and `recording.proto` (ADR-0031; capability `recording.v0`); **0.5** adds `VideoFrame.part` and `VideoFrame.part_count` (large frames in parts); **0.6** adds `FileAck` (flow control for files); **0.7** adds `ShellAck` (flow control for terminal output); **0.8** adds `FileAck.saved` (a file counts as sent only once
+the receiver stored it).
 - Peers announce optional features in `Hello.capabilities` (e.g. `video.h264`, `video.jpeg`, `shell.conpty`, `clipboard.files`); features are only used if both sides announce them.

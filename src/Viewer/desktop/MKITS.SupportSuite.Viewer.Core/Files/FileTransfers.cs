@@ -85,6 +85,10 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
                 if (_uploads.TryGetValue(payload.FileAck.TransferId, out var acknowledged))
                 {
                     acknowledged.Acknowledge(payload.FileAck.Received);
+                    if (payload.FileAck.Saved)
+                    {
+                        acknowledged.MarkSaved();
+                    }
                 }
 
                 break;
@@ -284,10 +288,17 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         }
 
         cancellationToken.ThrowIfCancellationRequested(); // cancelled during the last chunk: no FileComplete
-        return await send(new SessionPayload
+        if (!await send(new SessionPayload
         {
             FileComplete = new FileComplete { TransferId = transferId, Sha256 = ByteString.CopyFrom(hash.GetHashAndReset()) },
-        }, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        // Sent is not saved: the customer's side may still fail the checksum or have nowhere to put the file.
+        await upload.WaitForSavedAsync(_timeProvider).ConfigureAwait(false);
+        return true;
     }
 
     private async Task OfferInBackgroundAsync(FileOffer offer, CancellationToken cancellationToken)
@@ -472,7 +483,20 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
             return;
         }
 
-        var digest = await transfer.FinishAsync().ConfigureAwait(false);
+        byte[] digest;
+        try
+        {
+            digest = await transfer.FinishAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Disk full on the last flush: the customer's side must not report the file as sent.
+            transfer.Discard();
+            ui.OnTransferFailed(transfer.FileName, "io");
+            await send(new SessionPayload { FileCancel = new FileCancel { TransferId = complete.TransferId, Reason = "io" } }, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         if (transfer.Received != transfer.Size || !CryptographicOperations.FixedTimeEquals(digest, complete.Sha256.Span))
         {
             transfer.Discard();
@@ -492,7 +516,14 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         {
             transfer.Discard();
             ui.OnTransferFailed(transfer.FileName, "io");
+            await send(new SessionPayload { FileCancel = new FileCancel { TransferId = complete.TransferId, Reason = "io" } }, cancellationToken).ConfigureAwait(false);
+            return;
         }
+
+        await send(new SessionPayload
+        {
+            FileAck = new FileAck { TransferId = complete.TransferId, Received = (ulong)transfer.Size, Saved = true },
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The peer's reason when it is a plain token (it is shown to the supporter), otherwise "cancelled".</summary>
@@ -519,6 +550,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         private string? _reason;
         private long _acknowledged;
         private TaskCompletionSource _progress = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _saved = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public CancellationToken Token => _cts.Token;
 
@@ -574,6 +606,25 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
                     Cancel(TimeoutReason);
                     Token.ThrowIfCancellationRequested();
                 }
+            }
+        }
+
+        /// <summary>The receiver confirmed that it verified the file and stored it under its final name.</summary>
+        public void MarkSaved() => _saved.TrySetResult();
+
+        /// <summary>
+        /// Waits for the receiver's confirmation after <c>FileComplete</c>. A <c>FileCancel</c> (checksum, storage)
+        /// cancels instead; no answer within <see cref="TransferFiles.SaveTimeout"/> counts as sent (older receiver).
+        /// </summary>
+        public async Task WaitForSavedAsync(TimeProvider timeProvider)
+        {
+            try
+            {
+                await _saved.Task.WaitAsync(TransferFiles.SaveTimeout, timeProvider, Token).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // A receiver before protocol 0.8 never confirms; it would have cancelled on a failure.
             }
         }
 
@@ -633,13 +684,27 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
 
         public void Dispose()
         {
-            stream.Dispose();
-            _hash.Dispose();
+            try
+            {
+                stream.Dispose();
+            }
+            finally
+            {
+                _hash.Dispose();
+            }
         }
 
         public void Discard()
         {
-            Dispose();
+            try
+            {
+                Dispose();
+            }
+            catch (IOException)
+            {
+                // The last buffered write failed once more (disk full): the handle is closed all the same.
+            }
+
             try
             {
                 File.Delete(PartPath);

@@ -162,6 +162,7 @@ message FileCancel {
 message FileAck {
   string transfer_id = 1;
   uint64 received = 2;
+  bool saved = 3;                 // since 0.8: answers FileComplete – the file is verified and stored under its final name
 }
 
 // ---- chat ----
