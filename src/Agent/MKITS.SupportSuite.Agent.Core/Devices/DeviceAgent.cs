@@ -379,30 +379,39 @@ public sealed class DeviceAgent : IAsyncDisposable
                 return lastError; // connection lost or closed by the server
             }
 
-            string? ended = null;
-            if (await engine.HandleAsync(frame, cancellationToken, reason => ended = reason).ConfigureAwait(false))
+            // Answering (a Pong, a key exchange) fails when the connection just broke: a lost connection like a missing frame,
+            // not an exception that stops the service.
+            try
             {
-                if (ended is not null)
+                string? ended = null;
+                if (await engine.HandleAsync(frame, cancellationToken, reason => ended = reason).ConfigureAwait(false))
                 {
-                    engine.EndSession();
-                    _ui.OnStatusChanged(AgentStatus.Idle, ended);
+                    if (ended is not null)
+                    {
+                        engine.EndSession();
+                        _ui.OnStatusChanged(AgentStatus.Idle, ended);
+                    }
+
+                    continue;
                 }
 
-                continue;
+                switch (frame.BodyCase)
+                {
+                    case Frame.BodyOneofCase.Ping:
+                        await socket.SendAsync(new Frame { Pong = new Pong { TimestampMs = frame.Ping.TimestampMs } }, cancellationToken).ConfigureAwait(false);
+                        break;
+                    case Frame.BodyOneofCase.Error:
+                        // e.g. NOT_AUTHORIZED when an Admin disabled the device; the server closes the connection next.
+                        lastError = frame.Error.Code;
+                        _ui.OnStatusChanged(AgentStatus.Ended, frame.Error.Code);
+                        break;
+                    default:
+                        break;
+                }
             }
-
-            switch (frame.BodyCase)
+            catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException)
             {
-                case Frame.BodyOneofCase.Ping:
-                    await socket.SendAsync(new Frame { Pong = new Pong { TimestampMs = frame.Ping.TimestampMs } }, cancellationToken).ConfigureAwait(false);
-                    break;
-                case Frame.BodyOneofCase.Error:
-                    // e.g. NOT_AUTHORIZED when an Admin disabled the device; the server closes the connection next.
-                    lastError = frame.Error.Code;
-                    _ui.OnStatusChanged(AgentStatus.Ended, frame.Error.Code);
-                    break;
-                default:
-                    break;
+                return lastError; // as for a missing frame
             }
         }
 

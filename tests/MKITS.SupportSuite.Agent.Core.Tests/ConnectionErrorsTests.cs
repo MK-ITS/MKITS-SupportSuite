@@ -50,6 +50,38 @@ public sealed class ConnectionErrorsTests
         Assert.Equal((AgentStatus.Ended, expected), ui.Statuses.Last());
     }
 
+    [Fact]
+    public async Task AdHocSession_ConnectionThatBreaksWhileAnsweringAPing_EndsWithoutThrowing()
+    {
+        // The server's Ping arrives, the connection breaks, the Pong cannot be sent: that used to throw out of RunAsync
+        // (an unhandled exception in the client window). It is a lost connection now.
+        var ui = new RecordingUi();
+        var options = new AgentSessionOptions
+        {
+            ServerUri = new Uri("https://support.example.test/"),
+            Code = "12345678",
+            Machine = new MachineInfo { MachineName = "pc" },
+            Platform = "windows",
+        };
+        var connector = new SequenceConnector(() => ScriptedStream.ClientAsync(
+            writesFailAfter: 3,
+            new Frame { HelloAck = new HelloAck() },
+            new Frame { AuthResult = new AuthResult { Ok = true, PeerId = "agent", ResumeToken = "resume" } },
+            new Frame { Ping = new Ping { TimestampMs = 1 } }));
+        await using var session = new AgentSession(options, connector, ui, []);
+
+        var result = await session.RunAsync(CancellationToken.None);
+
+        Assert.Contains(ui.Statuses, s => s.Item1 == AgentStatus.Reconnecting);
+        Assert.Equal(AgentStatus.Ended, ui.Statuses.Last().Item1);
+        Assert.NotNull(result.ErrorCode); // lost before a session was assigned: it cannot be resumed
+    }
+
+    private sealed class SequenceConnector(Func<Task<WebSocket>> next) : IWebSocketConnector
+    {
+        public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) => next();
+    }
+
     private sealed class FailingConnector(string failure) : IWebSocketConnector
     {
         public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) => failure switch

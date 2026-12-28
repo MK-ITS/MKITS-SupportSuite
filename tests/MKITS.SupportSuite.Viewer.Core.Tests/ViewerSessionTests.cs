@@ -59,6 +59,21 @@ public sealed class ViewerSessionTests
     }
 
     [Fact]
+    public async Task ConnectionThatBreaksWhileAnsweringAPing_IsALostConnection_AndDoesNotThrow()
+    {
+        var connector = new ScriptedConnector(
+            3,
+            new Frame { HelloAck = new HelloAck() },
+            new Frame { AuthResult = new AuthResult { Ok = true, PeerId = "viewer" } },
+            new Frame { Ping = new Ping { TimestampMs = 1 } });
+        await using var session = new ViewerSession(Link, connector, new NoEvents(), "linux");
+
+        var result = await session.RunAsync(CancellationToken.None);
+
+        Assert.Equal(ViewerErrors.ConnectionLost, result.ErrorCode);
+    }
+
+    [Fact]
     public async Task SendBeforeTheKeyExchange_IsDropped()
     {
         await using var session = new ViewerSession(Link, new FailingConnector(), new NoEvents(), "linux");
@@ -90,9 +105,14 @@ public sealed class ViewerSessionTests
             Task.FromResult(WebSocket.CreateFromStream(new MemoryStream(), new WebSocketCreationOptions()));
     }
 
-    private sealed class ScriptedConnector(bool writesFail, params Frame[] frames) : IWebSocketConnector
+    private sealed class ScriptedConnector(int writesFailAfter, params Frame[] frames) : IWebSocketConnector
     {
-        public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) => ScriptedStream.ClientAsync(writesFail, frames);
+        public ScriptedConnector(bool writesFail, params Frame[] frames)
+            : this(writesFail ? 0 : int.MaxValue, frames)
+        {
+        }
+
+        public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) => ScriptedStream.ClientAsync(writesFailAfter, frames);
     }
 
     private sealed class NoEvents : IViewerSessionEvents

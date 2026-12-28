@@ -128,6 +128,51 @@ public sealed class AgentLoggingTests
         Assert.Equal("WARN DeviceAgent: The connection to wss://support.example.test/ws/agent ended before the server answered", Assert.Single(lines));
     }
 
+    [Fact]
+    public async Task DeviceAgent_ConnectionThatBreaksWhileAnsweringAPing_ReconnectsInsteadOfStopping()
+    {
+        // A Pong that cannot be sent used to throw out of RunAsync: the Windows service stopped with "agent failed".
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var connections = 0;
+        var connector = new ScriptConnector(() =>
+        {
+            switch (Interlocked.Increment(ref connections))
+            {
+                case 1: // enrollment
+                    return ScriptedStream.ClientAsync(
+                        writesFail: false,
+                        new Frame { HelloAck = new HelloAck { Nonce = Google.Protobuf.ByteString.CopyFrom(new byte[32]) } },
+                        new Frame { AuthResult = new AuthResult { Ok = true, PeerId = Guid.NewGuid().ToString() } });
+                case 2: // the device's connection: the Pong fails
+                    return ScriptedStream.ClientAsync(
+                        writesFailAfter: 3,
+                        new Frame { HelloAck = new HelloAck { Nonce = Google.Protobuf.ByteString.CopyFrom(new byte[32]) } },
+                        new Frame { AuthResult = new AuthResult { Ok = true, PeerId = "device" } },
+                        new Frame { Ping = new Ping { TimestampMs = 1 } });
+                default:
+                    stop.Cancel();
+                    return ScriptedStream.ClientAsync(writesFail: true);
+            }
+        });
+        var options = new DeviceAgentOptions
+        {
+            ServerUri = new Uri("https://support.example.test"),
+            EnrollmentToken = "token",
+            Machine = new MachineInfo { MachineName = "pc", OsName = "Test", OsVersion = "1" },
+            Platform = "linux",
+            MinReconnectDelay = TimeSpan.FromMilliseconds(10),
+        };
+        await using var agent = new DeviceAgent(options, connector, new EmptyStore(), new SilentUi(), []);
+
+        Assert.Equal(DeviceAgentStopReason.Cancelled, await agent.RunAsync(stop.Token));
+        Assert.True(connections >= 3); // it reconnected after the broken connection
+    }
+
+    private sealed class ScriptConnector(Func<Task<WebSocket>> next) : IWebSocketConnector
+    {
+        public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) => next();
+    }
+
     /// <summary>Connects, but every write fails (the connection broke).</summary>
     private sealed class BrokenConnector(CancellationTokenSource stop) : IWebSocketConnector
     {
