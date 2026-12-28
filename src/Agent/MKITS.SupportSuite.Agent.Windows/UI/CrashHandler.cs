@@ -21,8 +21,15 @@ internal static class CrashHandler
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) =>
         {
-            AgentLog.Write($"unexpected error: {e.Exception}");
-            MessageBox.Show(UiText.Format("Error_Unexpected", e.Exception.Message), UiText.Get("App_Title"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            try
+            {
+                AgentLog.Write($"unexpected error: {e.Exception}");
+                MessageBox.Show(UiText.Format("Error_Unexpected", e.Exception.Message), UiText.Get("App_Title"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            catch (Exception)
+            {
+                // The last resort must not throw itself; the program goes on.
+            }
         };
         InstallForProcess();
     }

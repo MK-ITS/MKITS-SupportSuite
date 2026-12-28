@@ -36,8 +36,15 @@ internal sealed class App(StartMode mode) : Application
             // Logged (where there is a console) and survived; several such exceptions have been fixed in the clients.
             Dispatcher.UIThread.UnhandledException += (_, e) =>
             {
-                Console.Error.WriteLine($"unexpected error: {e.Exception}");
-                e.Handled = true;
+                e.Handled = true; // first: a handler that throws itself would let the original exception through
+                try
+                {
+                    Console.Error.WriteLine($"unexpected error: {e.Exception}");
+                }
+                catch (Exception)
+                {
+                    // Nothing more can be done here; the viewer goes on.
+                }
             };
 
             desktop.ShutdownMode = ShutdownMode.OnLastWindowClose;

@@ -23,11 +23,18 @@ internal sealed class App(Action<IClassicDesktopStyleApplicationLifetime> start)
             // the program goes on. Several such exceptions have been fixed; this keeps the next one from being a crash.
             Dispatcher.UIThread.UnhandledException += (_, e) =>
             {
-                Console.Error.WriteLine($"unexpected error: {e.Exception}");
-                e.Handled = true;
-                foreach (var window in desktop.Windows.OfType<SessionWindow>())
+                e.Handled = true; // first: a handler that throws itself would let the original exception through
+                try
                 {
-                    window.ShowMessage(Ui.Get("App_Title"), Ui.Format("Error_Unexpected", e.Exception.Message), DateTimeOffset.Now);
+                    Console.Error.WriteLine($"unexpected error: {e.Exception}");
+                    foreach (var window in desktop.Windows.OfType<SessionWindow>())
+                    {
+                        window.ShowMessage(Ui.Get("App_Title"), Ui.Format("Error_Unexpected", e.Exception.Message), DateTimeOffset.Now);
+                    }
+                }
+                catch (Exception)
+                {
+                    // Nothing more can be done here; the program goes on.
                 }
             };
 
