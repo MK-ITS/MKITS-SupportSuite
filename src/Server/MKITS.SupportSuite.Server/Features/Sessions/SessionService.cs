@@ -255,8 +255,15 @@ public sealed class SessionService(
 
         if (updated == 0)
         {
-            // Another agent won the race (the client started twice), or – rarely – the code expired a moment ago.
-            return new RedeemResult(null, ErrorCodes.CodeUsed);
+            // Changed since the lookup: another agent won the race (the client started twice), the code expired a
+            // moment ago, or the supporter revoked it. Not counted as a failure – the code was valid a moment ago.
+            var current = await LookupAsync(input, cancellationToken).ConfigureAwait(false);
+            return new RedeemResult(null, current.Result switch
+            {
+                CodeCheckResult.Expired => ErrorCodes.CodeExpired,
+                CodeCheckResult.Used => ErrorCodes.CodeUsed,
+                _ => ErrorCodes.CodeInvalid,
+            });
         }
 
         var ownerName = await db.Users.Where(u => u.Id == lookup.OwnerUserId)
@@ -553,7 +560,8 @@ public sealed class SessionService(
 
     private static void MarkEnded(SupportSession session, string reason, DateTimeOffset now)
     {
-        var used = session.Status != SessionStatus.WaitingForAgent;
+        // Only an ad-hoc session that a client joined has left WaitingForAgent with its hash (permanent ones have none).
+        var used = session.Status is not (SessionStatus.WaitingForAgent or SessionStatus.Ended);
         session.Status = SessionStatus.Ended;
         session.EndReason = reason;
         session.EndedAt = now;
