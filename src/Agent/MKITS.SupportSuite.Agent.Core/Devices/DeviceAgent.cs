@@ -241,9 +241,15 @@ public sealed class DeviceAgent : IAsyncDisposable
             }, cancellationToken).ConfigureAwait(false);
 
             var result = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
-            return result?.AuthResult is { Ok: true } auth && Guid.TryParse(auth.PeerId, out var deviceId)
+            if (result is null)
+            {
+                _log.HandshakeDropped(_options.AgentEndpoint);
+                return (null, ConnectionErrors.ServerUnreachable);
+            }
+
+            return result.AuthResult is { Ok: true } auth && Guid.TryParse(auth.PeerId, out var deviceId)
                 ? (deviceId, null)
-                : (null, result is null ? ConnectionErrors.ServerUnreachable : result.Error?.Code ?? ErrorCodes.Internal);
+                : (null, result.Error?.Code ?? ErrorCodes.Internal);
         }
     }
 
@@ -274,7 +280,13 @@ public sealed class DeviceAgent : IAsyncDisposable
         if (result?.AuthResult is not { Ok: true })
         {
             await socket.DisposeAsync().ConfigureAwait(false);
-            return result is null ? ConnectionErrors.ServerUnreachable : result.Error?.Code ?? ErrorCodes.Internal;
+            if (result is null)
+            {
+                _log.HandshakeDropped(_options.AgentEndpoint);
+                return ConnectionErrors.ServerUnreachable;
+            }
+
+            return result.Error?.Code ?? ErrorCodes.Internal;
         }
 
         _engine!.Attach(socket);
