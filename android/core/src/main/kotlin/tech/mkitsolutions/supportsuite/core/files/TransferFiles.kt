@@ -17,6 +17,12 @@ object TransferFiles {
     /** A sender gives up (reason `timeout`) when no acknowledgment arrives for this long. */
     const val ACK_TIMEOUT_MILLIS = 60_000L
 
+    /**
+     * After `FileComplete` a sender waits this long for `FileAck{saved}` or a `FileCancel` (checksum, storage); no answer
+     * counts as sent – a receiver before protocol 0.8 never confirms.
+     */
+    const val SAVE_TIMEOUT_MILLIS = 30_000L
+
     /** Largest file accepted or offered. */
     const val MAX_FILE_SIZE = 4L * 1024 * 1024 * 1024
 

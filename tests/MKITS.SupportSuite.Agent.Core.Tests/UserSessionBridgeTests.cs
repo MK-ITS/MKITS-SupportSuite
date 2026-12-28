@@ -216,19 +216,26 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         await _bridge.HandleAsync(_context, "v1", new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s2" } }, CancellationToken.None);
         await _bridge.HandleAsync(_context, "v1", new SessionPayload { ShellExit = new ShellExit { ShellId = "s2" } }, CancellationToken.None); // closed
         await _bridge.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = "t1", Name = "a.txt", Size = 1 } }, CancellationToken.None);
+        // sent completely, but the session window has not confirmed it yet: the viewer still waits
+        await _bridge.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = "t2", Name = "b.txt", Size = 1 } }, CancellationToken.None);
+        await _bridge.HandleAsync(_context, "v1", new SessionPayload { FileComplete = new FileComplete { TransferId = "t2" } }, CancellationToken.None);
+        // the viewer confirmed a file of the session window: done
+        await _bridge.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = "t3", Name = "c.txt", Size = 1 } }, CancellationToken.None);
+        await _bridge.HandleAsync(_context, "v1", new SessionPayload { FileAck = new FileAck { TransferId = "t3", Received = 1, Saved = true } }, CancellationToken.None);
         await _bridge.HandleAsync(_context, "v2", new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s3" } }, CancellationToken.None);
         _bridge.OnViewerGone("v2"); // left: nobody to tell
         Assert.Empty(_context.Sent);
 
         _connector.Available = false;
         await _connector.ClientStream!.DisposeAsync(); // the user logged off
-        await Eventually(() => _context.Sent.Count == 2);
+        await Eventually(() => _context.Sent.Count == 3);
 
         Assert.All(_context.Sent, s => Assert.Equal("v1", s.ViewerId));
         var exit = Assert.Single(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.ShellExit).Payload.ShellExit;
         Assert.Equal(("s1", 129), (exit.ShellId, exit.ExitCode));
-        var cancel = Assert.Single(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileCancel).Payload.FileCancel;
-        Assert.Equal(("t1", "io"), (cancel.TransferId, cancel.Reason));
+        var cancels = _context.Sent.Where(s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileCancel).Select(s => s.Payload.FileCancel).ToList();
+        Assert.Equal(["t1", "t2"], cancels.Select(c => c.TransferId).Order(StringComparer.Ordinal));
+        Assert.All(cancels, c => Assert.Equal("io", c.Reason));
     }
 
     [Fact]

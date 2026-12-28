@@ -42,8 +42,9 @@ internal sealed class SessionWindowWork
             case SessionPayload.BodyOneofCase.FileCancel:
                 _transfers.TryRemove((viewerId, payload.FileCancel.TransferId), out _);
                 break;
-            case SessionPayload.BodyOneofCase.FileComplete:
-                _transfers.TryRemove((viewerId, payload.FileComplete.TransferId), out _);
+            // Not at FileComplete: the sender still waits for the receiver's confirmation (protocol 0.8).
+            case SessionPayload.BodyOneofCase.FileAck when payload.FileAck.Saved:
+                _transfers.TryRemove((viewerId, payload.FileAck.TransferId), out _);
                 break;
             default:
                 break;

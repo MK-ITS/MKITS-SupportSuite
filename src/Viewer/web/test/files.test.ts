@@ -13,6 +13,7 @@ import {
   MAX_CONCURRENT_INCOMING,
   MAX_RECEIVE_SIZE,
   QUESTION_TIMEOUT_MS,
+  SAVE_TIMEOUT_MS,
   safeName,
 } from "../src/files";
 import { type SessionPayload, SessionPayloadSchema } from "../src/gen/mkits/v0/session_pb";
@@ -53,6 +54,9 @@ describe("FileTransfers", () => {
 
     expect(events).toEqual(["received report.pdf"]);
     expect(new Uint8Array(await blob()!.arrayBuffer())).toEqual(content);
+    // the customer's side learns that the file arrived intact
+    const saved = sent.at(-1);
+    expect(saved?.body.case === "fileAck" && saved.body.value).toMatchObject({ transferId: "t1", received: BigInt(content.length), saved: true });
   });
 
   it("rejects wrong checksums and out-of-order chunks", async () => {
@@ -65,7 +69,9 @@ describe("FileTransfers", () => {
     await transfers.handle(payload({ body: { case: "fileChunk", value: { transferId: "b", offset: 5n, data: new Uint8Array(5) } } }));
 
     expect(events).toEqual(["failed a.bin checksum", "failed b.bin invalid_chunk"]);
-    expect(sent.some((p) => p.body.case === "fileCancel")).toBe(true);
+    const cancels = sent.flatMap((p) => (p.body.case === "fileCancel" ? [`${p.body.value.transferId} ${p.body.value.reason}`] : []));
+    expect(cancels).toEqual(["a checksum", "b invalid_chunk"]);
+    expect(sent.some((p) => p.body.case === "fileAck" && p.body.value.saved)).toBe(false);
   });
 
   it("declines offers beyond the limit without asking, also a repeated id", async () => {
@@ -254,6 +260,8 @@ describe("FileTransfers", () => {
     expect(offer?.body.case).toBe("fileOffer");
     const transferId = offer?.body.case === "fileOffer" ? offer.body.value.transferId : "";
     await transfers.handle(payload({ body: { case: "fileDecision", value: { transferId, accepted: true } } }));
+    await vi.waitFor(() => expect(sent.at(-1)?.body.case).toBe("fileComplete"));
+    await transfers.handle(payload({ body: { case: "fileAck", value: { transferId, received: BigInt(content.length), saved: true } } }));
 
     expect(await upload).toBe(true);
     const chunks = sent.filter((p) => p.body.case === "fileChunk");
@@ -379,8 +387,46 @@ describe("FileTransfers", () => {
     expect(chunks()).toBe(windowChunks + 1);
 
     await ack(content.length);
+    await vi.waitFor(() => expect(sent.at(-1)?.body.case).toBe("fileComplete"));
+    await transfers.handle(payload({ body: { case: "fileAck", value: { transferId, received: BigInt(content.length), saved: true } } }));
     expect(await upload).toBe(true);
     expect(chunks()).toBe(windowChunks + 2);
+  });
+
+  it("fails an upload the customer's side could not save", async () => {
+    const { transfers, sent, events } = setup();
+    const upload = transfers.upload({ name: "setup.exe", size: 1, slice: () => ({ arrayBuffer: async () => new ArrayBuffer(1) }) });
+    await new Promise((r) => setTimeout(r, 0));
+    const transferId = sent[0]?.body.case === "fileOffer" ? sent[0].body.value.transferId : "";
+    await transfers.handle(payload({ body: { case: "fileDecision", value: { transferId, accepted: true } } }));
+    await vi.waitFor(() => expect(sent.at(-1)?.body.case).toBe("fileComplete"));
+
+    // sent completely, but the disk filled up on the last write
+    await transfers.handle(payload({ body: { case: "fileCancel", value: { transferId, reason: "io" } } }));
+
+    expect(await upload).toBe(false);
+    expect(events).toEqual(["failed setup.exe io"]);
+  });
+
+  it("counts an upload as sent when the customer's side never confirms (before protocol 0.8)", async () => {
+    vi.useFakeTimers();
+    try {
+      const { transfers, sent, events } = setup();
+      let done: boolean | null = null;
+      void transfers.upload({ name: "a.txt", size: 1, slice: () => ({ arrayBuffer: async () => new ArrayBuffer(1) }) }).then((r) => (done = r));
+      await vi.advanceTimersByTimeAsync(0);
+      const transferId = sent[0]?.body.case === "fileOffer" ? sent[0].body.value.transferId : "";
+      await transfers.handle(payload({ body: { case: "fileDecision", value: { transferId, accepted: true } } }));
+      await transfers.handle(payload({ body: { case: "fileAck", value: { transferId, received: 1n } } })); // a plain acknowledgment
+      await vi.advanceTimersByTimeAsync(SAVE_TIMEOUT_MS - 1);
+      expect(done).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(done).toBe(true);
+      expect(events).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("gives up when the customer stops acknowledging", async () => {

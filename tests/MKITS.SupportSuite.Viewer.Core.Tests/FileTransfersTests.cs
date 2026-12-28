@@ -23,7 +23,7 @@ public sealed class FileTransfersTests : IDisposable
     public FileTransfersTests()
     {
         _ui = new FakeUi(_directory);
-        _files = new FileTransfers((payload, cancellationToken) =>
+        _files = new FileTransfers(async (payload, cancellationToken) =>
         {
             if (payload.BodyCase == SessionPayload.BodyOneofCase.FileAck)
             {
@@ -34,7 +34,13 @@ public sealed class FileTransfersTests : IDisposable
                 _sent.Add(payload, cancellationToken);
             }
 
-            return Task.FromResult(true);
+            // The customer's side confirms every file it received completely (FileAck{saved}).
+            if (payload.BodyCase == SessionPayload.BodyOneofCase.FileComplete)
+            {
+                await _files.HandleAsync(Saved(payload.FileComplete.TransferId), cancellationToken);
+            }
+
+            return true;
         }, _ui);
     }
 
@@ -63,6 +69,25 @@ public sealed class FileTransfersTests : IDisposable
         Assert.Equal(Path.Combine(_directory, "evil_name.txt"), path);
         Assert.Equal(content, await File.ReadAllBytesAsync(path));
         Assert.Empty(Directory.GetFiles(_directory, "*" + TransferFiles.PartSuffix));
+        // The customer's side learns that the file arrived intact.
+        var saved = _acks.Last();
+        Assert.True(saved.Saved);
+        Assert.Equal(("t1", (ulong)content.Length), (saved.TransferId, saved.Received));
+    }
+
+    [Fact]
+    public async Task Incoming_FolderWithTheSameName_FileGetsANewName()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "report.pdf"));
+        var content = new byte[] { 1, 2, 3 };
+        await OfferAsync("t1", "report.pdf", content.Length);
+        Next();
+
+        await SendChunksAsync("t1", content);
+        await _files.HandleAsync(new SessionPayload { FileComplete = new FileComplete { TransferId = "t1", Sha256 = ByteString.CopyFrom(SHA256.HashData(content)) } }, CancellationToken.None);
+
+        Assert.Equal(Path.Combine(_directory, "report (1).pdf"), Assert.Single(_ui.Received));
+        Assert.Empty(_ui.Failed);
     }
 
     [Fact]
@@ -78,6 +103,7 @@ public sealed class FileTransfersTests : IDisposable
         Assert.Equal("checksum", Next().FileCancel.Reason);
         Assert.Equal(("a.bin", "checksum"), Assert.Single(_ui.Failed));
         Assert.Empty(Directory.GetFiles(_directory));
+        Assert.DoesNotContain(_acks, a => a.Saved);
     }
 
     [Fact]
@@ -320,6 +346,60 @@ public sealed class FileTransfersTests : IDisposable
     }
 
     [Fact]
+    public async Task Outgoing_CustomerCannotSaveTheFile_Fails()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "setup.exe");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+        var sent = new ConcurrentQueue<SessionPayload>();
+        FileTransfers? receiver = null;
+        async Task<bool> Send(SessionPayload payload, CancellationToken cancellationToken)
+        {
+            sent.Enqueue(payload);
+            // Sent completely, but the customer's disk filled up on the last write.
+            if (payload.FileComplete is { } complete)
+            {
+                await receiver!.HandleAsync(new SessionPayload { FileCancel = new FileCancel { TransferId = complete.TransferId, Reason = "io" } }, cancellationToken);
+            }
+
+            return true;
+        }
+
+        using var transfers = new FileTransfers(Send, _ui);
+        receiver = transfers;
+
+        var sending = transfers.SendFileAsync(path, CancellationToken.None);
+        var offer = sent.Single().FileOffer;
+        await transfers.HandleAsync(new SessionPayload { FileDecision = new FileDecision { TransferId = offer.TransferId, Accepted = true } }, CancellationToken.None);
+
+        Assert.False(await sending.WaitAsync(Timeout));
+        Assert.Equal(("setup.exe", "io"), Assert.Single(_ui.Failed));
+    }
+
+    [Fact]
+    public async Task Outgoing_CustomerNeverConfirms_CountsAsSentAfterTheSaveTimeout()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "a.txt");
+        await File.WriteAllTextAsync(path, "x");
+        var sent = new ConcurrentQueue<SessionPayload>();
+        // A customer's side before protocol 0.8: no FileAck{saved}.
+        using var transfers = new FileTransfers((payload, _) =>
+        {
+            sent.Enqueue(payload);
+            return Task.FromResult(true);
+        }, _ui, new TimesOutAtOnce(TransferFiles.SaveTimeout));
+
+        var sending = transfers.SendFileAsync(path, CancellationToken.None);
+        var offer = sent.Single().FileOffer;
+        await transfers.HandleAsync(new SessionPayload { FileDecision = new FileDecision { TransferId = offer.TransferId, Accepted = true } }, CancellationToken.None);
+
+        Assert.True(await sending.WaitAsync(Timeout));
+        Assert.Contains(sent, p => p.BodyCase == SessionPayload.BodyOneofCase.FileComplete);
+        Assert.Empty(_ui.Failed);
+    }
+
+    [Fact]
     public async Task Reset_EndsTransfersInProgress()
     {
         await OfferAsync("t8", "log.txt", 10);
@@ -402,6 +482,9 @@ public sealed class FileTransfersTests : IDisposable
         Assert.Equal(SessionPayload.BodyOneofCase.FileChunk, Next().BodyCase);
         Assert.Equal(SessionPayload.BodyOneofCase.FileComplete, Next().BodyCase);
     }
+
+    private static SessionPayload Saved(string transferId) =>
+        new() { FileAck = new FileAck { TransferId = transferId, Saved = true } };
 
     private Task AckAsync(string transferId, long received) =>
         _files.HandleAsync(new SessionPayload { FileAck = new FileAck { TransferId = transferId, Received = (ulong)received } }, CancellationToken.None);

@@ -23,6 +23,10 @@ public sealed class FileTransferTests : IDisposable
     {
         _ui = new FakeUi(_directory);
         _handler = new FileTransferHandler(_ui);
+        // The viewer confirms every file it received completely (FileAck{saved}).
+        _context.AfterSend = (viewerId, payload) => payload.BodyCase == SessionPayload.BodyOneofCase.FileComplete
+            ? _handler.HandleAsync(_context, viewerId!, Saved(payload.FileComplete.TransferId), CancellationToken.None)
+            : Task.CompletedTask;
     }
 
     public void Dispose()
@@ -79,6 +83,25 @@ public sealed class FileTransferTests : IDisposable
         Assert.Equal(content, await File.ReadAllBytesAsync(received));
         Assert.Equal("existing", await File.ReadAllTextAsync(Path.Combine(_directory, "notes.txt")));
         Assert.Empty(Directory.GetFiles(_directory, "*.mkits-part"));
+        // The viewer learns that the file arrived intact.
+        var saved = _context.Sent.Last().Payload;
+        Assert.Equal(SessionPayload.BodyOneofCase.FileAck, saved.BodyCase);
+        Assert.True(saved.FileAck.Saved);
+        Assert.Equal(("t1", (ulong)content.Length), (saved.FileAck.TransferId, saved.FileAck.Received));
+    }
+
+    [Fact]
+    public async Task Receive_FolderWithTheSameName_FileGetsANewName()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "report.pdf"));
+        var content = new byte[] { 1, 2, 3 };
+
+        await OfferAsync("t1", "report.pdf", content.Length);
+        await SendContentAsync("t1", content);
+        await CompleteAsync("t1", SHA256.HashData(content));
+
+        Assert.Equal(Path.Combine(_directory, "report (1).pdf"), Assert.Single(_ui.Received));
+        Assert.Empty(_ui.Failures);
     }
 
     [Fact]
@@ -104,6 +127,7 @@ public sealed class FileTransferTests : IDisposable
         Assert.Contains(("x.bin", "checksum"), _ui.Failures);
         Assert.Empty(Directory.GetFiles(_directory));
         Assert.Contains(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileCancel);
+        Assert.DoesNotContain(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileAck && s.Payload.FileAck.Saved);
     }
 
     [Fact]
@@ -322,6 +346,42 @@ public sealed class FileTransferTests : IDisposable
     }
 
     [Fact]
+    public async Task Send_ViewerCannotSaveTheFile_Fails()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "setup.exe");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+        // Sent completely, but the viewer's disk filled up on the last write.
+        _context.AfterSend = (viewerId, payload) => payload.BodyCase == SessionPayload.BodyOneofCase.FileComplete
+            ? _handler.HandleAsync(_context, viewerId!, new SessionPayload { FileCancel = new FileCancel { TransferId = payload.FileComplete.TransferId, Reason = "io" } }, CancellationToken.None)
+            : Task.CompletedTask;
+
+        var sending = _handler.SendFileAsync(_context, "v1", path, CancellationToken.None);
+        var offer = await WaitForAsync(SessionPayload.BodyOneofCase.FileOffer);
+        await _handler.HandleAsync(_context, "v1", new SessionPayload { FileDecision = new FileDecision { TransferId = offer.FileOffer.TransferId, Accepted = true } }, CancellationToken.None);
+
+        Assert.False(await sending.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Contains(("setup.exe", "io"), _ui.Failures);
+    }
+
+    [Fact]
+    public async Task Send_ViewerNeverConfirms_CountsAsSentAfterTheSaveTimeout()
+    {
+        var handler = new FileTransferHandler(_ui, new TimesOutAtOnce(TransferFiles.SaveTimeout));
+        _context.AfterSend = null; // a viewer before protocol 0.8
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "a.txt");
+        await File.WriteAllTextAsync(path, "x");
+
+        var sending = handler.SendFileAsync(_context, "v1", path, CancellationToken.None);
+        var offer = await WaitForAsync(SessionPayload.BodyOneofCase.FileOffer);
+        await handler.HandleAsync(_context, "v1", new SessionPayload { FileDecision = new FileDecision { TransferId = offer.FileOffer.TransferId, Accepted = true } }, CancellationToken.None);
+
+        Assert.True(await sending.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Empty(_ui.Failures);
+    }
+
+    [Fact]
     public async Task Send_ViewerCancelsAfterAccepting_StopsStreaming()
     {
         Directory.CreateDirectory(_directory);
@@ -482,6 +542,9 @@ public sealed class FileTransferTests : IDisposable
 
     private Task AckAsync(string transferId, long received) =>
         _handler.HandleAsync(_context, "v1", new SessionPayload { FileAck = new FileAck { TransferId = transferId, Received = (ulong)received } }, CancellationToken.None);
+
+    private static SessionPayload Saved(string transferId) =>
+        new() { FileAck = new FileAck { TransferId = transferId, Saved = true } };
 
     private Task CompleteAsync(string transferId, byte[] sha256) =>
         _handler.HandleAsync(_context, "v1", new SessionPayload { FileComplete = new FileComplete { TransferId = transferId, Sha256 = ByteString.CopyFrom(sha256) } }, CancellationToken.None);

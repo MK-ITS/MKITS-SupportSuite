@@ -98,6 +98,10 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   received files are deleted. File transfers adapt to the slower side's connection instead of overflowing the relay.
   An offered file that the viewer declines without asking (too large for the browser, or three files already being
   received) is announced in the chat; the browser keeps everything it receives at once within 2 GB of memory.
+- A file counts as sent only once the other side verified and stored it (protocol 0.8). A checksum or storage failure
+  at the end (disk full on the last write) is reported to the sender as well, instead of the sender showing the file as
+  sent – in both viewers and in the agents. A folder with the name of a received file no longer makes the transfer
+  fail; the file gets a free name such as `report (1).pdf`.
 
 ### Desktop viewer
 

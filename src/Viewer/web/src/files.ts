@@ -24,11 +24,20 @@ export const QUESTION_TIMEOUT_MS = DECISION_TIMEOUT_MS - 10 * 1000;
 export const ACK_WINDOW = 2 * 1024 * 1024;
 /** An upload gives up (reason `timeout`) when no acknowledgment arrives for this long. */
 export const ACK_TIMEOUT_MS = 60 * 1000;
+/**
+ * After `fileComplete` an upload waits this long for `FileAck{saved}` or a `fileCancel` (checksum, storage) –
+ * TransferFiles.SaveTimeout. No answer counts as sent: a customer's side before protocol 0.8 never confirms.
+ */
+export const SAVE_TIMEOUT_MS = 30 * 1000;
 
-/** An upload in progress: why it stopped (`null` while it goes on), what the customer stored, who waits for that. */
+/**
+ * An upload in progress: why it stopped (`null` while it goes on), what the customer stored, whether it confirmed the
+ * stored file, who waits for that.
+ */
 interface Upload {
   cancelled: string | null;
   acknowledged: number;
+  saved: boolean;
   wake: (() => void) | null;
 }
 
@@ -112,17 +121,24 @@ export class FileTransfers {
         const digest = transfer.hash.digest();
         if (transfer.received !== transfer.size || !equal(digest, payload.body.value.sha256)) {
           this.ui.failed(transfer.name, "checksum");
+          // Without a word the customer's side would report the file as sent.
+          await this.send(create(SessionPayloadSchema, { body: { case: "fileCancel", value: { transferId: payload.body.value.transferId, reason: "checksum" } } }));
           return;
         }
         const key = {};
         this.held.set(key, transfer.size);
         this.ui.received(transfer.name, new Blob(transfer.parts as BlobPart[], { type: "application/octet-stream" }), () => this.held.delete(key));
+        // Tells the customer's side that the file arrived intact – sent alone is not received.
+        await this.send(create(SessionPayloadSchema, {
+          body: { case: "fileAck", value: { transferId: payload.body.value.transferId, received: BigInt(transfer.size), saved: true } },
+        }));
         break;
       }
       case "fileAck": {
         const upload = this.uploads.get(payload.body.value.transferId);
         if (upload) {
           upload.acknowledged = Math.max(upload.acknowledged, Number(payload.body.value.received));
+          upload.saved ||= payload.body.value.saved;
           upload.wake?.();
         }
         break;
@@ -199,7 +215,7 @@ export class FileTransfers {
       return false;
     }
 
-    const state: Upload = { cancelled: null, acknowledged: 0, wake: null };
+    const state: Upload = { cancelled: null, acknowledged: 0, saved: false, wake: null };
     this.uploads.set(transferId, state);
     try {
       const hash = new Sha256();
@@ -223,7 +239,9 @@ export class FileTransfers {
         return false;
       }
       await this.send(create(SessionPayloadSchema, { body: { case: "fileComplete", value: { transferId, sha256: hash.digest() } } }));
-      // Reset while the completion was being sent: the frame may have been dropped with the old keys.
+      // Sent is not saved: the customer's side may still fail the checksum or have nowhere to put the file. A reset
+      // meanwhile means the completion may have been dropped with the old keys.
+      await waitForSaved(state);
       if (state.cancelled !== null) {
         this.ui.failed(file.name, state.cancelled);
         return false;
@@ -340,6 +358,25 @@ async function waitForWindow(state: Upload, offset: number): Promise<void> {
       };
     });
     state.wake = null;
+  }
+}
+
+/** Waits for the customer's `FileAck{saved}` or a cancel; after {@link SAVE_TIMEOUT_MS} the file counts as sent. */
+async function waitForSaved(state: Upload): Promise<void> {
+  let expired = false;
+  const timer = setTimeout(() => {
+    expired = true;
+    state.wake?.();
+  }, SAVE_TIMEOUT_MS);
+  try {
+    while (!expired && !state.saved && state.cancelled === null) {
+      await new Promise<void>((resolve) => {
+        state.wake = resolve;
+      });
+      state.wake = null;
+    }
+  } finally {
+    clearTimeout(timer);
   }
 }
 

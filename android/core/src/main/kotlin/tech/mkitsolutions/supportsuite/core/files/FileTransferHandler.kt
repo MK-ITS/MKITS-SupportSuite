@@ -28,6 +28,7 @@ import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -73,6 +74,7 @@ class FileTransferHandler(
     private val scope: CoroutineScope,
     private val decisionTimeoutMillis: Long = DECISION_TIMEOUT_MILLIS,
     private val ackTimeoutMillis: Long = TransferFiles.ACK_TIMEOUT_MILLIS,
+    private val saveTimeoutMillis: Long = TransferFiles.SAVE_TIMEOUT_MILLIS,
     private val questionTimeoutMillis: Long = questionTimeoutFor(decisionTimeoutMillis),
 ) : ChannelHandler {
     private val incoming = ConcurrentHashMap<String, Incoming>()
@@ -116,7 +118,12 @@ class FileTransferHandler(
                 // The supporter gave up on a file it accepted (storage, checksum …): stop sending it.
                 outgoing[key]?.stop(payload.fileCancel.reason.ifEmpty { "cancelled" })
             }
-            SessionPayload.BodyCase.FILE_ACK -> outgoing[key(viewerId, payload.fileAck.transferId)]?.acknowledge(payload.fileAck.received)
+            SessionPayload.BodyCase.FILE_ACK -> outgoing[key(viewerId, payload.fileAck.transferId)]?.let {
+                it.acknowledge(payload.fileAck.received)
+                if (payload.fileAck.saved) {
+                    it.markSaved()
+                }
+            }
             // Only the viewer that was asked can answer for itself.
             SessionPayload.BodyCase.FILE_DECISION ->
                 pendingDecisions.remove(key(viewerId, payload.fileDecision.transferId))?.complete(payload.fileDecision.accepted)
@@ -226,6 +233,13 @@ class FileTransferHandler(
 
             val complete = FileComplete.newBuilder().setTransferId(transferId).setSha256(ByteString.copyFrom(digest.digest()))
             context.send(viewerId, SessionPayload.newBuilder().setFileComplete(complete).build())
+
+            // Sent is not saved: the supporter's side may still fail the checksum or have nowhere to put the file.
+            if (!sending.awaitSaved(saveTimeoutMillis)) {
+                ui.onTransferFailed(name, stopped.get() ?: "cancelled")
+                return false
+            }
+
             return true
         } catch (e: IOException) {
             // The file vanished or became unreadable: tell the supporter, so it does not wait for the rest.
@@ -337,12 +351,19 @@ class FileTransferHandler(
             return
         }
 
-        try {
-            ui.onFileReceived(transfer.name, transfer.file.commit())
+        val location = try {
+            transfer.file.commit()
         } catch (e: IOException) {
+            // Without a word the supporter would see the file as sent.
             transfer.file.discard()
             ui.onTransferFailed(transfer.name, "io")
+            cancel(context, viewerId, complete.transferId, "io")
+            return
         }
+
+        ui.onFileReceived(transfer.name, location)
+        val saved = FileAck.newBuilder().setTransferId(complete.transferId).setReceived(transfer.size).setSaved(true)
+        context.send(viewerId, SessionPayload.newBuilder().setFileAck(saved).build())
     }
 
     private suspend fun fail(context: SessionContext, viewerId: String, transferId: String, transfer: Incoming, reason: String) {
@@ -358,11 +379,27 @@ class FileTransferHandler(
     private suspend fun decide(context: SessionContext, viewerId: String, transferId: String, accepted: Boolean) =
         context.send(viewerId, SessionPayload.newBuilder().setFileDecision(FileDecision.newBuilder().setTransferId(transferId).setAccepted(accepted)).build())
 
-    /** A file being sent: why the supporter stopped it (`null` while it goes on) and what it has stored so far. */
+    /**
+     * A file being sent: why the supporter stopped it (`null` while it goes on), what it has stored so far, and whether
+     * it confirmed the stored file.
+     */
     private class Outgoing {
         val stopped = AtomicReference<String?>(null)
         private val acknowledged = AtomicLong(0)
-        private val changes = MutableStateFlow(0L) // bumped on every acknowledgment or stop
+        private val saved = AtomicBoolean(false)
+        private val changes = MutableStateFlow(0L) // bumped on every acknowledgment, confirmation or stop
+
+        fun markSaved() {
+            if (saved.compareAndSet(false, true)) {
+                changes.update { it + 1 }
+            }
+        }
+
+        /** `false` if the supporter cancelled (checksum, storage) or left; no answer within [timeoutMillis] counts as saved. */
+        suspend fun awaitSaved(timeoutMillis: Long): Boolean {
+            withTimeoutOrNull(timeoutMillis) { changes.first { stopped.get() != null || saved.get() } }
+            return stopped.get() == null
+        }
 
         fun stop(reason: String) {
             if (stopped.compareAndSet(null, reason)) {

@@ -50,6 +50,13 @@ class FileTransferHandlerTest {
         context = FakeContext()
         // Unconfined: an offer is handled right away unless the question really waits.
         handler = FileTransferHandler(ui, CoroutineScope(Dispatchers.Unconfined), decisionTimeoutMillis = 100)
+        // The supporter's side confirms every file it received completely (FileAck{saved}).
+        context.afterSend = { viewerId, payload ->
+            if (payload.hasFileComplete()) {
+                val saved = FileAck.newBuilder().setTransferId(payload.fileComplete.transferId).setReceived(0).setSaved(true)
+                handler.handle(context, viewerId!!, SessionPayload.newBuilder().setFileAck(saved).build())
+            }
+        }
     }
 
     @Test
@@ -93,6 +100,54 @@ class FileTransferHandlerTest {
         assertEquals(listOf("report.pdf"), ui.received)
         assertContentEquals(content, ui.files.single().data.toByteArray())
         assertTrue(ui.files.single().committed == true)
+        // the supporter's side learns that the file arrived intact
+        val saved = context.sent.last().second
+        assertTrue(saved.hasFileAck() && saved.fileAck.saved)
+        assertEquals("t1" to 100_000L, saved.fileAck.transferId to saved.fileAck.received)
+    }
+
+    @Test
+    fun acceptedFile_thatCannotBeCommitted_isCancelledWithReasonIo() = runBlocking {
+        ui.failCommit = true
+        offer("t1", "report.pdf", 1)
+        chunk("t1", 0, byteArrayOf(7))
+        complete("t1", sha256(byteArrayOf(7)))
+
+        assertEquals(listOf("report.pdf" to "io"), ui.failed.toList())
+        assertEquals(listOf("io"), cancels().map { it.reason })
+        assertTrue(context.sent.none { it.second.hasFileAck() && it.second.fileAck.saved })
+    }
+
+    @Test
+    fun sendFile_supporterCannotSaveTheFile_fails() = runBlocking {
+        context.recipients = listOf(viewer)
+        handler.onViewerReady(context, viewer)
+        // Sent completely, but the supporter's disk filled up on the last write.
+        context.afterSend = { viewerId, payload ->
+            if (payload.hasFileComplete()) {
+                handler.handle(context, viewerId!!, SessionPayload.newBuilder().setFileCancel(FileCancel.newBuilder().setTransferId(payload.fileComplete.transferId).setReason("io")).build())
+            }
+        }
+        val sending = async { handler.sendFile(OutgoingFile("setup.apk", 1) { ByteArrayInputStream(byteArrayOf(1)) }) }
+        yield()
+        accept(viewer)
+
+        assertFalse(sending.await())
+        assertEquals(listOf("setup.apk" to "io"), ui.failed.toList())
+    }
+
+    @Test
+    fun sendFile_supporterNeverConfirms_countsAsSentAfterTheSaveTimeout() = runBlocking {
+        handler = FileTransferHandler(ui, CoroutineScope(Dispatchers.Unconfined), decisionTimeoutMillis = 100, saveTimeoutMillis = 50)
+        context.afterSend = { _, _ -> } // a viewer before protocol 0.8
+        context.recipients = listOf(viewer)
+        handler.onViewerReady(context, viewer)
+        val sending = async { handler.sendFile(OutgoingFile("a.txt", 1) { ByteArrayInputStream(byteArrayOf(1)) }) }
+        yield()
+        accept(viewer)
+
+        assertTrue(sending.await())
+        assertTrue(ui.failed.isEmpty())
     }
 
     @Test
@@ -420,7 +475,14 @@ class FileTransferHandlerTest {
             this.data.write(data)
         }
 
+        @Volatile
+        var failCommit = false
+
         override fun commit(): String {
+            if (failCommit) {
+                throw java.io.IOException("disk full")
+            }
+
             committed = true
             return "Downloads/$name"
         }
@@ -451,7 +513,13 @@ class FileTransferHandlerTest {
             return answer
         }
 
-        override fun createIncoming(fileName: String, size: Long): IncomingFile = StoredFile(fileName).also { files += it }
+        @Volatile
+        var failCommit = false
+
+        override fun createIncoming(fileName: String, size: Long): IncomingFile = StoredFile(fileName).also {
+            it.failCommit = failCommit
+            files += it
+        }
 
         override fun onFileReceived(fileName: String, location: String) {
             received += fileName
