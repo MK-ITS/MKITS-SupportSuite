@@ -111,7 +111,6 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - When the browser cannot decode the agent's H.264 after all (a profile or level its decoder lacks, or a broken
   hardware decoder), the viewer switches to JPEG after three failures instead of staying black.
 
-
 ### Desktop viewer
 
 - **MKITS Viewer** for Windows and Linux (x86_64, arm64), started from the web UI with a one-time `mkits-viewer://`
