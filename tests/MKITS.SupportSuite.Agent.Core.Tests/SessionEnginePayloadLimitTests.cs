@@ -53,6 +53,29 @@ public sealed class SessionEnginePayloadLimitTests
         Assert.True(next!.SessionData.Ciphertext.Length < 1024);
     }
 
+    [Fact]
+    public async Task SendAsync_WhenTheConnectionJustBroke_DoesNotThrow()
+    {
+        // "Send file", chat and the clipboard timer send through the engine; an exception here crashed the client window.
+        using var timeout = new CancellationTokenSource(Timeout);
+        var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var logs = new MKITS.SupportSuite.Agent.Core.Logging.LineLoggerProvider(lines.Enqueue, Microsoft.Extensions.Logging.LogLevel.Debug, timestamps: false);
+        using var engine = new SessionEngine(new NoQuestionsUi(), [], "support.example.test", logger: logs.CreateLogger("SessionEngine"));
+        await using var broken = new FrameSocket(await ScriptedStream.ClientAsync(writesFailAfter: 0));
+        await using var answers = new FrameSocket(await ScriptedStream.ClientAsync(writesFail: false));
+        engine.Attach(answers); // the key exchange's answer goes out on a working connection
+        await engine.HandleAsync(new Frame { SessionAssigned = new SessionAssigned { SessionId = SessionId, OperatorName = "Sam" } }, timeout.Token);
+        await engine.HandleAsync(new Frame { ViewerJoined = new ViewerJoined { SessionId = SessionId, ViewerId = "v1", DisplayName = "Sam", Permissions = { "view" } } }, timeout.Token);
+        using var viewerKey = new E2EKeyPair();
+        await engine.HandleAsync(new Frame { KeyExchange = new KeyExchange { SessionId = SessionId, ViewerId = "v1", EphemeralPublicKey = ByteString.CopyFrom(viewerKey.PublicKey) } }, timeout.Token);
+
+        engine.Attach(broken); // then the connection breaks
+
+        await engine.SendAsync("v1", new SessionPayload { ChatMessage = new ChatMessage { Text = "hello" } }, timeout.Token);
+
+        Assert.Contains("DEBUG SessionEngine: Connection lost while sending ChatMessage; dropped", lines); // really sent, and dropped
+    }
+
     private sealed class NoQuestionsUi : IAgentUserInterface
     {
         public Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken) => Task.FromResult(true);

@@ -210,6 +210,14 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
                     },
                 }, cancellationToken).ConfigureAwait(false);
             }
+            catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException)
+            {
+                // The connection just broke. The receive loop notices it and resumes; the viewers' keys are reset then,
+                // and transfers stop. Throwing here reached the customer's buttons ("Send file", chat, the clipboard
+                // timer) as an unhandled exception and crashed the client window.
+                _log.SendOnLostConnection(payload.BodyCase.ToString());
+                return;
+            }
             finally
             {
                 viewer.SendLock.Release();
