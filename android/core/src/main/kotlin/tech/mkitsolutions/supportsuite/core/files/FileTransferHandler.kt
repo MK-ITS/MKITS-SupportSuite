@@ -36,7 +36,10 @@ import java.util.concurrent.atomic.AtomicReference
 interface IncomingFile {
     fun write(data: ByteArray)
 
-    /** Makes the complete, verified file visible; returns where it is (for the customer). */
+    /**
+     * Makes the complete, verified file visible; returns where it is (for the customer). Throws [IOException] if the file
+     * did not become visible – the sender is told it was saved only after this returned.
+     */
     fun commit(): String
 
     /** Removes what was written so far. */

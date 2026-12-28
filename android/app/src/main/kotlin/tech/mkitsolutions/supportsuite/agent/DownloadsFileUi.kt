@@ -54,7 +54,16 @@ class DownloadsFileUi(private val context: Context) : FileTransferUi {
         override fun commit(): String {
             stream.close()
             val resolver = context.contentResolver
-            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            // The supporter is told the file was saved only after this returns: a row still pending is not saved.
+            val published = try {
+                resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            } catch (e: SecurityException) {
+                throw IOException("the download could not be published", e)
+            }
+            if (published < 1) {
+                throw IOException("the download could not be published")
+            }
+
             val name = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) cursor.getString(0) else null
             }
@@ -69,7 +78,11 @@ class DownloadsFileUi(private val context: Context) : FileTransferUi {
                 // the file is removed anyway
             }
 
-            context.contentResolver.delete(uri, null, null)
+            try {
+                context.contentResolver.delete(uri, null, null)
+            } catch (e: SecurityException) {
+                // best effort: a pending row is hidden from other apps and removed by the system after a week
+            }
         }
     }
 
