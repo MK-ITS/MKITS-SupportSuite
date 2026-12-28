@@ -33,7 +33,10 @@ public static partial class AdHocClientFileName
         }
 
         var portPart = port is { } p ? "+" + p.ToString(CultureInfo.InvariantCulture) : string.Empty;
-        return $"{Prefix}_{host.ToLowerInvariant()}{portPart}_{normalized}{extension}";
+        var name = $"{Prefix}_{host.ToLowerInvariant()}{portPart}_{normalized}{extension}";
+
+        // A name the parser would refuse (and no file system accepts) is no use: the client asks for server and code.
+        return name.Length <= MaxNameLength ? name : Prefix + extension;
     }
 
     /// <summary>
@@ -48,6 +51,11 @@ public static partial class AdHocClientFileName
         }
 
         var name = Path.GetFileName(fileName.Replace('\\', '/'));
+        if (name.Length > MaxNameLength)
+        {
+            return null;
+        }
+
         var match = NamePattern().Match(name);
         if (!match.Success)
         {
@@ -88,7 +96,14 @@ public static partial class AdHocClientFileName
         return true;
     }
 
+    /// <summary>Longest file name a file system accepts; anything longer is not a downloaded client.</summary>
+    private const int MaxNameLength = 255;
+
     // MKITS-Support_<host>[+<port>]_<code>[ (n)|(n)|-n][.ext]
-    [GeneratedRegex(@"^MKITS-Support_(?<host>[A-Za-z0-9.-]+)(\+(?<port>[0-9]{1,5}))?_(?<code>[0-9]{6,12})(\s?\([0-9]{1,3}\))?(\.[A-Za-z0-9]{1,10})?$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+    // No match timeout: the pattern cannot backtrack badly (the host's characters exclude "_" and "+", every other part
+    // is fixed-length), and the input is at most 255 characters. The former 100 ms limit is wall-clock time – on a busy
+    // or slow computer (a virus scanner checking the freshly downloaded program as it starts) it could expire, and the
+    // RegexMatchTimeoutException crashed the client at its very start. It did so once in CI on a loaded runner.
+    [GeneratedRegex(@"^MKITS-Support_(?<host>[A-Za-z0-9.-]+)(\+(?<port>[0-9]{1,5}))?_(?<code>[0-9]{6,12})(\s?\([0-9]{1,3}\))?(\.[A-Za-z0-9]{1,10})?$", RegexOptions.CultureInvariant)]
     private static partial Regex NamePattern();
 }
