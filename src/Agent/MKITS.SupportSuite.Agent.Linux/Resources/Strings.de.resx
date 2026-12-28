@@ -37,6 +37,7 @@
   <data name="Consent_Permissions" xml:space="preserve"><value>Der Supporter darf: {0}. Sie können die Sitzung jederzeit mit Strg+C beenden.</value></data>
   <data name="Consent_Prompt" xml:space="preserve"><value>Erlauben? [j/N]</value></data>
   <data name="Consent_YesLetter" xml:space="preserve"><value>j</value></data>
+  <data name="Consent_Withdrawn" xml:space="preserve"><value>Die Anfrage von {0} wurde zurückgezogen (nicht rechtzeitig beantwortet, oder der Supporter hat die Sitzung verlassen). Es wurde nichts erlaubt.</value></data>
   <data name="App_Title" xml:space="preserve"><value>MKITS Fernwartung</value></data>
   <data name="Gui_Status_Active" xml:space="preserve"><value>Fernwartung aktiv – Ihr Bildschirm ist für den Supporter sichtbar.</value></data>
   <data name="Gui_Status_Ended" xml:space="preserve"><value>Die Sitzung wurde beendet. Sie können dieses Fenster schließen.</value></data>

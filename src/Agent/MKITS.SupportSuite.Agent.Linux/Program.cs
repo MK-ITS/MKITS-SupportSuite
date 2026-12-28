@@ -103,7 +103,8 @@ static async Task<int> RunTerminalAsync(AgentSessionOptions options, Func<Cancel
 
     await using (desktop)
     {
-        var ui = new ConsoleUserInterface();
+        using var input = new ConsoleLineReader();
+        var ui = new ConsoleUserInterface(input);
         while (true)
         {
             var result = await RunTerminalSessionAsync(options, desktop, ui);
@@ -119,8 +120,9 @@ static async Task<int> RunTerminalAsync(AgentSessionOptions options, Func<Cancel
                 return 1;
             }
 
-            Console.Write(Ui.Get("NewCode_Prompt") + " ");
-            if (SessionCodeFormat.Normalize(Console.ReadLine()) is not { } code)
+            // Through the same owner as the consent question: one still unwinding from the session cannot take this line.
+            var typed = await input.AskAsync(() => Console.Write(Ui.Get("NewCode_Prompt") + " "), CancellationToken.None);
+            if (SessionCodeFormat.Normalize(typed) is not { } code)
             {
                 return 1;
             }

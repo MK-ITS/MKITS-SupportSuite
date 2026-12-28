@@ -145,6 +145,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - X11 and Wayland (portal) capture, input, terminals (user and root), files, clipboard; signed updates.
 - H.264 video through the system's GStreamer (`x264enc` or `openh264enc`), JPEG without it; X11 capture through shared memory (MIT-SHM).
 - After a rejected session code the graphical client offers *Enter a new code*, the terminal client asks for one.
+- In the terminal client, a request that timed out or was withdrawn says so; the customer's next answer goes to the
+  next question, instead of being swallowed by the old one while the new one waited unseen.
 - An exception no handler caught on the UI thread is logged and the program goes on (also in the desktop viewer); one on
   a background thread still ends the process.
 

@@ -13,15 +13,17 @@ namespace MKITS.SupportSuite.Agent.Linux.Terminal;
 /// </summary>
 internal sealed class ConsoleUserInterface : IAgentUserInterface, IChatPresenter
 {
-    private readonly Lock _consoleGate = new();
+    private readonly ConsoleLineReader _input;
 
-    public Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken)
+    /// <param name="input">The terminal's questions, shared with the client's other ones (a new code).</param>
+    public ConsoleUserInterface(ConsoleLineReader input) => _input = input;
+
+    public async Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(prompt);
 
-        return Task.Run(() =>
-        {
-            lock (_consoleGate)
+        var answer = (await _input.AskAsync(
+            () =>
             {
                 Write(Ui.Format("Consent_Question", prompt.SupporterDisplayName, prompt.OperatorName, prompt.ServerHost));
                 Write(Ui.Format("Consent_Permissions", string.Join(", ", prompt.Permissions.Select(p => Ui.Get("Permission_" + p)))));
@@ -31,11 +33,17 @@ internal sealed class ConsoleUserInterface : IAgentUserInterface, IChatPresenter
                 }
 
                 Console.Write(Ui.Get("Consent_Prompt") + " ");
-                var answer = Console.ReadLine()?.Trim();
-                return string.Equals(answer, Ui.Get("Consent_YesLetter"), StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase);
-            }
-        }, cancellationToken);
+            },
+            cancellationToken,
+            onWithdrawn: () =>
+            {
+                // The request timed out or the supporter left: an answer typed now would go nowhere.
+                Console.WriteLine();
+                Write(Ui.Format("Consent_Withdrawn", prompt.SupporterDisplayName));
+            }).ConfigureAwait(false))?.Trim();
+
+        return string.Equals(answer, Ui.Get("Consent_YesLetter"), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase);
     }
 
     public void OnRecordingChanged(bool recording)
