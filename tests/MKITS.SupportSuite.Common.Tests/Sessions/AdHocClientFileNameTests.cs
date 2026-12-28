@@ -54,9 +54,21 @@ public sealed class AdHocClientFileNameTests
         Assert.Null(AdHocClientFileName.TryParse($"MKITS-Support_{longHost}.example.com_12345678.exe"));
         Assert.Null(AdHocClientFileName.TryParse("MKITS-Support_" + string.Concat(Enumerable.Repeat("a.", 120)) + "_x"));
 
-        // The longest name that still fits: parsed as before.
-        var host = string.Join('.', Enumerable.Repeat(new string('h', 50), 4)) + ".example.com";
-        Assert.Equal(new AdHocClientTarget(host, null, "12345678"), AdHocClientFileName.TryParse($"MKITS-Support_{host}_12345678.exe"));
+    }
+
+    [Fact]
+    public void BuildAndParse_AtTheLengthLimit()
+    {
+        // "MKITS-Support_" + host + "_12345678" + ".exe" = 27 + host characters: a 228-character host makes 255.
+        static string Host(int length) =>
+            string.Join('.', new string('a', 63), new string('b', 63), new string('c', 63), new string('d', length - 196)) + ".com";
+
+        var longest = AdHocClientFileName.Build(Host(228), null, "12345678", ".exe");
+        Assert.Equal(255, longest.Length);
+        Assert.Equal(new AdHocClientTarget(Host(228), null, "12345678"), AdHocClientFileName.TryParse(longest));
+
+        // One more character: the name would be refused, so the download gets the plain name (the client asks).
+        Assert.Equal("MKITS-Support.exe", AdHocClientFileName.Build(Host(229), null, "12345678", ".exe"));
     }
 
     [Fact]

@@ -33,7 +33,10 @@ public static partial class AdHocClientFileName
         }
 
         var portPart = port is { } p ? "+" + p.ToString(CultureInfo.InvariantCulture) : string.Empty;
-        return $"{Prefix}_{host.ToLowerInvariant()}{portPart}_{normalized}{extension}";
+        var name = $"{Prefix}_{host.ToLowerInvariant()}{portPart}_{normalized}{extension}";
+
+        // A name the parser would refuse (and no file system accepts) is no use: the client asks for server and code.
+        return name.Length <= MaxNameLength ? name : Prefix + extension;
     }
 
     /// <summary>
