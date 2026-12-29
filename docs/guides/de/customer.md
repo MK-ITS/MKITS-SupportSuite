@@ -11,7 +11,9 @@ jederzeit selbst in der Hand haben.
    - **Windows:** `MKITS-Support_….exe`. Windows warnt eventuell vor einem unbekannten Programm (*Weitere Informationen →
      Trotzdem ausführen*). Keine Installation, keine Administratorrechte nötig.
    - **Linux:** die `.AppImage`-Datei. Machen Sie sie ausführbar (Rechtsklick → *Eigenschaften → Ausführen erlauben* oder
-     `chmod +x ~/Downloads/MKITS-Support*.AppImage`) und starten Sie sie.
+     `chmod +x ~/Downloads/MKITS-Support*.AppImage`) und starten Sie sie. Startet sie nicht und zeigt ein Terminal einen
+     Fehler zu *FUSE* (manchen Minimalinstallationen fehlt es), starten Sie sie im Terminal mit
+     `~/Downloads/MKITS-Support*.AppImage --appimage-extract-and-run`.
 
    Meldet das Programm, dass der Code ungültig oder abgelaufen ist, fragen Sie Ihren Supporter nach einem neuen und
    klicken Sie auf **Neuen Code eingeben** – ein neuer Download ist nicht nötig. Meldet es, dass der Code bereits
