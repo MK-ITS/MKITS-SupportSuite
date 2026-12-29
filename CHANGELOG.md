@@ -114,6 +114,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   fail; the file gets a free name such as `report (1).pdf`.
 - A file that changed or vanished on disk after it was chosen fails with a message on both sides, instead of the
   upload stopping silently while the customer's side waited for the rest.
+- Clipboard notes (empty, too large, access denied) appear in the chat; in the status line they replaced *Connected*
+  as if the connection had changed, and an empty clipboard sent nothing without a word.
 - While connected, the browser asks before the page is closed or reloaded: Ctrl+W, F5 or Back meant for the customer's
   computer (browsers keep these keys for themselves) used to drop the session at once.
 - On a touchscreen a drag reaches the remote computer (e.g. to move a window) instead of being taken by the browser

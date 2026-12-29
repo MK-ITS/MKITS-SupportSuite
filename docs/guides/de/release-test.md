@@ -62,6 +62,10 @@ Passwörtern.
 - [ ] Im *Terminal* trennt ein Befehl mit sehr viel Ausgabe (z. B. `Get-ChildItem C:\ -Recurse`) den Viewer nicht.
 - [ ] Mit Alt+Tab vom Viewer wegwechseln (Browser- und Desktop-Viewer), zurückkehren und auf dem entfernten Computer in
   einen Editor klicken: Der Klick ist ein normaler Klick (Alt bleibt nicht gedrückt).
+- [ ] Browser-Viewer, verbunden: Strg+W oder F5 lässt den Browser nachfragen, bevor er die Seite verlässt; *Auf der
+  Seite bleiben* behält die Sitzung. In einem schmalen Fenster (halber Laptop-Bildschirm) steht der Chat unter dem
+  Bild. Auf einem Touchscreen lässt sich ein Fenster auf dem entfernten Computer ziehen. *Zwischenablage senden* mit
+  leerer Zwischenablage meldet das im Chat.
 
 ## 3. Adhoc-Sitzung – Linux
 
