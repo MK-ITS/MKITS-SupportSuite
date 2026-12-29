@@ -14,7 +14,8 @@ public sealed class ConPtyShellTests
         // The CI runners (Windows Server 2022 and later) have them; Server 2016 would offer none and refuse requests.
         var expected = Environment.OSVersion.Version.Build >= 17763;
         Assert.Equal(expected, ConPtyShell.IsSupported);
-        Assert.Equal(expected ? ["powershell", "cmd"] : [], new ConPtyShellHost().AvailableShells);
+        string[] shells = expected ? ["powershell", "cmd"] : [];
+        Assert.Equal(shells, new ConPtyShellHost().AvailableShells);
     }
 
     [Fact]
