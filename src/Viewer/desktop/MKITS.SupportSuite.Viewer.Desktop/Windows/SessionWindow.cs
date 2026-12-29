@@ -749,11 +749,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         }
     }
 
-    private static string FormatSize(long bytes) => bytes switch
-    {
-        < 1024 * 1024 => string.Format(CultureInfo.CurrentCulture, "{0:0.#} KB", bytes / 1024d),
-        _ => string.Format(CultureInfo.CurrentCulture, "{0:0.#} MB", bytes / 1024d / 1024d),
-    };
+    private static string FormatSize(long bytes) => TransferFiles.FormatSize(bytes, CultureInfo.CurrentCulture);
 
     // ------------------------------------------------------------------ helpers
 

@@ -4,6 +4,7 @@
 import { create } from "@bufbuild/protobuf";
 import { type FileChunk, type FileOffer, type SessionPayload, SessionPayloadSchema } from "./gen/mkits/v0/session_pb";
 import { Sha256 } from "./sha256";
+import { formatText } from "./text";
 
 export const CHUNK_SIZE = 64 * 1024;
 /**
@@ -420,8 +421,7 @@ export const FILE_FAILURE_REASONS: readonly string[] = ["io", "checksum", "inval
 export function fileFailureText(text: (key: string) => string | undefined, name: string, reason: string): string {
   const why = FILE_FAILURE_REASONS.includes(reason) ? text(`Viewer_FileReason_${reason}`) : undefined;
   if (why !== undefined) {
-    const because = text("Viewer_FileFailedBecause") ?? "File transfer failed: {0} – {1}";
-    return because.replace("{1}", () => why).replace("{0}", () => name); // the name last: "{1}" in it stays as it is
+    return formatText(text("Viewer_FileFailedBecause") ?? "File transfer failed: {0} – {1}", name, why);
   }
-  return (text("Viewer_FileFailed") ?? "File transfer failed: {0}").replace("{0}", () => name);
+  return formatText(text("Viewer_FileFailed") ?? "File transfer failed: {0}", name);
 }

@@ -7,6 +7,7 @@ import { SessionStatus } from "./gen/mkits/v0/frame_pb";
 import { type SessionPayload, SessionPayloadSchema, SpecialKeyKind } from "./gen/mkits/v0/session_pb";
 import { RemoteDisplay } from "./display";
 import { FileTransfers, MAX_RECEIVE_SIZE, fileFailureText } from "./files";
+import { formatSize, formatText } from "./text";
 import { VideoFrameAssembler } from "./frames";
 import { Reconnector, type TicketResult } from "./reconnect";
 import { RemoteTerminals } from "./terminal";
@@ -87,7 +88,7 @@ function start(): void {
       error: (errorCode) => {
         refused = true;
         // A code without its own text (a newer server) still reads as a sentence, not as a bare code.
-        setStatus(t(`Viewer_Error_${errorCode}`, t("Viewer_Error_Generic", "{0}").replace("{0}", errorCode)));
+        setStatus(t(`Viewer_Error_${errorCode}`, formatText(t("Viewer_Error_Generic", "{0}"), errorCode)));
       },
       closed: () => {
         files.reset();
@@ -138,13 +139,12 @@ function start(): void {
     }
   });
 
-  const formatSize = (bytes: number) => (bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
   const progressItems = new Map<string, HTMLLIElement>();
   const files = new FileTransfers((payload) => session.send(payload), {
     confirm: (name, size, withdrawn) => new Promise<boolean>((resolve) => {
       const item = document.createElement("li");
       item.className = "file-offer";
-      item.append(document.createTextNode(t("Viewer_FileOffered").replace("{0}", name).replace("{1}", formatSize(size)) + " "));
+      item.append(document.createTextNode(formatText(t("Viewer_FileOffered"), name, formatSize(size)) + " "));
       const accept = document.createElement("button");
       accept.type = "button";
       accept.textContent = t("Viewer_FileAccept");
@@ -169,7 +169,7 @@ function start(): void {
       const link = document.createElement("a");
       link.href = url;
       link.download = name;
-      link.textContent = t("Viewer_FileDownload").replace("{0}", name);
+      link.textContent = formatText(t("Viewer_FileDownload"), name);
       const item = document.createElement("li");
       item.append(link);
       appendBounded(chatLog, item);
@@ -195,8 +195,8 @@ function start(): void {
     },
     failed: (name, reason) => addChat("⚠", fileFailureText((key) => texts[key], name, reason)),
     refused: (name, size, reason) =>
-      addChat("⚠", t(reason === "too_large" ? "Viewer_FileTooLarge" : "Viewer_FileBusy")
-        .replace("{0}", name).replace("{1}", formatSize(size)).replace("{2}", formatSize(MAX_RECEIVE_SIZE))),
+      addChat("⚠", formatText(t(reason === "too_large" ? "Viewer_FileTooLarge" : "Viewer_FileBusy"),
+        name, formatSize(size), formatSize(MAX_RECEIVE_SIZE))),
   });
 
   const frames = new VideoFrameAssembler();
@@ -344,9 +344,9 @@ function start(): void {
     if (!file || !ready()) {
       return; // the connection went while the file was chosen
     }
-    addChat(t("Viewer_ChatYou"), t("Viewer_FileOffering").replace("{0}", file.name));
+    addChat(t("Viewer_ChatYou"), formatText(t("Viewer_FileOffering"), file.name));
     const sent = await files.upload(file);
-    addChat(t("Viewer_ChatYou"), t(sent ? "Viewer_FileSent" : "Viewer_FileNotSent").replace("{0}", file.name));
+    addChat(t("Viewer_ChatYou"), formatText(t(sent ? "Viewer_FileSent" : "Viewer_FileNotSent"), file.name));
   });
 
   chatForm.addEventListener("submit", (e) => {
