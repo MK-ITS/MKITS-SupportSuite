@@ -161,6 +161,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - Received files go to the Downloads folder the user's file manager shows – also when Windows moved it (OneDrive
   folder backup, folder redirection) or the Linux desktop names it in another language – instead of a new folder
   `Downloads` in the profile (also in the ad-hoc clients and the desktop viewer).
+- A file another program still has open for writing (typically a log file) can be sent; it is sent up to the size
+  shown when it was offered (also from the desktop viewer).
 - A configuration or identity file that exists but cannot be read at the moment (virus scanner, backup) restarts the
   service instead of stopping it for good as "not enrolled".
 - Connections and update downloads go through the system's proxy and sign in to it with the account's credentials when

@@ -346,6 +346,33 @@ public sealed class FileTransferTests : IDisposable
     }
 
     [Fact]
+    public async Task Send_FileAnotherProgramStillWrites_IsSentUpToItsAnnouncedSize()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "app.log");
+        byte[] written = [1, 2, 3];
+        byte[] later = [4, 5];
+        var writer = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+        await using (writer)
+        {
+            await writer.WriteAsync(written);
+            await writer.FlushAsync();
+
+            var sending = _handler.SendFileAsync(_context, "v1", path, CancellationToken.None);
+            var offer = await WaitForAsync(SessionPayload.BodyOneofCase.FileOffer);
+            Assert.Equal(3ul, offer.FileOffer.Size);
+            await writer.WriteAsync(later); // the program logs on
+            await writer.FlushAsync();
+            await _handler.HandleAsync(_context, "v1", new SessionPayload { FileDecision = new FileDecision { TransferId = offer.FileOffer.TransferId, Accepted = true } }, CancellationToken.None);
+
+            Assert.True(await sending.WaitAsync(TimeSpan.FromSeconds(10)));
+            var sent = _context.Sent.Where(s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileChunk).SelectMany(s => s.Payload.FileChunk.Data).ToArray();
+            Assert.Equal(written, sent);
+            Assert.Empty(_ui.Failures);
+        }
+    }
+
+    [Fact]
     public async Task Send_ViewerCannotSaveTheFile_Fails()
     {
         Directory.CreateDirectory(_directory);

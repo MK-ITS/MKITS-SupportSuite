@@ -257,7 +257,8 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         var cancellationToken = upload.Token;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[TransferFiles.ChunkSize];
-        var stream = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, TransferFiles.ChunkSize, useAsync: true);
+        // Shared for writing too: a log file another program still writes can be sent (FileShare.Read refused it).
+        var stream = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, TransferFiles.ReadShare, TransferFiles.ChunkSize, useAsync: true);
         await using (stream.ConfigureAwait(false))
         {
             // Exactly the size announced in the offer: a file that grows meanwhile is cut there, one that shrinks
@@ -271,6 +272,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
                 var read = await stream.ReadAsync(buffer.AsMemory(0, wanted), cancellationToken).ConfigureAwait(false);
                 if (read == 0)
                 {
+                    ui.OnTransferFailed(name, "io"); // the file became shorter meanwhile
                     await send(new SessionPayload { FileCancel = new FileCancel { TransferId = transferId, Reason = "io" } }, cancellationToken).ConfigureAwait(false);
                     return false;
                 }

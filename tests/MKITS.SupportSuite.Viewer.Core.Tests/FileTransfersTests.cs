@@ -265,6 +265,33 @@ public sealed class FileTransfersTests : IDisposable
     }
 
     [Fact]
+    public async Task Outgoing_FileAnotherProgramStillWrites_IsSentUpToItsAnnouncedSize()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "app.log");
+        byte[] written = [1, 2, 3];
+        byte[] later = [4, 5];
+        var writer = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+        await using (writer)
+        {
+            await writer.WriteAsync(written);
+            await writer.FlushAsync();
+
+            var sending = _files.SendFileAsync(path, CancellationToken.None);
+            var offer = Next().FileOffer;
+            Assert.Equal(3ul, offer.Size);
+            await writer.WriteAsync(later); // the program logs on
+            await writer.FlushAsync();
+            await _files.HandleAsync(new SessionPayload { FileDecision = new FileDecision { TransferId = offer.TransferId, Accepted = true } }, CancellationToken.None);
+
+            Assert.True(await sending.WaitAsync(Timeout));
+            Assert.Equal(written, Next().FileChunk.Data.ToByteArray());
+            Assert.Equal(SHA256.HashData(written), Next().FileComplete.Sha256.ToByteArray());
+            Assert.Empty(_ui.Failed);
+        }
+    }
+
+    [Fact]
     public async Task Outgoing_Declined_SendsNoContent()
     {
         Directory.CreateDirectory(_directory);
