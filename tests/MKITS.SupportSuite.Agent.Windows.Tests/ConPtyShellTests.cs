@@ -9,6 +9,16 @@ namespace MKITS.SupportSuite.Agent.Windows.Tests;
 public sealed class ConPtyShellTests
 {
     [Fact]
+    public void Host_OffersShells_ExactlyWhenWindowsHasPseudoConsoles()
+    {
+        // The CI runners (Windows Server 2022 and later) have them; Server 2016 would offer none and refuse requests.
+        var expected = Environment.OSVersion.Version.Build >= 17763;
+        Assert.Equal(expected, ConPtyShell.IsSupported);
+        string[] shells = expected ? ["powershell", "cmd"] : [];
+        Assert.Equal(shells, new ConPtyShellHost().AvailableShells);
+    }
+
+    [Fact]
     public async Task Cmd_RunsCommand_AndReportsExitCode()
     {
         var host = new ConPtyShellHost();

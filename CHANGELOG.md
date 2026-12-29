@@ -180,6 +180,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 
 - No Android agent yet: it is in development (`android/`) and not part of this release.
 - The Windows EXE is not Authenticode-signed unless the operator signs it (SmartScreen warns, ADR-0009).
+- The terminal needs Windows 10 1809 / Windows Server 2019 or later (pseudo consoles); on Windows Server 2016 it
+  reports that the shell could not be started.
 - No external penetration test yet ([security review](https://github.com/MK-ITS/MKITS-SupportSuite/blob/main/docs/security-review.md)).
 
 [Unreleased]: https://github.com/MK-ITS/MKITS-SupportSuite/compare/v0.1.0...HEAD
