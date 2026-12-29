@@ -55,6 +55,9 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
   viewer.
 - [ ] Switch away from the viewer with Alt+Tab (browser and desktop viewer), come back and click into an editor on the
   remote computer: the click is a normal click (Alt is not stuck).
+- [ ] Browser viewer, connected: Ctrl+W or F5 makes the browser ask before it leaves; *Stay on page* keeps the session.
+  In a narrow window (half a laptop screen) the chat is below the screen. On a touchscreen a window on the remote
+  computer can be dragged. *Send clipboard* with an empty clipboard says so in the chat.
 
 ## 3. Ad-hoc session – Linux
 

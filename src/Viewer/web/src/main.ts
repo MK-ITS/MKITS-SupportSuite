@@ -119,13 +119,21 @@ function start(): void {
   });
 
   const terminals = new RemoteTerminals(element<HTMLElement>("viewer-terminals"), (payload) => void session.send(payload), (key) => t(key));
+  // Before the customer's computer is connected (or while reconnecting) the buttons and the chat did nothing at all –
+  // a chosen file was dropped without a word. Now they say why.
+  const ready = (): boolean => {
+    if (!session.ready) {
+      addChat("⚠", t("Viewer_NotConnected"));
+    }
+    return session.ready;
+  };
   element<HTMLButtonElement>("viewer-terminal-open").addEventListener("click", () => {
-    if (session.ready) {
+    if (ready()) {
       terminals.open();
     }
   });
   element<HTMLButtonElement>("viewer-terminal-elevated").addEventListener("click", () => {
-    if (session.ready) {
+    if (ready()) {
       terminals.open(true);
     }
   });
@@ -289,18 +297,28 @@ function start(): void {
   });
 
   element<HTMLButtonElement>("viewer-clipboard-send").addEventListener("click", async () => {
+    if (!ready()) {
+      return;
+    }
     try {
-      const text = await navigator.clipboard.readText();
-      if (text) {
-        const payload = create(SessionPayloadSchema, { body: { case: "clipboardText", value: { text } } });
-        if (payloadFits(payload)) {
-          await session.send(payload);
-        } else {
-          setStatus(t("Viewer_ClipboardTooLarge"));
-        }
+      // Notes go to the chat like file problems: in the status line they replaced "Connected" until the next change,
+      // as if the connection had changed. An empty clipboard used to send nothing without a word.
+      const text = await navigator.clipboard.readText(); // may wait for the browser's permission question
+      if (!text) {
+        addChat("⚠", t("Viewer_ClipboardEmpty"));
+        return;
+      }
+      if (!ready()) {
+        return; // the connection went while the browser asked
+      }
+      const payload = create(SessionPayloadSchema, { body: { case: "clipboardText", value: { text } } });
+      if (payloadFits(payload)) {
+        await session.send(payload);
+      } else {
+        addChat("⚠", t("Viewer_ClipboardTooLarge"));
       }
     } catch {
-      setStatus(t("Viewer_ClipboardDenied"));
+      addChat("⚠", t("Viewer_ClipboardDenied"));
     }
   });
 
@@ -309,18 +327,22 @@ function start(): void {
       try {
         await navigator.clipboard.writeText(lastRemoteClipboard);
       } catch {
-        setStatus(t("Viewer_ClipboardDenied"));
+        addChat("⚠", t("Viewer_ClipboardDenied"));
       }
     }
   });
 
   const fileInput = element<HTMLInputElement>("viewer-file-input");
-  element<HTMLButtonElement>("viewer-file-send").addEventListener("click", () => fileInput.click());
+  element<HTMLButtonElement>("viewer-file-send").addEventListener("click", () => {
+    if (ready()) {
+      fileInput.click();
+    }
+  });
   fileInput.addEventListener("change", async () => {
     const file = fileInput.files?.[0];
     fileInput.value = "";
-    if (!file || !session.ready) {
-      return;
+    if (!file || !ready()) {
+      return; // the connection went while the file was chosen
     }
     addChat(t("Viewer_ChatYou"), t("Viewer_FileOffering").replace("{0}", file.name));
     const sent = await files.upload(file);
@@ -330,8 +352,8 @@ function start(): void {
   chatForm.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = chatInput.value.trim();
-    if (!text || !session.ready) {
-      return;
+    if (!text || !ready()) {
+      return; // the text stays in the field for later
     }
     chatInput.value = "";
     addChat(t("Viewer_ChatYou"), text);
