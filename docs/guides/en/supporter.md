@@ -28,7 +28,7 @@ Several supporters can join the same session; the customer sees everybody who is
 
 | Tool | What it does |
 |---|---|
-| **Screen** | Click the screen to control it: mouse, wheel and keyboard go to the remote computer (keyboard layout of the remote side). Your mouse is visible to the customer. |
+| **Screen** | Click the screen to control it: mouse, wheel and keyboard go to the remote computer (keyboard layout of the remote side). Your mouse is visible to the customer. The browser keeps Ctrl+W, F5 and Back for itself; while connected it asks before it closes or reloads the page. On a touchscreen, a swipe is a drag on the remote computer. |
 | **Monitor** | Choose the monitor if the remote computer has several. |
 | **Picture quality** | *Low bandwidth* (10 frames/s) for slow connections, *Balanced* (15 frames/s, default), *Best quality* (30 frames/s, sharper). The viewer uses H.264 video where the browser and the remote computer support it, otherwise single images. |
 | **1:1** | Shows the remote screen at its real size and lets you scroll; otherwise it is scaled to the window. |

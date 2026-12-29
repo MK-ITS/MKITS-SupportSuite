@@ -30,7 +30,7 @@ Mehrere Supporter können derselben Sitzung beitreten; der Kunde sieht alle, die
 
 | Werkzeug | Funktion |
 |---|---|
-| **Bildschirm** | Klicken Sie in den Bildschirm, um ihn zu bedienen: Maus, Mausrad und Tastatur gehen an den entfernten Computer (Tastaturbelegung der Gegenseite). Der Kunde sieht Ihre Mausbewegungen. |
+| **Bildschirm** | Klicken Sie in den Bildschirm, um ihn zu bedienen: Maus, Mausrad und Tastatur gehen an den entfernten Computer (Tastaturbelegung der Gegenseite). Der Kunde sieht Ihre Mausbewegungen. Strg+W, F5 und Zurück behält der Browser für sich; solange die Verbindung steht, fragt er nach, bevor er die Seite schließt oder neu lädt. Auf Touchscreens gehen Wischgesten als Ziehen an den entfernten Computer. |
 | **Monitor** | Monitor wählen, wenn der entfernte Computer mehrere hat. |
 | **Bildqualität** | *Geringe Bandbreite* (10 Bilder/s) für langsame Verbindungen, *Ausgewogen* (15 Bilder/s, Standard), *Beste Qualität* (30 Bilder/s, schärfer). Der Viewer nutzt H.264-Video, wo Browser und entfernter Computer es unterstützen, sonst Einzelbilder. |
 | **1:1** | Zeigt den entfernten Bildschirm in Originalgröße zum Scrollen; sonst wird er ans Fenster angepasst. |
