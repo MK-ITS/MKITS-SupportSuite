@@ -79,6 +79,37 @@ public sealed class AuthenticationFlowTests
     }
 
     [Fact]
+    public async Task Setup_AdminRoleCannotBeAssigned_LeavesNoUserBehind_SoTheSameNameWorksNextTime()
+    {
+        using var factory = new MkitsWebApplicationFactory();
+        using var client = CreateClient(factory);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+            Assert.True((await roles.DeleteAsync((await roles.FindByNameAsync(Roles.Admin))!)).Succeeded); // e.g. the database failed here
+        }
+
+        try
+        {
+            using var failed = await CompleteSetupAsync(factory, client);
+            Assert.NotEqual(HttpStatusCode.Redirect, failed.StatusCode);
+        }
+        catch (InvalidOperationException)
+        {
+            // The test server may pass the page's exception on ("role does not exist").
+        }
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            Assert.Null(await scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>().FindByNameAsync(AdminUser));
+            Assert.True((await scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>().CreateAsync(new IdentityRole<Guid>(Roles.Admin))).Succeeded);
+        }
+
+        using var retried = await CompleteSetupAsync(factory, client);
+        Assert.Equal("/account/login?setup=done", HtmlForms.RedirectTarget(retried));
+    }
+
+    [Fact]
     public async Task Login_WrongPassword_ShowsGenericError_AndIsAudited()
     {
         using var factory = new MkitsWebApplicationFactory();

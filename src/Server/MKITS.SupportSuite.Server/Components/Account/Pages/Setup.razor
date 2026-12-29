@@ -105,7 +105,23 @@
                 return false;
             }
 
-            identityResult = await UserManager.AddToRoleAsync(admin, Roles.Admin);
+            // Created but not an Admin: remove it again, or setup stays required while its user name is taken (the
+            // operator could only go on with another name).
+            try
+            {
+                identityResult = await UserManager.AddToRoleAsync(admin, Roles.Admin);
+            }
+            catch
+            {
+                await UserManager.DeleteAsync(admin);
+                throw;
+            }
+
+            if (!identityResult.Succeeded)
+            {
+                await UserManager.DeleteAsync(admin);
+            }
+
             return identityResult.Succeeded;
         });
 
