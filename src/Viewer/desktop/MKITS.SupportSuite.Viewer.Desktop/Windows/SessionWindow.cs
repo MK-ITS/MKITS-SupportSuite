@@ -592,9 +592,9 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private void SendChat()
     {
         var text = _chatInput.Text?.Trim();
-        if (string.IsNullOrEmpty(text) || !_session.IsReady)
+        if (string.IsNullOrEmpty(text) || !IsConnected())
         {
-            return;
+            return; // the text stays in the field for later
         }
 
         Send(new SessionPayload
@@ -614,11 +614,25 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         }
     }
 
+    /// <summary>
+    /// Whether the customer's computer is connected; if not, says so in the chat. Before the connection (or while
+    /// reconnecting) chat, clipboard and files did nothing at all – a chosen file was dropped without a word.
+    /// </summary>
+    private bool IsConnected()
+    {
+        if (!_session.IsReady)
+        {
+            AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_NotConnected"));
+        }
+
+        return _session.IsReady;
+    }
+
     // ------------------------------------------------------------------ clipboard (manual, as in the browser viewer)
 
     private async Task SendClipboardAsync()
     {
-        if (Clipboard is not { } clipboard || !_session.IsReady)
+        if (Clipboard is not { } clipboard || !IsConnected())
         {
             return;
         }
@@ -626,7 +640,13 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         var text = await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard);
         if (string.IsNullOrEmpty(text))
         {
+            AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_ClipboardEmpty")); // used to send nothing without a word
             return;
+        }
+
+        if (!IsConnected())
+        {
+            return; // the connection went while the clipboard was read
         }
 
         var payload = new SessionPayload { ClipboardText = new ClipboardText { Text = text } };
@@ -698,15 +718,15 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
 
     private async Task SendFileAsync()
     {
-        if (!_session.IsReady)
+        if (!IsConnected())
         {
             return;
         }
 
         var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false });
-        if (picked.Count == 0 || picked[0].TryGetLocalPath() is not { } path)
+        if (picked.Count == 0 || picked[0].TryGetLocalPath() is not { } path || !IsConnected())
         {
-            return;
+            return; // nothing chosen, or the connection went while the file was chosen
         }
 
         var name = Path.GetFileName(path);
