@@ -620,12 +620,14 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     /// </summary>
     private bool IsConnected()
     {
-        if (!_session.IsReady)
+        // Read once: the receive loop may change it meanwhile, and the note must match the answer.
+        var ready = _session.IsReady;
+        if (!ready)
         {
             AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_NotConnected"));
         }
 
-        return _session.IsReady;
+        return ready;
     }
 
     // ------------------------------------------------------------------ clipboard (manual, as in the browser viewer)
