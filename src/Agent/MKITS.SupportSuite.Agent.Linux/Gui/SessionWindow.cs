@@ -358,7 +358,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
             return;
         }
 
-        if (context.ReadyViewerIds.Count == 0)
+        if (!FileTransferHandler.HasReceiver(context))
         {
             // Nobody to offer it to: say so before the file is chosen ("not sent" alone did not say why).
             ShowMessage(Ui.Get("App_Title"), Ui.Get("File_NoSupporter"), DateTimeOffset.Now);
@@ -368,6 +368,13 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
         var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { AllowMultiple = false });
         if (picked.Count == 0 || picked[0].TryGetLocalPath() is not { } path)
         {
+            return;
+        }
+
+        if (!FileTransferHandler.HasReceiver(context))
+        {
+            // The supporter left while the file picker was open.
+            ShowMessage(Ui.Get("App_Title"), Ui.Get("File_NoSupporter"), DateTimeOffset.Now);
             return;
         }
 

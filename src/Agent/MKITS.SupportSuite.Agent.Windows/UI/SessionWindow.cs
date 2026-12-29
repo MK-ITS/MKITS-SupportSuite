@@ -298,7 +298,7 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
 
     private async Task SendFileAsync()
     {
-        if (_client.ReadyViewerIds.Count == 0)
+        if (!FileTransferHandler.HasReceiver(_client))
         {
             // Nobody to offer it to: say so before the file is chosen ("not sent" alone did not say why).
             ShowMessage(UiText.Get("App_Title"), UiText.Get("File_NoSupporter"), DateTimeOffset.Now);
@@ -308,6 +308,13 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
         using var dialog = new OpenFileDialog { CheckFileExists = true, Multiselect = false };
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
+            return;
+        }
+
+        if (!FileTransferHandler.HasReceiver(_client))
+        {
+            // The supporter left while the dialog was open.
+            ShowMessage(UiText.Get("App_Title"), UiText.Get("File_NoSupporter"), DateTimeOffset.Now);
             return;
         }
 

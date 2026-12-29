@@ -351,6 +351,28 @@ public sealed class FileTransferTests : IDisposable
     }
 
     [Fact]
+    public async Task Send_ViewerWithoutFilesPermission_OffersNothingAndDoesNotWait()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "a.txt");
+        await File.WriteAllTextAsync(path, "x");
+        _context.Permissions = MKITS.SupportSuite.Common.Protocol.ViewerPermissions.View | MKITS.SupportSuite.Common.Protocol.ViewerPermissions.Control;
+
+        Assert.False(FileTransferHandler.HasReceiver(_context));
+        Assert.False(await _handler.SendFileAsync(_context, null, path, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(await _handler.SendFileAsync(_context, "v1", path, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Empty(_context.Sent);
+    }
+
+    [Fact]
+    public void HasReceiver_ViewerWithFilesPermission_IsTrue()
+    {
+        Assert.True(FileTransferHandler.HasReceiver(_context));
+        _context.Viewers.Clear();
+        Assert.False(FileTransferHandler.HasReceiver(_context));
+    }
+
+    [Fact]
     public async Task Send_Declined_SendsNoData()
     {
         Directory.CreateDirectory(_directory);

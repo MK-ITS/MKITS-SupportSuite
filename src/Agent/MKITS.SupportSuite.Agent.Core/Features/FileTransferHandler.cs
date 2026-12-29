@@ -44,6 +44,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     internal static readonly TimeSpan QuestionTimeout = TransferFiles.QuestionTimeout;
 
     private const string PartSuffix = TransferFiles.PartSuffix;
+    private const Common.Protocol.ViewerPermissions FilesPermission = Common.Protocol.ViewerPermissions.Files;
 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, Incoming> _incoming = new(StringComparer.Ordinal);
@@ -179,6 +180,16 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     }
 
     /// <summary>
+    /// Whether a supporter is connected who may receive files: the UI says so before a file is chosen (and again after,
+    /// as the supporter may leave while the file dialog is open), instead of offering it to nobody.
+    /// </summary>
+    public static bool HasReceiver(ISessionContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.ReadyViewerIdsWith(FilesPermission).Count > 0;
+    }
+
+    /// <summary>
     /// Sends a local file chosen by the end user to one viewer, or to every ready viewer when <paramref name="viewerId"/>
     /// is <c>null</c>. Each viewer decides on its own; the content is sent only to viewers that accepted.
     /// Returns <c>true</c> if at least one viewer received the file completely.
@@ -189,7 +200,11 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         ArgumentException.ThrowIfNullOrEmpty(path);
 
         var info = new FileInfo(path);
-        var targets = viewerId is null ? context.ReadyViewerIds.ToList() : [viewerId];
+
+        // Only viewers allowed to receive files: the engine drops file payloads to the others, so their decision would
+        // never come and the sender would wait for nothing.
+        var receivers = context.ReadyViewerIdsWith(FilesPermission);
+        var targets = viewerId is null ? receivers.ToList() : receivers.Where(r => r == viewerId).ToList();
         if (info.Exists && info.Length > MaxFileSize)
         {
             ui.OnTransferFailed(info.Name, "too_large"); // a reason, not just "not sent"
