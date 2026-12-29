@@ -83,6 +83,9 @@ internal sealed class PortalInputInjector(IPortalInput portal) : IInputInjector
         }
     }
 
+    /// <summary>Wayland applications repeat a held key themselves.</summary>
+    public bool RepeatsHeldKeys => true;
+
     public void Key(string code, bool down)
     {
         if (KeyCodes.FromCode(code) is { } evdev)

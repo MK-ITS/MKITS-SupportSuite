@@ -281,6 +281,15 @@ export class RemoteDisplay {
       e.preventDefault();
     });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    // The mouse's back and forward buttons go to the customer's computer (pointer buttons 8 and 16); in Chrome and Edge
+    // they would also navigate this page away – its default action of mouseup, which can be cancelled.
+    const sideButton = (e: MouseEvent) => {
+      if (e.button === 3 || e.button === 4) {
+        e.preventDefault();
+      }
+    };
+    canvas.addEventListener("mouseup", sideButton);
+    canvas.addEventListener("auxclick", sideButton);
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
       const now = performance.now();
