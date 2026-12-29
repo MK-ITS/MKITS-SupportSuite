@@ -88,7 +88,14 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_FileReceived" xml:space="preserve"><value>Saved: {0}</value></data>
   <data name="Viewer_FileTooLarge" xml:space="preserve"><value>The customer wanted to send “{0}” ({1}): too large (up to {2}).</value></data>
   <data name="Viewer_FileBusy" xml:space="preserve"><value>The customer wanted to send “{0}” ({1}): declined, other files are being received. Ask for it again once they are done.</value></data>
-  <data name="Viewer_FileFailed" xml:space="preserve"><value>File transfer failed: {0} ({1})</value></data>
+  <data name="Viewer_FileFailed" xml:space="preserve"><value>File transfer failed: {0}</value></data>
+  <data name="Viewer_FileFailedBecause" xml:space="preserve"><value>File transfer failed: {0} – {1}</value></data>
+  <data name="Viewer_FileReason_io" xml:space="preserve"><value>the file could not be read or saved (disk full, no access?)</value></data>
+  <data name="Viewer_FileReason_checksum" xml:space="preserve"><value>it was damaged on the way, please try again</value></data>
+  <data name="Viewer_FileReason_invalid_chunk" xml:space="preserve"><value>it was garbled on the way, please try again</value></data>
+  <data name="Viewer_FileReason_timeout" xml:space="preserve"><value>the other side stopped answering</value></data>
+  <data name="Viewer_FileReason_connection" xml:space="preserve"><value>the connection was interrupted</value></data>
+  <data name="Viewer_FileReason_cancelled" xml:space="preserve"><value>cancelled</value></data>
   <data name="Viewer_FileOffering" xml:space="preserve"><value>Offering {0} to the customer …</value></data>
   <data name="Viewer_FileSent" xml:space="preserve"><value>Sent: {0}</value></data>
   <data name="Viewer_FileNotSent" xml:space="preserve"><value>Not sent (declined or failed): {0}</value></data>

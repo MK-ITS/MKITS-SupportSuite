@@ -310,6 +310,13 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Viewer_FileDecline" xml:space="preserve"><value>Decline</value></data>
   <data name="Viewer_FileDownload" xml:space="preserve"><value>Save {0}</value></data>
   <data name="Viewer_FileFailed" xml:space="preserve"><value>File transfer failed: {0}</value></data>
+  <data name="Viewer_FileFailedBecause" xml:space="preserve"><value>File transfer failed: {0} – {1}</value></data>
+  <data name="Viewer_FileReason_io" xml:space="preserve"><value>the file could not be read or saved (disk full, no access?)</value></data>
+  <data name="Viewer_FileReason_checksum" xml:space="preserve"><value>it was damaged on the way, please try again</value></data>
+  <data name="Viewer_FileReason_invalid_chunk" xml:space="preserve"><value>it was garbled on the way, please try again</value></data>
+  <data name="Viewer_FileReason_timeout" xml:space="preserve"><value>the other side stopped answering</value></data>
+  <data name="Viewer_FileReason_connection" xml:space="preserve"><value>the connection was interrupted</value></data>
+  <data name="Viewer_FileReason_cancelled" xml:space="preserve"><value>cancelled</value></data>
   <data name="Viewer_FileOffering" xml:space="preserve"><value>Offering {0} to the customer …</value></data>
   <data name="Viewer_FileSent" xml:space="preserve"><value>Sent: {0}</value></data>
   <data name="Viewer_FileTooLarge" xml:space="preserve"><value>The customer wanted to send “{0}” ({1}): too large for the browser (up to {2}). Open the session in the desktop viewer to receive it.</value></data>
