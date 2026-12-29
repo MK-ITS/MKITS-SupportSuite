@@ -258,7 +258,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
     public void OnFileReceived(string path) => ShowMessage(Ui.Get("App_Title"), Ui.Format("File_Received", path), DateTimeOffset.Now);
 
     public void OnTransferFailed(string fileName, string reason) =>
-        ShowMessage(Ui.Get("App_Title"), Ui.Format("File_Failed", fileName), DateTimeOffset.Now);
+        ShowMessage(Ui.Get("App_Title"), Ui.ForTransferFailure(fileName, reason), DateTimeOffset.Now);
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -355,6 +355,13 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
     {
         if (_session?.Context is not { } context)
         {
+            return;
+        }
+
+        if (context.ReadyViewerIds.Count == 0)
+        {
+            // Nobody to offer it to: say so before the file is chosen ("not sent" alone did not say why).
+            ShowMessage(Ui.Get("App_Title"), Ui.Get("File_NoSupporter"), DateTimeOffset.Now);
             return;
         }
 

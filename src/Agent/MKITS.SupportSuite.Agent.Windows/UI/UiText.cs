@@ -15,6 +15,16 @@ internal static class UiText
 
     public static string Format(string key, params object?[] arguments) => string.Format(CultureInfo.CurrentCulture, Get(key), arguments);
 
+    /// <summary>
+    /// "File transfer failed: name – why" for the reasons the user can act on (disk full, damaged on the way, the other
+    /// side stopped answering …); just the name for others. The reason may come from the other side: it only selects a
+    /// text.
+    /// </summary>
+    public static string ForTransferFailure(string fileName, string reason) =>
+        Resources.GetString("File_Reason_" + reason, CultureInfo.CurrentUICulture) is { } why
+            ? Format("File_FailedBecause", fileName, why)
+            : Format("File_Failed", fileName);
+
     /// <summary>Message for a protocol error code (docs/protocol.md §7).</summary>
     public static string ForError(string? code) =>
         code is null ? Get("Status_Ended")

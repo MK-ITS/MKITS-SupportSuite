@@ -190,7 +190,13 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
 
         var info = new FileInfo(path);
         var targets = viewerId is null ? context.ReadyViewerIds.ToList() : [viewerId];
-        if (!info.Exists || info.Length > MaxFileSize || targets.Count == 0)
+        if (info.Exists && info.Length > MaxFileSize)
+        {
+            ui.OnTransferFailed(info.Name, "too_large"); // a reason, not just "not sent"
+            return false;
+        }
+
+        if (!info.Exists || targets.Count == 0)
         {
             return false;
         }

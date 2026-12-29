@@ -211,7 +211,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
     public void OnFileReceived(string path) => ShowMessage(UiText.Get("App_Title"), UiText.Format("File_Received", path), DateTimeOffset.Now);
 
     public void OnTransferFailed(string fileName, string reason) =>
-        ShowMessage(UiText.Get("App_Title"), UiText.Format("File_Failed", fileName), DateTimeOffset.Now);
+        ShowMessage(UiText.Get("App_Title"), UiText.ForTransferFailure(fileName, reason), DateTimeOffset.Now);
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -348,6 +348,13 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
     {
         if (_session is null || _files is null)
         {
+            return;
+        }
+
+        if (_session.ReadyViewerIds.Count == 0)
+        {
+            // Nobody to offer it to: say so before the file is chosen ("not sent" alone did not say why).
+            ShowMessage(UiText.Get("App_Title"), UiText.Get("File_NoSupporter"), DateTimeOffset.Now);
             return;
         }
 

@@ -198,6 +198,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   server cannot be reached (check the internet connection); a session that ended before they got in or could not be
   resumed is explained too, with *Enter a new code*.
 - The file name is parsed without a time limit, which could expire on a busy computer and crash the client at its start.
+- *Send file* says when no supporter is connected yet, before a file is chosen, and a failed transfer says why when the
+  user can do something about it (disk full or no access, damaged on the way, larger than 4 GB, the other side stopped
+  answering, the connection was interrupted) instead of only "not sent".
 
 ### Known limitations
 
