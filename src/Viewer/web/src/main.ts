@@ -290,17 +290,21 @@ function start(): void {
 
   element<HTMLButtonElement>("viewer-clipboard-send").addEventListener("click", async () => {
     try {
+      // Notes go to the chat like file problems: in the status line they replaced "Connected" until the next change,
+      // as if the connection had changed. An empty clipboard used to send nothing without a word.
       const text = await navigator.clipboard.readText();
-      if (text) {
-        const payload = create(SessionPayloadSchema, { body: { case: "clipboardText", value: { text } } });
-        if (payloadFits(payload)) {
-          await session.send(payload);
-        } else {
-          setStatus(t("Viewer_ClipboardTooLarge"));
-        }
+      if (!text) {
+        addChat("⚠", t("Viewer_ClipboardEmpty"));
+        return;
+      }
+      const payload = create(SessionPayloadSchema, { body: { case: "clipboardText", value: { text } } });
+      if (payloadFits(payload)) {
+        await session.send(payload);
+      } else {
+        addChat("⚠", t("Viewer_ClipboardTooLarge"));
       }
     } catch {
-      setStatus(t("Viewer_ClipboardDenied"));
+      addChat("⚠", t("Viewer_ClipboardDenied"));
     }
   });
 
@@ -309,7 +313,7 @@ function start(): void {
       try {
         await navigator.clipboard.writeText(lastRemoteClipboard);
       } catch {
-        setStatus(t("Viewer_ClipboardDenied"));
+        addChat("⚠", t("Viewer_ClipboardDenied"));
       }
     }
   });
