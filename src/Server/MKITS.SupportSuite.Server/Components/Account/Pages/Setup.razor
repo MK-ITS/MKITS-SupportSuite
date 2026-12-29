@@ -3,6 +3,7 @@
 @page "/setup"
 @inject SetupTokenService SetupTokens
 @inject UserManager<MkitsUser> UserManager
+@inject MKITS.SupportSuite.Server.Infrastructure.Data.MkitsDbContext Db
 @inject LoginCompletion Completion
 @inject IAuditLog AuditLog
 @inject TimeProvider TimeProvider
@@ -99,30 +100,24 @@
 
         var outcome = await SetupTokens.RunSetupAsync(Input.Token, async () =>
         {
+            // One transaction (UserManager works on this request's context): an account that could not be made an
+            // Admin is rolled back – a role failure or exception left it behind, setup stayed required while its user
+            // name was taken. Disposing without commit rolls back.
+            await using var transaction = await Db.Database.BeginTransactionAsync();
             identityResult = await UserManager.CreateAsync(admin, Input.Password!);
             if (!identityResult.Succeeded)
             {
                 return false;
             }
 
-            // Created but not an Admin: remove it again, or setup stays required while its user name is taken (the
-            // operator could only go on with another name).
-            try
-            {
-                identityResult = await UserManager.AddToRoleAsync(admin, Roles.Admin);
-            }
-            catch
-            {
-                await UserManager.DeleteAsync(admin);
-                throw;
-            }
-
+            identityResult = await UserManager.AddToRoleAsync(admin, Roles.Admin);
             if (!identityResult.Succeeded)
             {
-                await UserManager.DeleteAsync(admin);
+                return false;
             }
 
-            return identityResult.Succeeded;
+            await transaction.CommitAsync();
+            return true;
         });
 
         if (outcome is null)
