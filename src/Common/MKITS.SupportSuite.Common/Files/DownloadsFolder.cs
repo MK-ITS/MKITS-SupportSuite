@@ -86,7 +86,7 @@ public static class DownloadsFolder
             if (value.StartsWith("$HOME", StringComparison.Ordinal))
             {
                 var rest = value["$HOME".Length..].TrimStart('/');
-                return rest.Length == 0 ? null : Path.Combine(home, rest);
+                return rest.Length == 0 ? null : home.TrimEnd('/') + "/" + rest; // a POSIX path, also when tested on Windows
             }
 
             return value.StartsWith('/') ? value : null;
