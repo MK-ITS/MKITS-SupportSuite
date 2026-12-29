@@ -11,6 +11,7 @@ import {
 } from "./gen/mkits/v0/session_pb";
 import { acceptableJpeg } from "./jpeg";
 import { browserDecoderFactory, type DecoderFactory, H264Stream, supportsH264 } from "./video";
+import { WheelAccumulator, wheelUnits } from "./wheel";
 
 /**
  * The area inside the canvas element that shows the image (CSS object-fit: contain letterboxes it).
@@ -127,6 +128,8 @@ export class RemoteDisplay {
   private started = false;
   private quality = qualityFor("balanced");
   private readonly held = new HeldInput();
+  private readonly wheelX = new WheelAccumulator();
+  private readonly wheelY = new WheelAccumulator();
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -279,10 +282,15 @@ export class RemoteDisplay {
     });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     canvas.addEventListener("wheel", (e) => {
-      this.flushMove(performance.now());
-      const notches = (delta: number) => (delta === 0 ? 0 : -Math.sign(delta) * Math.max(1, Math.round(Math.abs(delta) / 100)));
-      this.send(pointer(e as unknown as PointerEvent, notches(e.deltaY), -notches(e.deltaX)));
       e.preventDefault();
+      const now = performance.now();
+      this.flushMove(now);
+      // The browser's deltaY > 0 scrolls down, the protocol's wheel_y > 0 up; deltaX > 0 and wheel_x > 0 both mean right.
+      const wheelY = this.wheelY.take(-wheelUnits(e.deltaY, e.deltaMode), now);
+      const wheelX = this.wheelX.take(wheelUnits(e.deltaX, e.deltaMode), now);
+      if (wheelX !== 0 || wheelY !== 0) {
+        this.send(pointer(e as unknown as PointerEvent, wheelY, wheelX));
+      }
     }, { passive: false });
 
     const key = (e: KeyboardEvent, down: boolean) => {

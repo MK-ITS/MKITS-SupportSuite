@@ -45,7 +45,8 @@ public static class InputMapping
     /// <summary>
     /// Wheel notches for <c>PointerEvent.wheel_x/wheel_y</c> from a toolkit delta in lines (one notch = 1.0; the sign
     /// is kept – the caller orients it: protocol <c>wheel_y</c> &gt; 0 scrolls up, <c>wheel_x</c> &gt; 0 scrolls right).
-    /// Small deltas (touchpads) still count as one notch; huge ones are capped.
+    /// Small deltas still count as one notch; huge ones are capped. For a stream of events use
+    /// <see cref="WheelAccumulator"/>, which sums up the tiny deltas of a touchpad.
     /// </summary>
     public static int WheelNotches(double delta) =>
         delta == 0 || double.IsNaN(delta) ? 0 : Math.Sign(delta) * Math.Max(1, (int)Math.Round(Math.Min(Math.Abs(delta), 100)));
