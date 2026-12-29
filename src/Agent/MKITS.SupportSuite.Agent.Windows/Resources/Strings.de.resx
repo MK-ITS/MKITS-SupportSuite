@@ -68,6 +68,15 @@ Sie wird in {2} gespeichert und nicht automatisch geöffnet.
 Datei annehmen?</value></data>
   <data name="File_Received" xml:space="preserve"><value>Datei gespeichert: {0}</value></data>
   <data name="File_Failed" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0}</value></data>
+  <data name="File_FailedBecause" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0} – {1}</value></data>
+  <data name="File_Reason_io" xml:space="preserve"><value>die Datei konnte nicht gelesen oder gespeichert werden (Datenträger voll, kein Zugriff?)</value></data>
+  <data name="File_Reason_checksum" xml:space="preserve"><value>sie wurde unterwegs beschädigt, bitte erneut versuchen</value></data>
+  <data name="File_Reason_invalid_chunk" xml:space="preserve"><value>sie kam unterwegs durcheinander, bitte erneut versuchen</value></data>
+  <data name="File_Reason_timeout" xml:space="preserve"><value>die Gegenseite hat nicht mehr geantwortet</value></data>
+  <data name="File_Reason_connection" xml:space="preserve"><value>die Verbindung wurde unterbrochen</value></data>
+  <data name="File_Reason_cancelled" xml:space="preserve"><value>abgebrochen</value></data>
+  <data name="File_Reason_too_large" xml:space="preserve"><value>sie ist größer als 4 GB</value></data>
+  <data name="File_NoSupporter" xml:space="preserve"><value>Gerade ist kein Supporter verbunden – senden Sie die Datei, sobald einer verbunden ist.</value></data>
   <data name="File_Offered" xml:space="preserve"><value>Biete Datei {0} an …</value></data>
   <data name="File_Sent" xml:space="preserve"><value>Datei gesendet: {0}</value></data>
   <data name="File_NotSent" xml:space="preserve"><value>Datei nicht gesendet (abgelehnt oder fehlgeschlagen): {0}</value></data>

@@ -211,7 +211,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
     public void OnFileReceived(string path) => ShowMessage(UiText.Get("App_Title"), UiText.Format("File_Received", path), DateTimeOffset.Now);
 
     public void OnTransferFailed(string fileName, string reason) =>
-        ShowMessage(UiText.Get("App_Title"), UiText.Format("File_Failed", fileName), DateTimeOffset.Now);
+        ShowMessage(UiText.Get("App_Title"), UiText.ForTransferFailure(fileName, reason), DateTimeOffset.Now);
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -351,6 +351,13 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
             return;
         }
 
+        if (!FileTransferHandler.HasReceiver(_session))
+        {
+            // Nobody to offer it to: say so before the file is chosen ("not sent" alone did not say why).
+            ShowMessage(UiText.Get("App_Title"), UiText.Get("File_NoSupporter"), DateTimeOffset.Now);
+            return;
+        }
+
         using var dialog = new OpenFileDialog { CheckFileExists = true, Multiselect = false };
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
@@ -359,6 +366,13 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
 
         var name = Path.GetFileName(dialog.FileName);
         ShowMessage(UiText.Get("Chat_You"), UiText.Format("File_Offered", name), DateTimeOffset.Now);
+        if (!FileTransferHandler.HasReceiver(_session))
+        {
+            // The supporter left while the dialog was open.
+            ShowMessage(UiText.Get("App_Title"), UiText.Get("File_NoSupporter"), DateTimeOffset.Now);
+            return;
+        }
+
         var sent = await _files.SendFileAsync(_session, null, dialog.FileName, _closing.Token);
         ShowMessage(UiText.Get("App_Title"), UiText.Format(sent ? "File_Sent" : "File_NotSent", name), DateTimeOffset.Now);
     }

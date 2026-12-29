@@ -270,7 +270,7 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
     public void OnFileReceived(string path) => ShowMessage(UiText.Get("App_Title"), UiText.Format("File_Received", path), DateTimeOffset.Now);
 
     public void OnTransferFailed(string fileName, string reason) =>
-        ShowMessage(UiText.Get("App_Title"), UiText.Format("File_Failed", fileName), DateTimeOffset.Now);
+        ShowMessage(UiText.Get("App_Title"), UiText.ForTransferFailure(fileName, reason), DateTimeOffset.Now);
 
     // ------------------------------------------------------------------ actions
 
@@ -298,9 +298,23 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
 
     private async Task SendFileAsync()
     {
+        if (!FileTransferHandler.HasReceiver(_client))
+        {
+            // Nobody to offer it to: say so before the file is chosen ("not sent" alone did not say why).
+            ShowMessage(UiText.Get("App_Title"), UiText.Get("File_NoSupporter"), DateTimeOffset.Now);
+            return;
+        }
+
         using var dialog = new OpenFileDialog { CheckFileExists = true, Multiselect = false };
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
+            return;
+        }
+
+        if (!FileTransferHandler.HasReceiver(_client))
+        {
+            // The supporter left while the dialog was open.
+            ShowMessage(UiText.Get("App_Title"), UiText.Get("File_NoSupporter"), DateTimeOffset.Now);
             return;
         }
 
