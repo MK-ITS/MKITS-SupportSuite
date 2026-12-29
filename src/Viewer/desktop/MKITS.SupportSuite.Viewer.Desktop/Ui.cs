@@ -19,6 +19,15 @@ internal static class Ui
     public static string ForError(string code) =>
         Resources.GetString("Viewer_Error_" + code, CultureInfo.CurrentUICulture) ?? Format("Viewer_Error_Generic", code);
 
+    /// <summary>
+    /// "File transfer failed: name – why" for the reasons the supporter can act on; just the name for others. The
+    /// reason may come from the customer's side: it only selects a text and is never shown itself.
+    /// </summary>
+    public static string ForTransferFailure(string fileName, string reason) =>
+        Resources.GetString("Viewer_FileReason_" + reason, CultureInfo.CurrentUICulture) is { } why
+            ? Format("Viewer_FileFailedBecause", fileName, why)
+            : Format("Viewer_FileFailed", fileName);
+
     /// <summary>Text for an end reason (e.g. <c>ended_by_customer</c>).</summary>
     public static string ForEndReason(string reason) =>
         Resources.GetString("Sessions_EndReason_" + reason, CultureInfo.CurrentUICulture) ?? reason;

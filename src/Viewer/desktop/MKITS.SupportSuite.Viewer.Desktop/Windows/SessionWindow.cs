@@ -710,7 +710,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     public void OnTransferFailed(string fileName, string reason) => Dispatcher.UIThread.Post(() =>
     {
         _fileProgress.IsVisible = false;
-        AddChatLine(Ui.Get("App_Title"), Ui.Format("Viewer_FileFailed", fileName, reason));
+        AddChatLine(Ui.Get("App_Title"), Ui.ForTransferFailure(fileName, reason));
     });
 
     public void OnIncomingRefused(string fileName, long size, bool tooLarge) => Dispatcher.UIThread.Post(() =>

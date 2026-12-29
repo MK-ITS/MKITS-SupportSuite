@@ -6,7 +6,7 @@ import { appendBounded, clip, MAX_CHAT_AUTHOR, MAX_CHAT_TEXT } from "./chat";
 import { SessionStatus } from "./gen/mkits/v0/frame_pb";
 import { type SessionPayload, SessionPayloadSchema, SpecialKeyKind } from "./gen/mkits/v0/session_pb";
 import { RemoteDisplay } from "./display";
-import { FileTransfers, MAX_RECEIVE_SIZE } from "./files";
+import { FileTransfers, MAX_RECEIVE_SIZE, fileFailureText } from "./files";
 import { VideoFrameAssembler } from "./frames";
 import { Reconnector, type TicketResult } from "./reconnect";
 import { RemoteTerminals } from "./terminal";
@@ -193,7 +193,7 @@ function start(): void {
         progressItems.delete(name);
       }
     },
-    failed: (name, reason) => addChat("⚠", t("Viewer_FileFailed").replace("{0}", name) + ` (${reason})`),
+    failed: (name, reason) => addChat("⚠", fileFailureText((key) => texts[key], name, reason)),
     refused: (name, size, reason) =>
       addChat("⚠", t(reason === "too_large" ? "Viewer_FileTooLarge" : "Viewer_FileBusy")
         .replace("{0}", name).replace("{1}", formatSize(size)).replace("{2}", formatSize(MAX_RECEIVE_SIZE))),

@@ -310,6 +310,13 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Viewer_FileDecline" xml:space="preserve"><value>Ablehnen</value></data>
   <data name="Viewer_FileDownload" xml:space="preserve"><value>{0} speichern</value></data>
   <data name="Viewer_FileFailed" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0}</value></data>
+  <data name="Viewer_FileFailedBecause" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0} – {1}</value></data>
+  <data name="Viewer_FileReason_io" xml:space="preserve"><value>die Datei konnte nicht gelesen oder gespeichert werden (Datenträger voll, kein Zugriff?)</value></data>
+  <data name="Viewer_FileReason_checksum" xml:space="preserve"><value>sie wurde unterwegs beschädigt, bitte erneut versuchen</value></data>
+  <data name="Viewer_FileReason_invalid_chunk" xml:space="preserve"><value>sie kam unterwegs durcheinander, bitte erneut versuchen</value></data>
+  <data name="Viewer_FileReason_timeout" xml:space="preserve"><value>die Gegenseite hat nicht mehr geantwortet</value></data>
+  <data name="Viewer_FileReason_connection" xml:space="preserve"><value>die Verbindung wurde unterbrochen</value></data>
+  <data name="Viewer_FileReason_cancelled" xml:space="preserve"><value>abgebrochen</value></data>
   <data name="Viewer_FileOffering" xml:space="preserve"><value>Biete {0} dem Kunden an …</value></data>
   <data name="Viewer_FileSent" xml:space="preserve"><value>Gesendet: {0}</value></data>
   <data name="Viewer_FileTooLarge" xml:space="preserve"><value>Der Kunde wollte „{0}“ ({1}) senden: zu groß für den Browser (bis {2}). Öffnen Sie die Sitzung im Desktop-Viewer, um die Datei zu empfangen.</value></data>

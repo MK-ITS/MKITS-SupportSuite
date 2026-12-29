@@ -8,12 +8,14 @@ import {
   ACK_WINDOW,
   CHUNK_SIZE,
   DECISION_TIMEOUT_MS,
+  FILE_FAILURE_REASONS,
   FileTransfers,
   type FileUi,
   MAX_CONCURRENT_INCOMING,
   MAX_RECEIVE_SIZE,
   QUESTION_TIMEOUT_MS,
   SAVE_TIMEOUT_MS,
+  fileFailureText,
   safeName,
 } from "../src/files";
 import { type SessionPayload, SessionPayloadSchema } from "../src/gen/mkits/v0/session_pb";
@@ -479,5 +481,32 @@ describe("FileTransfers", () => {
     expect(safeName("invoice\u202Efdp.exe")).toBe("invoice_fdp.exe");
     expect(safeName("a\u0085b")).toBe("a_b");
     expect(safeName("a\u{E0001}b.txt")).toBe("a_b.txt"); // outside the BMP
+  });
+});
+
+describe("fileFailureText", () => {
+  const texts: Record<string, string> = {
+    Viewer_FileFailed: "Failed: {0}",
+    Viewer_FileFailedBecause: "Failed: {0} – {1}",
+    Viewer_FileReason_io: "disk full?",
+  };
+  const text = (key: string): string | undefined => texts[key];
+
+  it("names the reason the supporter can act on", () => {
+    expect(fileFailureText(text, "a.txt", "io")).toBe("Failed: a.txt – disk full?");
+  });
+
+  it("never shows a reason it has no text for, even one sent by the other side", () => {
+    expect(fileFailureText(text, "a.txt", "Call +1 555 0100 to unlock")).toBe("Failed: a.txt");
+    expect(fileFailureText(text, "a.txt", "constructor")).toBe("Failed: a.txt");
+    expect(fileFailureText(text, "a.txt", "checksum")).toBe("Failed: a.txt"); // known code, but no text loaded
+  });
+
+  it("keeps placeholders and dollar patterns in the file name as they are", () => {
+    expect(fileFailureText(text, "{1} $& x.txt", "io")).toBe("Failed: {1} $& x.txt – disk full?");
+  });
+
+  it("covers every reason the agents send", () => {
+    expect([...FILE_FAILURE_REASONS].sort()).toEqual(["cancelled", "checksum", "connection", "invalid_chunk", "io", "timeout"]);
   });
 });

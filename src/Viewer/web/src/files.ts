@@ -409,3 +409,19 @@ function equal(a: Uint8Array, b: Uint8Array): boolean {
   }
   return diff === 0;
 }
+
+/** Failure reasons with their own text (`Viewer_FileReason_<reason>`); the same codes the agents send in FileCancel. */
+export const FILE_FAILURE_REASONS: readonly string[] = ["io", "checksum", "invalid_chunk", "timeout", "connection", "cancelled"];
+
+/**
+ * "File transfer failed: name – why" for the reasons the supporter can act on, just the name for any other. The reason
+ * may come from the customer's side (FileCancel): it only selects a text and is never shown itself.
+ */
+export function fileFailureText(text: (key: string) => string | undefined, name: string, reason: string): string {
+  const why = FILE_FAILURE_REASONS.includes(reason) ? text(`Viewer_FileReason_${reason}`) : undefined;
+  if (why !== undefined) {
+    const because = text("Viewer_FileFailedBecause") ?? "File transfer failed: {0} – {1}";
+    return because.replace("{1}", () => why).replace("{0}", () => name); // the name last: "{1}" in it stays as it is
+  }
+  return (text("Viewer_FileFailed") ?? "File transfer failed: {0}").replace("{0}", () => name);
+}

@@ -140,6 +140,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   again*), not as an outdated viewer or an invalid link, and never ends the viewer with an exception.
 - Before the customer's computer is connected, chat, *Send clipboard* and *Send file* say so instead of doing nothing,
   and an empty clipboard is reported (as in the browser viewer).
+- A failed file transfer says why in words the supporter can act on (disk full or no access, damaged on the way, the
+  other side stopped answering, the connection was interrupted), in both viewers, instead of an internal code; a
+  reason the customer's side sends is never shown as it is.
 
 ### Windows client and agent
 
