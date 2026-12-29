@@ -158,6 +158,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   downloading through a small uplink no longer fails and waits 6 hours.
 - A monitor larger than the H.264 encoder supports (Windows: e.g. a 5120×1440 ultrawide; Linux: openh264's limits) is
   sent as JPEG instead of staying black in the browser viewer – in the ad-hoc clients as well.
+- Received files go to the Downloads folder the user's file manager shows – also when Windows moved it (OneDrive
+  folder backup, folder redirection) or the Linux desktop names it in another language – instead of a new folder
+  `Downloads` in the profile (also in the ad-hoc clients and the desktop viewer).
 - A configuration or identity file that exists but cannot be read at the moment (virus scanner, backup) restarts the
   service instead of stopping it for good as "not enrolled".
 - Connections and update downloads go through the system's proxy and sign in to it with the account's credentials when
