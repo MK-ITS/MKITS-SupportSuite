@@ -246,6 +246,14 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
 
             return false;
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The local file vanished or became unreadable after the customer accepted: tell both sides, so the
+            // customer's side does not wait for the rest.
+            ui.OnTransferFailed(name, "io");
+            await send(new SessionPayload { FileCancel = new FileCancel { TransferId = transferId, Reason = "io" } }, cancellationToken).ConfigureAwait(false);
+            return false;
+        }
         finally
         {
             _uploads.TryRemove(transferId, out _);

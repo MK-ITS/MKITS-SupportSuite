@@ -292,6 +292,23 @@ public sealed class FileTransfersTests : IDisposable
     }
 
     [Fact]
+    public async Task Outgoing_FileGoneAfterTheCustomerAccepted_FailsWithIo_AndTellsTheCustomer()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "gone.txt");
+        await File.WriteAllTextAsync(path, "soon gone");
+
+        var sending = _files.SendFileAsync(path, CancellationToken.None);
+        var offer = Next().FileOffer;
+        File.Delete(path); // removed while the customer decided
+        await _files.HandleAsync(new SessionPayload { FileDecision = new FileDecision { TransferId = offer.TransferId, Accepted = true } }, CancellationToken.None);
+
+        Assert.False(await sending.WaitAsync(Timeout));
+        Assert.Equal(("gone.txt", "io"), Assert.Single(_ui.Failed));
+        Assert.Equal("io", Next().FileCancel.Reason);
+    }
+
+    [Fact]
     public async Task Outgoing_Declined_SendsNoContent()
     {
         Directory.CreateDirectory(_directory);
