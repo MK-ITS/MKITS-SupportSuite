@@ -71,6 +71,8 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private readonly List<uint> _monitorIds = [];
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly HeldInput _held = new();
+    private readonly WheelAccumulator _wheelX = new();
+    private readonly WheelAccumulator _wheelY = new();
     private Bitmap? _frame;
     private uint _monitorId;
     private bool _streaming;
@@ -175,7 +177,13 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         {
             FlushMove();
             // Avalonia: Delta.Y > 0 scrolls up (as the protocol), Delta.X > 0 scrolls left (the protocol: right).
-            SendPointer(e, InputMapping.WheelNotches(-e.Delta.X), InputMapping.WheelNotches(e.Delta.Y));
+            var wheelX = _wheelX.Take(-e.Delta.X);
+            var wheelY = _wheelY.Take(e.Delta.Y);
+            if (wheelX != 0 || wheelY != 0)
+            {
+                SendPointer(e, wheelX, wheelY);
+            }
+
             e.Handled = true;
         };
         _stage.KeyDown += (_, e) => SendKey(e, down: true);

@@ -145,6 +145,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   reason the customer's side sends is never shown as it is.
 - In the browser viewer a received file name can no longer change the size shown next to it (a name containing `{1}`
   took the size's place), and file sizes from a gigabyte on read "GB" in all clients ("4 GB", not "4096 MB").
+- Scrolling with a touchpad in either viewer moves the remote screen by the distance of the gesture: every tiny
+  touchpad event counted as a full wheel notch, so a short swipe scrolled dozens of lines. Mouse wheels scroll as before.
 
 ### Windows client and agent
 
