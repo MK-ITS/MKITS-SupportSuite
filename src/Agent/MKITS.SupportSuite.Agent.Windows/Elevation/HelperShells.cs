@@ -61,7 +61,7 @@ internal sealed partial class HelperShells(int clientProcessId) : IHelperShells
         {
             shell = ConPtyShell.Start(commandLine, columns, rows);
         }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or PlatformNotSupportedException)
         {
             return null;
         }

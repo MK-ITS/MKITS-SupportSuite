@@ -13,7 +13,7 @@ namespace MKITS.SupportSuite.Agent.Windows.Elevation;
 /// </summary>
 internal sealed class HelperShellHost(Func<HelperClient?> helper) : IShellHost
 {
-    public IReadOnlyList<string> AvailableShells { get; } = ["powershell", "cmd"];
+    public IReadOnlyList<string> AvailableShells { get; } = ConPtyShell.IsSupported ? ["powershell", "cmd"] : [];
 
     public IShellProcess Start(string type, int columns, int rows) =>
         helper() is { IsBroken: false } client && client.StartShell(type, columns, rows) is { } shell

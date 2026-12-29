@@ -19,7 +19,8 @@ public sealed class ConPtyShellHost : IShellHost
         ["cmd"] = "cmd.exe",
     };
 
-    public IReadOnlyList<string> AvailableShells { get; } = ["powershell", "cmd"];
+    /// <summary>No shells where Windows has no pseudo console (Server 2016, Windows 10 before 1809): requests are refused.</summary>
+    public IReadOnlyList<string> AvailableShells { get; } = ConPtyShell.IsSupported ? ["powershell", "cmd"] : [];
 
     public IShellProcess Start(string type, int columns, int rows) =>
         CommandLines.TryGetValue(type, out var commandLine)
@@ -62,8 +63,21 @@ internal sealed class ConPtyShell : IShellProcess
 
     internal SafeProcessHandle ProcessHandle => _process;
 
+    /// <summary>
+    /// Whether Windows has pseudo consoles (Windows 10 1809 / Server 2019 and later). Server 2016 – a supported platform –
+    /// has none: calling <c>CreatePseudoConsole</c> there threw <see cref="EntryPointNotFoundException"/>, which nobody
+    /// caught, so the terminal neither started nor said so, and two pipes leaked.
+    /// </summary>
+    internal static bool IsSupported { get; } =
+        NativeLibrary.TryLoad("kernel32.dll", out var kernel32) && NativeLibrary.TryGetExport(kernel32, "CreatePseudoConsole", out _);
+
     public static ConPtyShell Start(string commandLine, int columns, int rows)
     {
+        if (!IsSupported)
+        {
+            throw new PlatformNotSupportedException("Pseudo consoles need Windows 10 1809 / Windows Server 2019 or later.");
+        }
+
         if (!CreatePipe(out var inputRead, out var inputWrite, 0, 0) || !CreatePipe(out var outputRead, out var outputWrite, 0, 0))
         {
             throw new Win32Exception(Marshal.GetLastPInvokeError());

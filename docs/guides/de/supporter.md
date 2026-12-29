@@ -38,7 +38,7 @@ Mehrere Supporter können derselben Sitzung beitreten; der Kunde sieht alle, die
 | **Chat** | Textnachrichten mit dem Kunden. |
 | **Dateien** | *Datei senden* bietet dem Kunden eine Datei an; er muss annehmen, sie landet in seinem Ordner *Downloads*. Sie gilt als gesendet, sobald der Rechner des Kunden bestätigt hat, dass er sie unbeschädigt gespeichert hat; konnte er das nicht (Datenträger voll), wird die Übertragung als fehlgeschlagen gemeldet. Dateien des Kunden erscheinen mit *speichern*. Es werden bis zu drei Dateien gleichzeitig empfangen; der Browser hält sie bis zum Speichern im Arbeitsspeicher und nimmt daher insgesamt höchstens 2 GB an (Dateien bis 4 GB: Desktop-Viewer verwenden). Eine deshalb abgelehnte Datei wird im Chat gemeldet. |
 | **Zwischenablage** | *Zwischenablage senden* überträgt Ihren Text in die Zwischenablage des entfernten Computers, *Zwischenablage des Kunden kopieren* holt seinen (der Browser fragt eventuell um Erlaubnis). |
-| **Terminal** | Eine Kommandozeile auf dem entfernten Computer (PowerShell unter Windows, die Login-Shell unter Linux) mit den Rechten des angemeldeten Benutzers. Mehrere Terminals sind möglich. |
+| **Terminal** | Eine Kommandozeile auf dem entfernten Computer (PowerShell unter Windows, die Login-Shell unter Linux) mit den Rechten des angemeldeten Benutzers. Mehrere Terminals sind möglich. Unter Windows braucht es Windows 10 1809 / Server 2019 oder neuer; unter Windows Server 2016 meldet das Terminal *Die Shell konnte nicht gestartet werden*. |
 | **Admin-Terminal** | Eine Kommandozeile mit Administratorrechten – SYSTEM unter Windows, root unter Linux. Siehe unten. |
 
 Bildqualität und *1:1* merkt sich der Viewer in Ihrem Browser.
