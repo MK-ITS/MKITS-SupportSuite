@@ -137,8 +137,6 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   behind; the client is recognized by process id and start time.
 - `--uninstall` leaves no program folder behind, also when it runs from that folder (Intune), so a reinstall before the
   next reboot keeps its program.
-- A monitor larger than Windows' H.264 encoder supports (e.g. a 5120×1440 ultrawide) is sent as JPEG instead of
-  staying black in the browser viewer.
 - An exception no handler caught in a window (a button, a timer) shows a short message and the program goes on, instead
   of WinForms' dialog with a stack trace. One on a background thread still ends the process; the service writes it to
   `agent.log` first.
@@ -158,6 +156,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 
 - An update download is given up only when it stalls (2 minutes without data, at most 2 hours in all), so a whole fleet
   downloading through a small uplink no longer fails and waits 6 hours.
+- A monitor larger than the H.264 encoder supports (Windows: e.g. a 5120×1440 ultrawide; Linux: openh264's limits) is
+  sent as JPEG instead of staying black in the browser viewer – in the ad-hoc clients as well.
 - A configuration or identity file that exists but cannot be read at the moment (virus scanner, backup) restarts the
   service instead of stopping it for good as "not enrolled".
 - Connections and update downloads go through the system's proxy and sign in to it with the account's credentials when

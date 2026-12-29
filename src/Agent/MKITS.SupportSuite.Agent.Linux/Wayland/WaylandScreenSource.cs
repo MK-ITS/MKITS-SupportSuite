@@ -51,9 +51,16 @@ internal sealed class WaylandScreenSource(IReadOnlyList<(PortalStream Stream, Pi
             return null;
         }
 
-        return streams[(int)monitorId - 1].Capture.WithLatestFrame<EncodedFrame?>(
-            (pixels, width, height, stride, bgrx) => _streams.Encode(streamKey, pixels, width, height, stride, bgrx, quality, keyframe),
-            null);
+        // The JPEG encoder's lock before the frame's, as in Capture: the other order could deadlock with it.
+        lock (_encoderLock)
+        {
+            return streams[(int)monitorId - 1].Capture.WithLatestFrame<EncodedFrame?>(
+                (pixels, width, height, stride, bgrx) => _streams.Encode(streamKey, pixels, width, height, stride, bgrx, quality, keyframe, () =>
+                    _encoder.Encode(pixels, width, height, stride, bgrx, quality) is { } jpeg
+                        ? new EncodedFrame(VideoCodec.Jpeg, width, height, jpeg, Keyframe: true)
+                        : null),
+                null);
+        }
     }
 
     public void ReleaseStream(string streamKey) => _streams.Release(streamKey);

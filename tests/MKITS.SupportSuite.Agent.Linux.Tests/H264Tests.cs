@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Linux.Platform;
 using MKITS.SupportSuite.Common.Protocol.V0;
 
@@ -90,6 +91,26 @@ public sealed class H264Tests(XvfbFixture xvfb)
             Assert.True(rgbx!.Keyframe);
             Assert.Null(streams.Encode("v", (nint)frame, 1, 1, 4, bgrx: true, 60, keyframe: false)); // nothing left after cropping
         }
+    }
+
+    [Fact]
+    public void Streams_SizeTheEncoderCannotDo_GetsJpegAfterAFewTries()
+    {
+        var created = 0;
+        using var streams = new H264Streams((_, _, _, _) =>
+        {
+            created++;
+            throw new InvalidOperationException("The H.264 pipeline could not be built."); // e.g. beyond openh264's limits
+        });
+        var jpeg = new EncodedFrame(VideoCodec.Jpeg, 64, 48, [0xFF, 0xD8], Keyframe: true);
+
+        for (var i = 0; i < H264Streams.MaxEncoderRefusals; i++)
+        {
+            Assert.Null(streams.Encode("v", 1, 64, 48, 256, bgrx: true, 60, keyframe: true, () => jpeg));
+        }
+
+        Assert.Same(jpeg, streams.Encode("v", 1, 64, 48, 256, bgrx: true, 60, keyframe: true, () => jpeg));
+        Assert.Equal(H264Streams.MaxEncoderRefusals, created); // not tried again for this size
     }
 
     /// <summary>On CI the encoder must be there (the workflow installs it); elsewhere its absence skips the test.</summary>
