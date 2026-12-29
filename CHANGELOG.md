@@ -78,6 +78,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   200 bans and finds the one that covers an address (also an IPv6 /64), so it stays usable after an attack.
 - The portal recommends the arm64 client on ARM computers (Raspberry Pi) also in Chrome-based browsers, whose
   User-Agent reports x86-64 on every Linux computer; it asks them for the real architecture (client hint).
+- A setup that created the first account but could not make it an Admin removes the account again, so the same user
+  name works on the next try.
 - A session code that was already used (the customer started the client twice, or typed the code on the portal again)
   is answered with *already used* (`CODE_USED`) instead of *invalid*, and no longer counts toward an IP ban – five such
   mistakes used to block the customer's whole network for seven days.
@@ -112,6 +114,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   fail; the file gets a free name such as `report (1).pdf`.
 - A file that changed or vanished on disk after it was chosen fails with a message on both sides, instead of the
   upload stopping silently while the customer's side waited for the rest.
+- In a narrow window (below 800 pixels, e.g. half a laptop screen) the chat moves below the screen instead of
+  disappearing – with it went the customer's messages, file offers and received files.
 - When the browser cannot decode the agent's H.264 after all (a profile or level its decoder lacks, or a broken
   hardware decoder), the viewer switches to JPEG after three failures instead of staying black.
 
