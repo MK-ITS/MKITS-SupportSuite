@@ -267,7 +267,12 @@ button.danger { background: var(--danger-text); color: #fff; border-color: var(-
 #viewer-chat-form { display: flex; gap: 0.25rem; padding: 0.5rem; border-top: 1px solid var(--border); }
 #viewer-chat-form input { flex: 1; min-width: 0; }
 #viewer-chat-form button { margin-top: 0; }
-@media (max-width: 800px) { .viewer-chat { display: none; } }
+/* Narrow windows (a half-screen laptop window, a tablet): the chat goes below the screen instead of away – it was
+   hidden, and with it the customer's messages, file offers and received files. */
+@media (max-width: 800px) {
+  .viewer-main { flex-direction: column; }
+  .viewer-chat { width: auto; height: 12rem; border-left: none; border-top: 1px solid var(--border); }
+}
 .file-offer button { margin: 0.25rem 0.25rem 0 0; }
 .viewer-stage { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .viewer-stage #viewer-canvas { flex: 1; min-height: 0; }
