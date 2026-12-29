@@ -108,6 +108,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   at the end (disk full on the last write) is reported to the sender as well, instead of the sender showing the file as
   sent – in both viewers and in the agents. A folder with the name of a received file no longer makes the transfer
   fail; the file gets a free name such as `report (1).pdf`.
+- A file that changed or vanished on disk after it was chosen fails with a message on both sides, instead of the
+  upload stopping silently while the customer's side waited for the rest.
 - When the browser cannot decode the agent's H.264 after all (a profile or level its decoder lacks, or a broken
   hardware decoder), the viewer switches to JPEG after three failures instead of staying black.
 
@@ -158,6 +160,11 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   downloading through a small uplink no longer fails and waits 6 hours.
 - A monitor larger than the H.264 encoder supports (Windows: e.g. a 5120×1440 ultrawide; Linux: openh264's limits) is
   sent as JPEG instead of staying black in the browser viewer – in the ad-hoc clients as well.
+- Received files go to the Downloads folder the user's file manager shows – also when Windows moved it (OneDrive
+  folder backup, folder redirection) or the Linux desktop names it in another language – instead of a new folder
+  `Downloads` in the profile (also in the ad-hoc clients and the desktop viewer).
+- A file another program still has open for writing (typically a log file) can be sent; it is sent up to the size
+  shown when it was offered (also from the desktop viewer).
 - A configuration or identity file that exists but cannot be read at the moment (virus scanner, backup) restarts the
   service instead of stopping it for good as "not enrolled".
 - Connections and update downloads go through the system's proxy and sign in to it with the account's credentials when

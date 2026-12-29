@@ -31,6 +31,13 @@ public static class TransferFiles
     /// </summary>
     public static readonly TimeSpan QuestionTimeout = DecisionTimeout - TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// How a file to send is opened: other programs may keep reading, writing and deleting it. A log file that an
+    /// application still writes is a typical file to send, and opening with <see cref="FileShare.Read"/> failed on it
+    /// (sharing violation). The sender reads exactly the size it announced, so a file that grows meanwhile is cut there.
+    /// </summary>
+    public const FileShare ReadShare = FileShare.ReadWrite | FileShare.Delete;
+
     /// <summary>A sender gives up (reason <c>timeout</c>) when no acknowledgment arrives for this long.</summary>
     public static readonly TimeSpan AckTimeout = TimeSpan.FromSeconds(60);
 

@@ -249,14 +249,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
 
     // ------------------------------------------------------------------ IFileTransferUi
 
-    public string DownloadDirectory
-    {
-        get
-        {
-            var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
-            return Directory.Exists(downloads) ? downloads : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        }
-    }
+    public string DownloadDirectory => MKITS.SupportSuite.Common.Files.DownloadsFolder.Resolve();
 
     public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken) =>
         AskAsync(Ui.Get("File_Confirm_Title"), Ui.Format("File_Confirm_Text", fileName, FormatSize(size), DownloadDirectory),

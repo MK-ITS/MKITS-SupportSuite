@@ -393,6 +393,28 @@ describe("FileTransfers", () => {
     expect(chunks()).toBe(windowChunks + 2);
   });
 
+  it("fails an upload whose file can no longer be read, and tells the customer's side", async () => {
+    const { transfers, sent, events } = setup();
+    const unreadable = {
+      name: "report.xlsx",
+      size: 10,
+      slice: () => ({
+        arrayBuffer: async (): Promise<ArrayBuffer> => {
+          throw new DOMException("changed on disk", "NotReadableError");
+        },
+      }),
+    };
+    const upload = transfers.upload(unreadable);
+    await new Promise((r) => setTimeout(r, 0));
+    const transferId = sent[0]?.body.case === "fileOffer" ? sent[0].body.value.transferId : "";
+    await transfers.handle(payload({ body: { case: "fileDecision", value: { transferId, accepted: true } } }));
+
+    expect(await upload).toBe(false);
+    expect(events).toEqual(["failed report.xlsx io"]);
+    const cancel = sent.at(-1);
+    expect(cancel?.body.case === "fileCancel" && cancel.body.value).toMatchObject({ transferId, reason: "io" });
+  });
+
   it("fails an upload the customer's side could not save", async () => {
     const { transfers, sent, events } = setup();
     const upload = transfers.upload({ name: "setup.exe", size: 1, slice: () => ({ arrayBuffer: async () => new ArrayBuffer(1) }) });

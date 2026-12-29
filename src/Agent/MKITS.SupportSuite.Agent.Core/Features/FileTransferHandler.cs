@@ -221,7 +221,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
                     accepted = false;
                 }
 
-                if (accepted && await StreamFileAsync(context, target, transferId, path, cancellationToken).ConfigureAwait(false))
+                if (accepted && await StreamFileAsync(context, target, transferId, path, info.Length, cancellationToken).ConfigureAwait(false))
                 {
                     sent = true;
                 }
@@ -246,7 +246,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     }
 
     /// <summary>Streams the file to one viewer; <c>false</c> if the viewer cancelled or left, or the file could not be read.</summary>
-    private async Task<bool> StreamFileAsync(ISessionContext context, string viewerId, string transferId, string path, CancellationToken cancellationToken)
+    private async Task<bool> StreamFileAsync(ISessionContext context, string viewerId, string transferId, string path, long size, CancellationToken cancellationToken)
     {
         var key = Key(viewerId, transferId);
         var name = SanitizeFileName(Path.GetFileName(path));
@@ -256,20 +256,28 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         {
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var buffer = new byte[ChunkSize];
-            var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, ChunkSize, useAsync: true);
+            // Shared for writing too: a log file another program still writes can be sent (FileShare.Read refused it).
+            var stream = new FileStream(path, FileMode.Open, FileAccess.Read, TransferFiles.ReadShare, ChunkSize, useAsync: true);
             await using (stream.ConfigureAwait(false))
             {
-                ulong offset = 0;
-                int read;
-                while ((read = await stream.ReadAsync(buffer, outgoing.Token).ConfigureAwait(false)) > 0)
+                // Exactly the size announced in the offer: a file that grows meanwhile is cut there (more would be
+                // refused as an invalid chunk), one that shrinks fails with "io".
+                long offset = 0;
+                while (offset < size)
                 {
-                    await outgoing.WaitForWindowAsync(offset, _timeProvider).ConfigureAwait(false);
+                    await outgoing.WaitForWindowAsync((ulong)offset, _timeProvider).ConfigureAwait(false);
+                    var read = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, size - offset)), outgoing.Token).ConfigureAwait(false);
+                    if (read == 0)
+                    {
+                        throw new IOException("The file became shorter while it was sent.");
+                    }
+
                     hash.AppendData(buffer, 0, read);
                     await context.SendAsync(viewerId, new SessionPayload
                     {
-                        FileChunk = new FileChunk { TransferId = transferId, Offset = offset, Data = ByteString.CopyFrom(buffer, 0, read) },
+                        FileChunk = new FileChunk { TransferId = transferId, Offset = (ulong)offset, Data = ByteString.CopyFrom(buffer, 0, read) },
                     }, outgoing.Token).ConfigureAwait(false);
-                    offset += (ulong)read;
+                    offset += read;
                 }
             }
 

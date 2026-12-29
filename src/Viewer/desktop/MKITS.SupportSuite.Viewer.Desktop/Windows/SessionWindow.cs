@@ -659,14 +659,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
 
     // ------------------------------------------------------------------ files
 
-    public string DownloadDirectory
-    {
-        get
-        {
-            var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
-            return Directory.Exists(downloads) ? downloads : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        }
-    }
+    public string DownloadDirectory => MKITS.SupportSuite.Common.Files.DownloadsFolder.Resolve();
 
     public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken) =>
         Dispatcher.UIThread.InvokeAsync(async () =>

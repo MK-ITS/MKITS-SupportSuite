@@ -189,8 +189,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
 
     // ------------------------------------------------------------------ IFileTransferUi
 
-    public string DownloadDirectory =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+    public string DownloadDirectory => MKITS.SupportSuite.Common.Files.DownloadsFolder.Resolve();
 
     public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken)
     {
