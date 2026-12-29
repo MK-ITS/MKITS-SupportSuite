@@ -11,7 +11,9 @@ control of.
    - **Windows:** `MKITS-Support_….exe`. Windows may warn that the program is unknown (*More info → Run anyway*). No
      installation, no administrator rights needed.
    - **Linux:** the `.AppImage` file. Make it executable (right-click → *Properties → Allow executing*, or
-     `chmod +x ~/Downloads/MKITS-Support*.AppImage`) and start it.
+     `chmod +x ~/Downloads/MKITS-Support*.AppImage`) and start it. If it does not start and a terminal shows an error
+     about *FUSE* (some minimal installations lack it), start it from a terminal with
+     `~/Downloads/MKITS-Support*.AppImage --appimage-extract-and-run`.
 
    If the program says the code is not valid or has expired, ask your supporter for a new one and click **Enter a new
    code** – no new download needed. If it says the code has already been used, the program is probably already open
