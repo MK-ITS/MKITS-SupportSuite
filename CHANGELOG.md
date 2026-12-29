@@ -138,6 +138,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   to the web interface.
 - A connection that ends during the handshake, or breaks while the viewer answers, is reported as lost (with *Open
   again*), not as an outdated viewer or an invalid link, and never ends the viewer with an exception.
+- Before the customer's computer is connected, chat, *Send clipboard* and *Send file* say so instead of doing nothing,
+  and an empty clipboard is reported (as in the browser viewer).
 
 ### Windows client and agent
 
