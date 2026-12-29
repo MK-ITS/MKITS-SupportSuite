@@ -12,6 +12,17 @@ namespace MKITS.SupportSuite.Common.Files;
 /// </summary>
 public static class TransferFiles
 {
+    /// <summary>
+    /// A file size for people: KB below a megabyte, MB below a gigabyte, GB above (binary units, at most one decimal),
+    /// so the 4 GB limit reads "4 GB" and not "4096 MB".
+    /// </summary>
+    public static string FormatSize(long bytes, IFormatProvider? culture) => bytes switch
+    {
+        < 1024 * 1024 => string.Format(culture, "{0:0.#} KB", bytes / 1024d),
+        < 1024 * 1024 * 1024 => string.Format(culture, "{0:0.#} MB", bytes / 1024d / 1024d),
+        _ => string.Format(culture, "{0:0.#} GB", bytes / 1024d / 1024d / 1024d),
+    };
+
     /// <summary>Largest chunk on the wire.</summary>
     public const int ChunkSize = 64 * 1024;
 

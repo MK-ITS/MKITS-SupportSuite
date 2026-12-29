@@ -143,6 +143,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - A failed file transfer says why in words the supporter can act on (disk full or no access, damaged on the way, the
   other side stopped answering, the connection was interrupted), in both viewers, instead of an internal code; a
   reason the customer's side sends is never shown as it is.
+- In the browser viewer a received file name can no longer change the size shown next to it (a name containing `{1}`
+  took the size's place), and file sizes from a gigabyte on read "GB" in all clients ("4 GB", not "4096 MB").
 
 ### Windows client and agent
 
