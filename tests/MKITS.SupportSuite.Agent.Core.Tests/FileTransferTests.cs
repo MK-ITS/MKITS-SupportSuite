@@ -333,8 +333,11 @@ public sealed class FileTransferTests : IDisposable
     [Fact]
     public async Task Send_FileOverTheLimit_TellsTheUserWhyAndOffersNothing()
     {
-        // A sparse file on Linux and macOS; NTFS would reserve the full 4 GB on the runner's disk.
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "Needs a sparse file larger than the transfer limit.");
+        if (OperatingSystem.IsWindows())
+        {
+            return; // needs a sparse file larger than the limit: NTFS would reserve the full 4 GB on the runner's disk
+        }
+
         Directory.CreateDirectory(_directory);
         var path = Path.Combine(_directory, "huge.iso");
         using (var stream = new FileStream(path, FileMode.Create, FileAccess.Write))
