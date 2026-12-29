@@ -303,10 +303,13 @@ function start(): void {
     try {
       // Notes go to the chat like file problems: in the status line they replaced "Connected" until the next change,
       // as if the connection had changed. An empty clipboard used to send nothing without a word.
-      const text = await navigator.clipboard.readText();
+      const text = await navigator.clipboard.readText(); // may wait for the browser's permission question
       if (!text) {
         addChat("⚠", t("Viewer_ClipboardEmpty"));
         return;
+      }
+      if (!ready()) {
+        return; // the connection went while the browser asked
       }
       const payload = create(SessionPayloadSchema, { body: { case: "clipboardText", value: { text } } });
       if (payloadFits(payload)) {
