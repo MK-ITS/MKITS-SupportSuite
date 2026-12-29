@@ -108,6 +108,16 @@ function start(): void {
 
   const display = new RemoteDisplay(element<HTMLCanvasElement>("viewer-canvas"), (payload) => void session.send(payload));
 
+  // Browsers keep Ctrl+W, F5 and Back for themselves even while the remote screen has the focus: meant for the
+  // customer's computer, they closed or reloaded this page and dropped the session at once. While connected, the
+  // browser asks first.
+  window.addEventListener("beforeunload", (e) => {
+    if (session.ready) {
+      e.preventDefault();
+      e.returnValue = ""; // older browsers ask only with a return value
+    }
+  });
+
   const terminals = new RemoteTerminals(element<HTMLElement>("viewer-terminals"), (payload) => void session.send(payload), (key) => t(key));
   element<HTMLButtonElement>("viewer-terminal-open").addEventListener("click", () => {
     if (session.ready) {
