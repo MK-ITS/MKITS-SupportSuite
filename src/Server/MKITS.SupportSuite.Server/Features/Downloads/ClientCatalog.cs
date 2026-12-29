@@ -130,7 +130,17 @@ public sealed class ClientCatalog(DataDirectory dataDirectory, IHostEnvironment 
 /// <summary>Guesses the visitor's platform from the User-Agent (only used to highlight the right download).</summary>
 public static class PlatformDetector
 {
-    public static ClientPlatform? FromUserAgent(string? userAgent)
+    /// <summary>
+    /// The client hint for the CPU architecture. Chrome-based browsers report <c>Linux x86_64</c> in the User-Agent on
+    /// every Linux computer (frozen since the User-Agent reduction) – a Raspberry Pi was recommended the x86-64 client,
+    /// which does not start there. They send the real architecture in this header once a page asks for it with
+    /// <c>Accept-CH</c> (the portal page does).
+    /// </summary>
+    public const string ArchitectureHint = "Sec-CH-UA-Arch";
+
+    /// <param name="userAgent">The User-Agent header.</param>
+    /// <param name="architectureHint">The <see cref="ArchitectureHint"/> header, if the browser sent it (e.g. <c>"arm"</c>).</param>
+    public static ClientPlatform? FromUserAgent(string? userAgent, string? architectureHint = null)
     {
         if (string.IsNullOrEmpty(userAgent))
         {
@@ -149,6 +159,15 @@ public static class PlatformDetector
 
         if (userAgent.Contains("Linux", StringComparison.OrdinalIgnoreCase) || userAgent.Contains("X11", StringComparison.OrdinalIgnoreCase))
         {
+            // The hint wins: the User-Agent's architecture may be frozen (see ArchitectureHint).
+            switch (architectureHint?.Trim().Trim('"').ToUpperInvariant())
+            {
+                case "ARM":
+                    return ClientPlatform.LinuxArm64;
+                case "X86":
+                    return ClientPlatform.LinuxX64;
+            }
+
             return userAgent.Contains("aarch64", StringComparison.OrdinalIgnoreCase) || userAgent.Contains("arm64", StringComparison.OrdinalIgnoreCase)
                 ? ClientPlatform.LinuxArm64
                 : ClientPlatform.LinuxX64;

@@ -76,6 +76,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - A blocked address no longer gets an empty page: a browser shows *Access blocked* with the address (in English or
   German, without reason or duration), so a customer can tell the administrator. The *IP bans* page shows the newest
   200 bans and finds the one that covers an address (also an IPv6 /64), so it stays usable after an attack.
+- The portal recommends the arm64 client on ARM computers (Raspberry Pi) also in Chrome-based browsers, whose
+  User-Agent reports x86-64 on every Linux computer; it asks them for the real architecture (client hint).
 - A session code that was already used (the customer started the client twice, or typed the code on the portal again)
   is answered with *already used* (`CODE_USED`) instead of *invalid*, and no longer counts toward an IP ban – five such
   mistakes used to block the customer's whole network for seven days.

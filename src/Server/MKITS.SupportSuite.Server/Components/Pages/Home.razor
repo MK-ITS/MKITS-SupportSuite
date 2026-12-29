@@ -111,6 +111,12 @@
     protected override void OnInitialized()
     {
         Input ??= new();
+        // Asks Chrome-based browsers for the real CPU architecture on the next request (the code form's POST).
+        if (!HttpContext.Response.HasStarted)
+        {
+            HttpContext.Response.Headers["Accept-CH"] = PlatformDetector.ArchitectureHint;
+        }
+
         _error = ErrorParam switch
         {
             "invalid" => L["Portal_Error_Invalid"].Value,
@@ -128,7 +134,8 @@
             case CodeCheckResult.Valid:
                 _error = null;
                 _validCode = SessionCodeFormat.Normalize(Input.Code);
-                _detected = PlatformDetector.FromUserAgent(HttpContext.Request.Headers.UserAgent.ToString());
+                _detected = PlatformDetector.FromUserAgent(
+                    HttpContext.Request.Headers.UserAgent.ToString(), HttpContext.Request.Headers[PlatformDetector.ArchitectureHint].ToString());
                 _clients = Catalog.GetAvailable()
                     .OrderByDescending(c => c.Package.Platform == _detected)
                     .ToList();

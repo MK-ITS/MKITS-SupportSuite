@@ -186,6 +186,24 @@ public sealed class PortalTests : IDisposable
         Assert.Equal(expected, PlatformDetector.FromUserAgent(userAgent));
     }
 
+    private const string ChromeOnLinux = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+
+    [Theory]
+    [InlineData("\"arm\"", ClientPlatform.LinuxArm64)] // a Raspberry Pi: the User-Agent says x86_64 all the same
+    [InlineData("\"x86\"", ClientPlatform.LinuxX64)]
+    [InlineData("", ClientPlatform.LinuxX64)] // not sent (Firefox, first request): the User-Agent decides
+    [InlineData("\"\"", ClientPlatform.LinuxX64)]
+    public void PlatformDetector_ArchitectureHint_WinsOverAFrozenUserAgent(string hint, ClientPlatform expected) =>
+        Assert.Equal(expected, PlatformDetector.FromUserAgent(ChromeOnLinux, hint));
+
+    [Fact]
+    public async Task Portal_AsksForTheArchitectureHint()
+    {
+        using var response = await _client.GetAsync(new Uri("/", UriKind.Relative));
+
+        Assert.Contains(PlatformDetector.ArchitectureHint, response.Headers.GetValues("Accept-CH"));
+    }
+
     private Task<HttpResponseMessage> SubmitCodeAsync(string code, string? ip = null) =>
         HtmlForms.SubmitAsync(_client, "/portal/code", "portal-code", new Dictionary<string, string> { ["Input.Code"] = code }, ip);
 
