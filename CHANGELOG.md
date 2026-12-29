@@ -108,6 +108,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   at the end (disk full on the last write) is reported to the sender as well, instead of the sender showing the file as
   sent – in both viewers and in the agents. A folder with the name of a received file no longer makes the transfer
   fail; the file gets a free name such as `report (1).pdf`.
+- A file that changed or vanished on disk after it was chosen fails with a message on both sides, instead of the
+  upload stopping silently while the customer's side waited for the rest.
 - When the browser cannot decode the agent's H.264 after all (a profile or level its decoder lacks, or a broken
   hardware decoder), the viewer switches to JPEG after three failures instead of staying black.
 

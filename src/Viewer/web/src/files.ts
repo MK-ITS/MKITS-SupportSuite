@@ -229,7 +229,16 @@ export class FileTransfers {
           }
           return false;
         }
-        const data = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + CHUNK_SIZE)).arrayBuffer());
+        let data: Uint8Array;
+        try {
+          data = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + CHUNK_SIZE)).arrayBuffer());
+        } catch {
+          // The file changed or vanished on disk after it was chosen (NotReadableError): without a word the upload
+          // promise rejected, the supporter saw nothing and the customer's side waited for the rest.
+          this.ui.failed(file.name, "io");
+          await this.send(create(SessionPayloadSchema, { body: { case: "fileCancel", value: { transferId, reason: "io" } } }));
+          return false;
+        }
         hash.update(data);
         await this.send(create(SessionPayloadSchema, { body: { case: "fileChunk", value: { transferId, offset: BigInt(offset), data } } }));
         this.ui.progress(file.name, Math.min(file.size, offset + CHUNK_SIZE), file.size);
