@@ -27,7 +27,11 @@ audit trail all live in the web UI); a link can come from anywhere; the browser 
   redirects to
   `mkits-viewer://open?server=<origin>&session=<id>&ticket=<ticket>&devicekey=<base64url SPKI>`
   (`devicekey` only for permanent devices – the enrolled key the agent's key exchange must be signed with, exactly as
-  the browser viewer gets it). The response is `no-store`.
+  the browser viewer gets it). The response is `no-store`. Optional, added later: `name` (the supporter's display
+  name, the chat author), `endsin` (seconds until the server's maximum session duration, for the end warnings; digits
+  only, at most 7 days) and `label` (the session's customer label or computer name for the window title; at most 60
+  characters, no control characters). Unknown parameters are ignored, so older viewers accept newer links; a
+  malformed value of a known parameter rejects the link.
 - **Strict parsing** (`Common/Viewer/ViewerLaunchLink`): only this scheme and action, no user info, port, path or
   fragment, no repeated parameters, a GUID session id, a base64url ticket (≤ 100 characters), a valid ECDSA P-256
   device key, a server that is an `https` origin (`http` only for loopback development servers); at most 2048
