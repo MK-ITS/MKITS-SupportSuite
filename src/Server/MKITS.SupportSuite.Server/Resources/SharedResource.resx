@@ -124,6 +124,16 @@
   <data name="IpBans_NoBans" xml:space="preserve"><value>No active bans.</value></data>
   <data name="Blocked_Title" xml:space="preserve"><value>Access blocked</value></data>
   <data name="Blocked_Text" xml:space="preserve"><value>Access from your address {0} is blocked. If you need access, give this address to the administrator of this server.</value></data>
+  <data name="ErrorPage_BadRequest_Title" xml:space="preserve"><value>This page is out of date</value></data>
+  <data name="ErrorPage_BadRequest_Text" xml:space="preserve"><value>The request could not be processed. This happens when a page was open for a long time, or when you logged in or out in another tab. Please open the page again and repeat the last step.</value></data>
+  <data name="ErrorPage_NotFound_Title" xml:space="preserve"><value>Page not found</value></data>
+  <data name="ErrorPage_NotFound_Text" xml:space="preserve"><value>This page or file does not exist (any more).</value></data>
+  <data name="ErrorPage_TooManyRequests_Title" xml:space="preserve"><value>Too many attempts</value></data>
+  <data name="ErrorPage_TooManyRequests_Text" xml:space="preserve"><value>There were too many attempts from your network address. Please wait a minute and try again.</value></data>
+  <data name="ErrorPage_Other_Title" xml:space="preserve"><value>That did not work</value></data>
+  <data name="ErrorPage_Other_Text" xml:space="preserve"><value>An unexpected error occurred. Please try again later.</value></data>
+  <data name="ErrorPage_Home" xml:space="preserve"><value>Back to the start page</value></data>
+  <data name="Manage_Error_DisplayName" xml:space="preserve"><value>Please enter a display name.</value></data>
   <data name="IpBans_Search" xml:space="preserve"><value>Find a ban (IP address or text)</value></data>
   <data name="IpBans_Shown" xml:space="preserve"><value>{0} of {1} bans shown, newest first – search by address to find a particular one.</value></data>
   <data name="IpBans_NoMatch" xml:space="preserve"><value>No active ban matches.</value></data>
@@ -151,7 +161,7 @@
   <data name="Audit_Filter_Type" xml:space="preserve"><value>Event</value></data>
   <data name="Audit_Filter_All" xml:space="preserve"><value>All</value></data>
   <data name="Audit_Filter_Text" xml:space="preserve"><value>Search</value></data>
-  <data name="Audit_Filter_Placeholder" xml:space="preserve"><value>IP, ID …</value></data>
+  <data name="Audit_Filter_Placeholder" xml:space="preserve"><value>Name, IP, ID …</value></data>
   <data name="Audit_Verify" xml:space="preserve"><value>Verify integrity</value></data>
   <data name="Audit_Export" xml:space="preserve"><value>Export CSV</value></data>
   <data name="Audit_Verify_Ok" xml:space="preserve"><value>Integrity verified: {0} entries, hash chain intact.</value></data>

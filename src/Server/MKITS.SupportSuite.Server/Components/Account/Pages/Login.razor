@@ -67,6 +67,12 @@
     private async Task LoginAsync()
     {
         var user = string.IsNullOrWhiteSpace(Input.UserName) ? null : await UserManager.FindByNameAsync(Input.UserName.Trim());
+        if (user is null || user.IsDisabled)
+        {
+            // Identity answers these without computing a password hash; the missing time would tell which user names exist.
+            _ = UserManager.PasswordHasher.HashPassword(new MkitsUser(), Input.Password ?? string.Empty);
+        }
+
         if (user is null)
         {
             await FailAsync("unknown_user");

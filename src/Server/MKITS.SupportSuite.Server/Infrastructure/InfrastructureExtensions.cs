@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.Extensions.Options;
 using MKITS.SupportSuite.Common;
 using MKITS.SupportSuite.Server.Infrastructure.Configuration;
+using MKITS.SupportSuite.Server.Infrastructure.ErrorPages;
 using MKITS.SupportSuite.Server.Infrastructure.Health;
 using MKITS.SupportSuite.Server.Infrastructure.Localization;
 using MKITS.SupportSuite.Server.Infrastructure.Monitoring;
@@ -73,6 +74,7 @@ public static class InfrastructureExtensions
                 options.XmlRepository = new FileSystemXmlRepository(new DirectoryInfo(dataDirectory.KeysPath), loggerFactory));
 
         // ---- web basics ----
+        services.AddSingleton<IProblemDetailsWriter, BrowserErrorPageWriter>(); // before the default (JSON) writer
         services.AddProblemDetails();
         services.AddMkitsLocalization();
         services.AddHealthChecks()
@@ -100,15 +102,15 @@ public static class InfrastructureExtensions
         return app;
     }
 
-    /// <summary>Security headers, error handling and request localization.</summary>
+    /// <summary>Security headers, request localization and error handling (error pages are localized too).</summary>
     public static WebApplication UseMkitsWebBasics(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
 
         app.UseMiddleware<SecurityHeadersMiddleware>();
+        app.UseRequestLocalization();
         app.UseExceptionHandler();
         app.UseStatusCodePages();
-        app.UseRequestLocalization();
 
         return app;
     }

@@ -4,7 +4,6 @@
 @using MKITS.SupportSuite.Server.Features.Audit
 @inject AuditLogReader Reader
 @inject IAuditLog Audit
-@inject UserAdministration Users
 
 <PageTitle>@L["Audit_Title"]</PageTitle>
 
@@ -17,16 +16,10 @@
                 <label for="audit-type">@L["Audit_Filter_Type"]</label>
                 <select id="audit-type" @bind="_type" @bind:after="SearchAsync">
                     <option value="">@L["Audit_Filter_All"]</option>
-                    <option value="auth.">auth.*</option>
-                    <option value="user.">user.*</option>
-                    <option value="ipban.">ipban.*</option>
-                    <option value="iplist.">iplist.*</option>
-                    <option value="session.">session.*</option>
-                    <option value="group.">group.*</option>
-                    <option value="enrollment_token.">enrollment_token.*</option>
-                    <option value="device.">device.*</option>
-                    <option value="audit.">audit.*</option>
-                    <option value="server.">server.*</option>
+                    @foreach (var area in AuditEventTypes.Areas)
+                    {
+                        <option value="@(area + ".")">@(area).*</option>
+                    }
                 </select>
 
                 <label for="audit-text">@L["Audit_Filter_Text"]</label>
@@ -89,11 +82,10 @@
     private string _type = string.Empty;
     private string _text = string.Empty;
     private AuditVerificationResult? _verification;
-    private Dictionary<string, string> _userNames = new(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, string> _names = new Dictionary<string, string>();
 
     protected override async Task OnInitializedAsync()
     {
-        _userNames = (await Users.ListAsync()).ToDictionary(u => u.Id.ToString(), u => u.UserName, StringComparer.Ordinal);
         await LoadAsync(1);
     }
 
@@ -104,21 +96,17 @@
 
     private Task GoToAsync(int page) => LoadAsync(page);
 
-    private async Task LoadAsync(int page) =>
+    private async Task LoadAsync(int page)
+    {
+        _names = await Reader.NamesAsync();
         _page = await Reader.QueryAsync(new AuditQuery(_type, _text, page));
+    }
 
     private async Task VerifyAsync() => _verification = await Audit.VerifyAsync();
 
     private string Actor(AuditEvent entry) =>
-        entry.ActorId is { } id && _userNames.TryGetValue(id, out var name) ? name : entry.ActorId ?? entry.ActorType.ToString();
+        entry.ActorId is { } id ? _names.GetValueOrDefault(id, id) : entry.ActorType.ToString();
 
-    private string Target(AuditEvent entry)
-    {
-        if (entry.TargetId is null)
-        {
-            return string.Empty;
-        }
-
-        return entry.TargetType == "user" && _userNames.TryGetValue(entry.TargetId, out var name) ? name : entry.TargetId;
-    }
+    private string Target(AuditEvent entry) =>
+        entry.TargetId is { } id ? _names.GetValueOrDefault(id, id) : string.Empty;
 }

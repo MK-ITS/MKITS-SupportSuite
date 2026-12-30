@@ -194,7 +194,7 @@ Database migrations run automatically at startup. Choose the image tag in `.env`
 
 ## 10. Backup and restore
 
-All state is in the volume `mkits_mkits-data` (database, keys, recordings, agent packages). **The keys are required** – without them existing logins, device trust and recordings are lost.
+All state is in the volume `mkits_mkits-data` (database, keys, recordings, agent packages). **The keys are required** – without them existing logins, two-factor authentication (authenticators and recovery codes), device trust and recordings are lost.
 
 Backup (short downtime, consistent) with the script from the repository. It stops the server only for the copy and always starts it again, keeps the newest 7 archives (`KEEP`), and refuses to run when the backup folder has less free space than the volume holds, or when the volume does not exist or holds no database:
 

@@ -16,6 +16,13 @@ public static class AccountEndpoints
 
         routes.MapPost("/account/logout", async (HttpContext context, IAntiforgery antiforgery, SignInManager<MkitsUser> signInManager, UserManager<MkitsUser> userManager, IAuditLog auditLog) =>
             {
+                // Already signed out in another tab, or the login expired: that page's token belongs to the old login, so
+                // the check below would refuse it. There is nothing left to do (and nothing to forge).
+                if (context.User.Identity?.IsAuthenticated != true)
+                {
+                    return Results.LocalRedirect("/");
+                }
+
                 // Minimal API endpoints without form binding are not validated automatically – check explicitly (CSRF).
                 if (!await antiforgery.IsRequestValidAsync(context).ConfigureAwait(false))
                 {

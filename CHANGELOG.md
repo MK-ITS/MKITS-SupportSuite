@@ -59,6 +59,15 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   agents record screen stills on X11 and on Wayland (from the user's session).
 - One failed screen capture (e.g. a display mode change) no longer ends the images of a recording for the rest of the
   session.
+- Authenticator keys and recovery codes are encrypted in the database (existing ones at the next start), so a copy of the
+  database alone no longer contains working second factors; the login takes the same time for unknown user names.
+- Audit log: the search finds entries by user, device and group name, targets show the names of devices and groups, and
+  recording events (who viewed or deleted one) can be filtered.
+- Recovery codes are accepted as typed from paper: lower case, without the hyphen, with spaces.
+- Error pages in the browser: unknown address, outdated page, too many attempts and unexpected errors are explained in
+  the user's language, instead of raw JSON or an empty page.
+- *Browser language* in the profile takes effect again after another language had been chosen; logging out in a second
+  tab no longer ends in an error.
 - Admin pages that stay open work with the current accounts: changes to a user who signed in meanwhile no longer fail
   (a two-factor reset even reported success), and two Admins disabling each other from open pages can no longer leave
   the server without an Admin.

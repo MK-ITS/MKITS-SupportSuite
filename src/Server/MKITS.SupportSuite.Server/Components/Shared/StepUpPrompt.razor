@@ -112,7 +112,7 @@
             // An authenticator code (each works once), or a recovery code for an Admin without the phone.
             var confirmed = code.Length > 0 && (code.Length <= 8
                 ? await users.VerifyTwoFactorTokenAsync(user, users.Options.Tokens.AuthenticatorTokenProvider, code)
-                : (await users.RedeemTwoFactorRecoveryCodeAsync(user, code)).Succeeded);
+                : (await users.RedeemTwoFactorRecoveryCodeAsync(user, RecoveryCodes.Normalize(code))).Succeeded);
             await AuditLog.WriteAsync(new AuditEntry(
                 confirmed ? AuditEventTypes.StepUpConfirmed : AuditEventTypes.StepUpFailed, AuditActorType.User,
                 ActorId: user.Id.ToString(), Ip: Client.RemoteIp?.ToString()));

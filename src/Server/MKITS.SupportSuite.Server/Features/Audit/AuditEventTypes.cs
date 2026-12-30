@@ -8,6 +8,10 @@ namespace MKITS.SupportSuite.Server.Features.Audit;
 /// </summary>
 public static class AuditEventTypes
 {
+    /// <summary>The parts before the dot, for the filter of the audit page.</summary>
+    public static readonly IReadOnlyList<string> Areas =
+        ["auth", "user", "ipban", "iplist", "session", "recording", "group", "enrollment_token", "device", "audit", "server"];
+
     public const string ServerStarted = "server.started";
 
     public const string AuditExported = "audit.exported";

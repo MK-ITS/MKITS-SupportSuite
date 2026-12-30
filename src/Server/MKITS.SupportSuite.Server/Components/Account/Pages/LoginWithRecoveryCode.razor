@@ -48,8 +48,7 @@
             return;
         }
 
-        var code = (Input.Code ?? string.Empty).Replace(" ", string.Empty, StringComparison.Ordinal);
-        var result = await SignInManager.TwoFactorRecoveryCodeSignInAsync(code);
+        var result = await SignInManager.TwoFactorRecoveryCodeSignInAsync(RecoveryCodes.Normalize(Input.Code));
         if (result.Succeeded)
         {
             Navigation.NavigateTo(await Completion.SucceededAsync(_user, HttpContext, ReturnUrl, "recovery_code"));
