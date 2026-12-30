@@ -48,12 +48,13 @@ public interface IUserSessionConnector
 /// While a session runs without a session window (nobody logged on yet, or the user logged off), the bridge tries again
 /// every <c>userRetryInterval</c> (default 10 s): a user who logs on during the session gets the window – with the
 /// banner of who is connected – and chat, clipboard and files work from then on. At the same interval it checks that
-/// the window still runs in the active session; after a user switch it moves to the new user's session.
+/// the window still runs in the active session; after a user switch it moves to the new user's session. A window that
+/// does not read for <c>writeTimeout</c> (default <see cref="WriteTimeout"/>) hangs and is replaced in the same way.
 /// </para>
 /// </summary>
 public sealed class UserSessionBridge(
     IUserSessionConnector connector, IAgentUserInterface fallback, IReadOnlyCollection<Channel>? forwardedChannels = null, Func<bool>? desktopInUserSession = null,
-    TimeSpan? userRetryInterval = null)
+    TimeSpan? userRetryInterval = null, TimeSpan? writeTimeout = null)
     : ISessionChannelHandler, IAgentUserInterface, IRecordingStillSource, IAsyncDisposable
 {
     /// <summary>How long a consent request waits for the user-session process to come up.</summary>
@@ -61,6 +62,9 @@ public sealed class UserSessionBridge(
 
     /// <summary>How long a recording still may take in the user's session; a later answer is ignored.</summary>
     internal static readonly TimeSpan StillTimeout = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long the window's process may leave a message unread before it counts as hanging.</summary>
+    internal static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(10);
 
     private static readonly HashSet<Channel> UserChannels = [Channel.Chat, Channel.Clipboard, Channel.File, Channel.Shell];
     private static readonly HashSet<Channel> DesktopChannels = [Channel.Video, Channel.Display, Channel.Input];
@@ -80,6 +84,7 @@ public sealed class UserSessionBridge(
 
     /// <summary>Each viewer's last view settings: a window that takes over the screen late shows what was asked.</summary>
     private readonly ViewSettings _viewSettings = new();
+    private readonly TimeSpan _writeTimeout = writeTimeout ?? WriteTimeout;
     private readonly TimeSpan _retryInterval = userRetryInterval ?? TimeSpan.FromSeconds(10);
 
     /// <summary>Incremented when a session starts or ends; a retry loop of an older session stops.</summary>
@@ -580,13 +585,22 @@ public sealed class UserSessionBridge(
             await _writeLock.WaitAsync(_disposed.Token).ConfigureAwait(false);
             try
             {
-                await BridgeProtocol.WriteAsync(connection.Stream, message, _disposed.Token).ConfigureAwait(false);
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(_disposed.Token);
+                limit.CancelAfter(_writeTimeout);
+                await BridgeProtocol.WriteAsync(connection.Stream, message, limit.Token).ConfigureAwait(false);
                 return true;
             }
             finally
             {
                 _writeLock.Release();
             }
+        }
+        catch (OperationCanceledException) when (!_disposed.IsCancellationRequested)
+        {
+            // The window's process hangs (or was suspended by the user): the pipe is full and nobody reads it. Waiting on
+            // would stop this device's whole connection – also heartbeats and the end of the session. A new one starts.
+            _ = LoseAsync(connection);
+            return false;
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
         {

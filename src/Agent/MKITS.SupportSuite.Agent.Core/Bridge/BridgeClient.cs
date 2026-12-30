@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Transport;
 
 namespace MKITS.SupportSuite.Agent.Core.Bridge;
 
@@ -23,7 +24,7 @@ public sealed class BridgeClient(
     : ISessionContext, IDisposable
 {
     private readonly ConcurrentDictionary<int, CancellationTokenSource> _consentQuestions = new();
-    private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private readonly SendGate _writes = new();
     private readonly ChannelHandlers _handlers = new(handlers, log ?? NullLogger.Instance);
     private readonly ConcurrentDictionary<string, string> _readyViewers = new(StringComparer.Ordinal); // id → server's name
     private int _capturingStill; // 1 while a still is being captured
@@ -84,7 +85,7 @@ public sealed class BridgeClient(
     public Task EndSessionAsync(CancellationToken cancellationToken) =>
         WriteAsync(BridgeProtocol.Build(BridgeMessageType.EndSession), cancellationToken);
 
-    public void Dispose() => _writeLock.Dispose();
+    public void Dispose() => _writes.Dispose();
 
     private async Task HandleAsync(byte[] message, CancellationToken cancellationToken)
     {
@@ -228,15 +229,8 @@ public sealed class BridgeClient(
     {
         try
         {
-            await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                await BridgeProtocol.WriteAsync(stream, message, cancellationToken).ConfigureAwait(false);
-            }
-            finally
-            {
-                _writeLock.Release();
-            }
+            // Never cut off: half a message would garble everything after it, and the service would drop this window.
+            await _writes.RunAsync(() => BridgeProtocol.WriteAsync(stream, message, CancellationToken.None), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {

@@ -251,6 +251,25 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task HungSessionWindow_IsDropped_InsteadOfStoppingTheDevice()
+    {
+        // The window's process reads nothing (it hangs, or the user suspended it): once the pipe is full, the service waited
+        // for it – and with it the device's connection, its heartbeats and the end of the session.
+        await using var bridge = new UserSessionBridge(_connector, _fallback, writeTimeout: TimeSpan.FromMilliseconds(500));
+        bridge.OnSessionAssigned("ACME", ConsentPolicy.Notify);
+        await _connector.ClientStreamReady.Task.WaitAsync(Timeout);
+        await Eventually(() => bridge.IsConnected);
+        var text = new SessionPayload { ClipboardText = new ClipboardText { Text = new string('x', 500_000) } };
+
+        for (var i = 0; i < 200 && bridge.IsConnected; i++)
+        {
+            await bridge.HandleAsync(_context, "v1", text, CancellationToken.None).WaitAsync(Timeout);
+        }
+
+        Assert.False(bridge.IsConnected);
+    }
+
+    [Fact]
     public async Task UserLogsOnDuringTheSession_GetsTheWindow_WithTheConnectedSupporters()
     {
         _connector.Available = false; // the supporter connects at the login screen

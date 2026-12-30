@@ -5,6 +5,8 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using Google.Protobuf;
+using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Common.Transport;
 
@@ -43,6 +45,71 @@ public sealed class FrameSocketTests : IAsyncDisposable
         using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => socket.ReceiveAsync(cancel.Token));
+    }
+
+    [Fact]
+    public async Task ReceiveAsync_AbortedMeanwhile_ReportsTheConnectionLost()
+    {
+        // .NET reports an aborted receive as canceled. That left the agent's connection loop as an exception, although
+        // nobody had canceled anything – and with it the installed Windows agent stayed offline until it was restarted.
+        var (client, _) = await ConnectAsync();
+        await using var socket = new FrameSocket(client);
+        using var stopping = new CancellationTokenSource();
+
+        var receiving = socket.ReceiveAsync(stopping.Token);
+        socket.Abort();
+
+        Assert.Null(await receiving.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
+    public async Task SendAsync_CanceledWhileSending_KeepsTheConnectionForTheOthers()
+    {
+        var (client, server) = await ConnectAsync();
+        await using var socket = new FrameSocket(client);
+        await using var peer = new FrameSocket(server);
+        var big = new Frame { SessionData = new SessionData { Ciphertext = ByteString.CopyFrom(new byte[FrameCodec.MaxPayloadSize]) } };
+
+        // Until the network buffers are full (the peer does not read): one terminal's output, one file.
+        using var closed = new CancellationTokenSource();
+        var sent = 0;
+        Task sending;
+        while (true)
+        {
+            sending = socket.SendAsync(big, closed.Token);
+            if (await Task.WhenAny(sending, Task.Delay(TimeSpan.FromSeconds(2))) != sending)
+            {
+                break;
+            }
+
+            await sending;
+            sent++;
+        }
+
+        await closed.CancelAsync(); // the supporter closes the terminal or cancels the file
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sending.WaitAsync(TimeSpan.FromSeconds(10)));
+
+        var next = socket.SendAsync(new Frame { Ping = new Ping { TimestampMs = 7 } }, CancellationToken.None);
+        for (var i = 0; i <= sent; i++)
+        {
+            Assert.Equal(Frame.BodyOneofCase.SessionData, (await ReceiveAsync())?.BodyCase); // the canceled one arrives, too
+        }
+
+        Assert.Equal(7ul, (await ReceiveAsync())?.Ping.TimestampMs);
+        await next;
+        Assert.True(socket.IsOpen);
+
+        Task<Frame?> ReceiveAsync() => peer.ReceiveAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task SendAsync_AbortedWhileSending_IsAConnectionError()
+    {
+        var (client, _) = await ConnectAsync();
+        await using var socket = new FrameSocket(client);
+        socket.Abort();
+
+        await Assert.ThrowsAsync<WebSocketException>(() => socket.SendAsync(new Frame { Ping = new Ping() }, CancellationToken.None));
     }
 
     public async ValueTask DisposeAsync()

@@ -84,6 +84,8 @@ For each Linux desktop in the matrix (GNOME on Wayland and on X11, KDE, arm64 if
   logging on remotely works.
 - [ ] While a user is logged on, the session window offers chat, files, clipboard and a shell with that user's rights.
 - [ ] The *Admin terminal* only works with the *Admin shell* permission.
+- [ ] In a terminal, print a lot of text (`dir C:\ /s`) and close the terminal meanwhile: picture and chat go on.
+- [ ] Unplug the network, click *End session* at once and plug it in again after 20 seconds: the supporter does not come back.
 - [ ] Uninstalling removes the service.
 - [ ] Once the release key is set up: the agent updates itself to a newer build.
 

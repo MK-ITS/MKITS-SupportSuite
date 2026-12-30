@@ -93,6 +93,9 @@ Für jeden Linux-Desktop der Matrix (GNOME unter Wayland und unter X11, KDE, arm
 - [ ] Ist ein Benutzer angemeldet, bietet das Sitzungsfenster Chat, Dateien, Zwischenablage und eine Shell mit dessen
   Rechten.
 - [ ] Das *Admin-Terminal* funktioniert nur mit der Berechtigung *Admin-Shell*.
+- [ ] In einem Terminal viel Text ausgeben (`dir C:\ /s`) und das Terminal währenddessen schließen: Bild und Chat laufen weiter.
+- [ ] Das Netzwerk trennen, sofort *Sitzung beenden* klicken und es nach 20 Sekunden wieder verbinden: Der Supporter kommt nicht
+  zurück.
 - [ ] Die Deinstallation entfernt den Dienst.
 - [ ] Sobald der Release-Schlüssel eingerichtet ist: Der Agent aktualisiert sich selbst auf einen neueren Build.
 

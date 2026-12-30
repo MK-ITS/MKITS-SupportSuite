@@ -32,6 +32,12 @@ internal static partial class AgentLogMessages
     [LoggerMessage(Level = LogLevel.Debug, Message = "{Handler} failed again ({What})")]
     public static partial void HandlerFailedAgain(this ILogger logger, string handler, string what, Exception exception);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The user ended the session, but the server did not confirm it; dropping the connection")]
+    public static partial void EndNotConfirmed(this ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Session {SessionId} was ended by the user while the connection was lost; refused")]
+    public static partial void EndedSessionRefused(this ILogger logger, string sessionId);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Connection lost; reconnecting in {Delay}")]
     public static partial void Reconnecting(this ILogger logger, TimeSpan delay);
 
