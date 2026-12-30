@@ -345,6 +345,7 @@ function start(): void {
     if (!ready()) {
       return;
     }
+    backToScreen(); // first, so no way out of here leaves the keyboard on this button (Enter would type again)
     let text: string;
     try {
       text = typeableText(await navigator.clipboard.readText()); // may wait for the browser's permission question
@@ -364,7 +365,6 @@ function start(): void {
       return; // the connection went while the browser asked
     }
     void session.send(create(SessionPayloadSchema, { body: { case: "keyEvent", value: { code: "", key: text, down: true, modifiers: 0, textMode: true } } }));
-    backToScreen();
   });
 
   remoteClipboard.addEventListener("click", async () => {

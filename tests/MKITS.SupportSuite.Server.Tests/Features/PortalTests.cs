@@ -94,7 +94,10 @@ public sealed class PortalTests : IDisposable
 
         using var page = await SubmitCodeAsync(code);
 
-        Assert.Contains("There is no support program for this device", await page.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        var html = await page.Content.ReadAsStringAsync();
+        Assert.Contains("There is no support program for this device", html, StringComparison.Ordinal);
+        var details = html.IndexOf("<details", StringComparison.Ordinal);
+        Assert.True(details >= 0 && details < html.IndexOf("Download for Linux", StringComparison.Ordinal), "the downloads that would not start are only behind a click");
     }
 
     [Fact]

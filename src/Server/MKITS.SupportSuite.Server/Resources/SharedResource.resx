@@ -233,6 +233,7 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Portal_Download_Title" xml:space="preserve"><value>Download the support client</value></data>
   <data name="Portal_Download_None" xml:space="preserve"><value>No support client is available on this server yet. Please contact your supporter.</value></data>
   <data name="Portal_Download_NotForThisDevice" xml:space="preserve"><value>There is no support program for this device. Please open this page on a Windows or Linux computer – or tell your supporter.</value></data>
+  <data name="Portal_Download_Anyway" xml:space="preserve"><value>Show the downloads anyway</value></data>
   <data name="Portal_Download_WindowsX64" xml:space="preserve"><value>Download for Windows</value></data>
   <data name="Portal_Download_LinuxX64" xml:space="preserve"><value>Download for Linux (x86_64)</value></data>
   <data name="Portal_Download_LinuxArm64" xml:space="preserve"><value>Download for Linux (ARM64)</value></data>

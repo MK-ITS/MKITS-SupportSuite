@@ -41,39 +41,20 @@
         }
         else
         {
-            @if (!_clients.Any(c => c.Package.Platform == _detected))
+            @if (_clients.Any(c => c.Package.Platform == _detected))
             {
-                @* A Mac, an iPhone, or an Android phone without its client: the downloads below would not start there. *@
-                <StatusMessage Kind="info" Text="@L["Portal_Download_NotForThisDevice"]" />
+                @DownloadsAndSteps
             }
-            <div class="downloads">
-                @foreach (var client in _clients)
-                {
-                    var recommended = client.Package.Platform == _detected;
-                    <form method="post" action="@PortalEndpoints.DownloadPath" class="download@(recommended ? " recommended" : string.Empty)">
-                        <AntiforgeryToken />
-                        <input type="hidden" name="code" value="@_validCode" />
-                        <input type="hidden" name="platform" value="@client.Package.Platform" />
-                        <button type="submit" class="@(recommended ? string.Empty : "secondary")">
-                            @L["Portal_Download_" + client.Package.Platform]
-                        </button>
-                        <span class="hint">@FormatSize(client.SizeBytes)@(recommended ? " · " + L["Portal_Download_Recommended"] : string.Empty)</span>
-                    </form>
-                }
-            </div>
-
-            <h2>@L["Portal_Next_Title"]</h2>
-            <ol class="steps">
-                @if (_clients.Any(c => c.Package.Platform is ClientPlatform.LinuxX64 or ClientPlatform.LinuxArm64))
-                {
-                    @* Before opening it: without it, the downloaded AppImage does not start (or opens an archive viewer). *@
-                    <li>@L["Portal_Next_Linux"] <code>chmod +x ~/Downloads/MKITS-Support*.AppImage</code></li>
-                }
-                <li>@L["Portal_Next_Run"]</li>
-                <li>@L["Portal_Next_Check", ServerHost]</li>
-                <li>@L["Portal_Next_Consent"]</li>
-                <li>@L["Portal_Next_End"]</li>
-            </ol>
+            else
+            {
+                @* A Mac, an iPhone, or an Android phone without its client: the downloads would not start there. They stay
+                   reachable behind a click, for a device the browser misreports – but are not offered as if they would work. *@
+                <StatusMessage Kind="info" Text="@L["Portal_Download_NotForThisDevice"]" />
+                <details class="downloads-anyway">
+                    <summary>@L["Portal_Download_Anyway"]</summary>
+                    @DownloadsAndSteps
+                </details>
+            }
         }
 
         <p><a href="/">@L["Portal_OtherCode"]</a></p>
@@ -90,6 +71,38 @@
 </section>
 
 @code {
+    /// <summary>The downloads and the steps after them (shown directly, or behind a click on a device without a client).</summary>
+    private RenderFragment DownloadsAndSteps => @<div class="portal-downloads">
+        <div class="downloads">
+            @foreach (var client in _clients)
+            {
+                var recommended = client.Package.Platform == _detected;
+                <form method="post" action="@PortalEndpoints.DownloadPath" class="download@(recommended ? " recommended" : string.Empty)">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="code" value="@_validCode" />
+                    <input type="hidden" name="platform" value="@client.Package.Platform" />
+                    <button type="submit" class="@(recommended ? string.Empty : "secondary")">
+                        @L["Portal_Download_" + client.Package.Platform]
+                    </button>
+                    <span class="hint">@FormatSize(client.SizeBytes)@(recommended ? " · " + L["Portal_Download_Recommended"] : string.Empty)</span>
+                </form>
+            }
+        </div>
+
+        <h2>@L["Portal_Next_Title"]</h2>
+        <ol class="steps">
+            @if (_clients.Any(c => c.Package.Platform is ClientPlatform.LinuxX64 or ClientPlatform.LinuxArm64))
+            {
+                @* Before opening it: without it, the downloaded AppImage does not start (or opens an archive viewer). *@
+                <li>@L["Portal_Next_Linux"] <code>chmod +x ~/Downloads/MKITS-Support*.AppImage</code></li>
+            }
+            <li>@L["Portal_Next_Run"]</li>
+            <li>@L["Portal_Next_Check", ServerHost]</li>
+            <li>@L["Portal_Next_Consent"]</li>
+            <li>@L["Portal_Next_End"]</li>
+        </ol>
+    </div>;
+
     private string? _error;
     private string? _validCode;
     private ClientPlatform? _detected;

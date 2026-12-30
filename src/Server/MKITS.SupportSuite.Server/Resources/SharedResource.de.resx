@@ -233,6 +233,7 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Portal_Download_Title" xml:space="preserve"><value>Support-Client herunterladen</value></data>
   <data name="Portal_Download_None" xml:space="preserve"><value>Auf diesem Server ist noch kein Support-Client verfügbar. Bitte wenden Sie sich an Ihren Supporter.</value></data>
   <data name="Portal_Download_NotForThisDevice" xml:space="preserve"><value>Für dieses Gerät gibt es kein Support-Programm. Bitte öffnen Sie diese Seite auf einem Windows- oder Linux-Computer – oder sagen Sie Ihrem Supporter Bescheid.</value></data>
+  <data name="Portal_Download_Anyway" xml:space="preserve"><value>Downloads trotzdem anzeigen</value></data>
   <data name="Portal_Download_WindowsX64" xml:space="preserve"><value>Für Windows herunterladen</value></data>
   <data name="Portal_Download_LinuxX64" xml:space="preserve"><value>Für Linux (x86_64) herunterladen</value></data>
   <data name="Portal_Download_LinuxArm64" xml:space="preserve"><value>Für Linux (ARM64) herunterladen</value></data>

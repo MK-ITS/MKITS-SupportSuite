@@ -807,6 +807,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             return;
         }
 
+        _stage.Focus(); // first, so no way out of here leaves the keyboard on this button (Enter would type again)
         string text;
         try
         {
@@ -836,7 +837,6 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         }
 
         Send(new SessionPayload { KeyEvent = new KeyEvent { Key = text, Down = true, TextMode = true } });
-        _stage.Focus();
     }
 
     private async Task CopyRemoteClipboardAsync()
