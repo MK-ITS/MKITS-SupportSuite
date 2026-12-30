@@ -139,7 +139,7 @@ export class RemoteDisplay {
   private h264Unusable = false;
   private started = false;
   private quality = qualityFor("balanced");
-  private background = false;
+  private background = document.hidden; // a tab opened in the background starts slow
   private readonly held = new HeldInput();
   private readonly wheelX = new WheelAccumulator();
   private readonly wheelY = new WheelAccumulator();
