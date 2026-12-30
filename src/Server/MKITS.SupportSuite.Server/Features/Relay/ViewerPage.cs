@@ -35,6 +35,9 @@ public static class ViewerPage
     /// </summary>
     public const string TicketPath = "/sessions/{sessionId:guid}/ticket";
 
+    /// <summary>Longest session label in the tab title.</summary>
+    private const int MaxLabelLength = 60;
+
     /// <summary>
     /// The default policy plus <c>style-src 'unsafe-inline'</c>: the terminal (xterm.js) creates &lt;style&gt; elements
     /// at runtime. Scripts stay strictly same-origin, so this does not allow script injection.
@@ -97,12 +100,15 @@ public static class ViewerPage
         }
 
         var displayName = await sessions.GetActiveUserDisplayNameAsync(userId, context.RequestAborted).ConfigureAwait(false) ?? string.Empty;
-        var deviceKey = await GetDeviceKeyAsync(sessionId, sessions, devices, context.RequestAborted).ConfigureAwait(false);
+        var facts = await sessions.GetFactsAsync(sessionId, context.RequestAborted).ConfigureAwait(false);
+        var deviceKey = facts?.DeviceId is { } deviceId
+            ? await devices.GetPublicKeyAsync(deviceId, context.RequestAborted).ConfigureAwait(false)
+            : null;
 
         // The page carries a one-time ticket: never cache it.
         context.Response.Headers.CacheControl = "no-store";
         context.Items[Infrastructure.Security.SecurityHeadersMiddleware.PolicyOverrideKey] = ContentSecurityPolicy;
-        return Results.Content(Render(sessionId, ticket, displayName, localizer, deviceKey), "text/html; charset=utf-8");
+        return Results.Content(Render(sessionId, ticket, displayName, localizer, deviceKey, SessionLabel(facts)), "text/html; charset=utf-8");
     }
 
     private static async Task<IResult> IssueTicketAsync(
@@ -174,10 +180,34 @@ public static class ViewerPage
             : null;
     }
 
-    internal static string Render(Guid sessionId, string ticket, string displayName, IStringLocalizer localizer, byte[]? deviceKey = null)
+    /// <summary>
+    /// What tells this session's tab apart from the others: the customer label the supporter typed, else the computer's
+    /// name. Clipped; the computer's name comes from the customer's side and is encoded like everything else.
+    /// </summary>
+    internal static string? SessionLabel(SessionFacts? facts)
+    {
+        var label = (string.IsNullOrWhiteSpace(facts?.CustomerLabel) ? facts?.AgentMachineName : facts!.CustomerLabel)?.Trim();
+        if (string.IsNullOrEmpty(label))
+        {
+            return null;
+        }
+
+        if (label.Length <= MaxLabelLength)
+        {
+            return label;
+        }
+
+        var cut = char.IsHighSurrogate(label[MaxLabelLength - 1]) ? MaxLabelLength - 1 : MaxLabelLength;
+        return label[..cut] + "…";
+    }
+
+    internal static string Render(Guid sessionId, string ticket, string displayName, IStringLocalizer localizer, byte[]? deviceKey = null, string? sessionLabel = null)
     {
         var html = HtmlEncoder.Default;
         string T(string key) => html.Encode(localizer[key].Value);
+
+        // Several sessions in several tabs: the label comes first, so it stays visible in a narrow tab.
+        var title = sessionLabel is null ? T("Viewer_Title") : html.Encode(sessionLabel) + " – " + T("Viewer_Title");
 
         // System.Text.Json escapes <, >, & and quotes by default, so the block cannot break out of its <script> element.
         var texts = JsonSerializer.Serialize(TextKeys.ToDictionary(k => k, k => localizer[k].Value));
@@ -193,7 +223,7 @@ public static class ViewerPage
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <meta name="referrer" content="no-referrer">
-            <title>{T("Viewer_Title")}</title>
+            <title>{title}</title>
             <link rel="stylesheet" href="/css/app.css">
             <link rel="stylesheet" href="/viewer/viewer.css">
             </head>

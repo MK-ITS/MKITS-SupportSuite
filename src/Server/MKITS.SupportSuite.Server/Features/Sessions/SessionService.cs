@@ -51,7 +51,7 @@ public sealed class SessionEndedEventArgs(Guid sessionId, string reason) : Event
 }
 
 /// <summary>Persisted facts about a session that the relay needs when a peer attaches.</summary>
-public sealed record SessionFacts(Guid Id, SessionKind Kind, SessionStatus Status, Guid OwnerUserId, string? AgentMachineName, Guid? DeviceId = null, bool Recorded = false);
+public sealed record SessionFacts(Guid Id, SessionKind Kind, SessionStatus Status, Guid OwnerUserId, string? AgentMachineName, Guid? DeviceId = null, bool Recorded = false, string? CustomerLabel = null);
 
 /// <summary>One row of the session list.</summary>
 public sealed record SessionSummary(
@@ -354,7 +354,7 @@ public sealed class SessionService(
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         return await db.Sessions.AsNoTracking()
             .Where(s => s.Id == sessionId)
-            .Select(s => new SessionFacts(s.Id, s.Kind, s.Status, s.OwnerUserId, s.AgentMachineName, s.DeviceId, s.Recorded))
+            .Select(s => new SessionFacts(s.Id, s.Kind, s.Status, s.OwnerUserId, s.AgentMachineName, s.DeviceId, s.Recorded, s.CustomerLabel))
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }
 

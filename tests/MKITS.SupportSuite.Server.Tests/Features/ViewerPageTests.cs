@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Localization;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Server.Features.Relay;
+using MKITS.SupportSuite.Server.Features.Sessions;
 using MKITS.SupportSuite.Server.Tests.TestSupport;
 
 namespace MKITS.SupportSuite.Server.Tests.Features;
@@ -47,6 +48,26 @@ public sealed class ViewerPageTests
 
         Assert.All(codes, code => Assert.Contains("Viewer_Error_" + code, ViewerPage.TextKeys));
         Assert.Contains("Viewer_Error_Generic", ViewerPage.TextKeys); // for codes of a newer server
+    }
+
+    [Fact]
+    public void Render_SessionLabel_LeadsTheTitle_Encoded()
+    {
+        Assert.Contains("<title>Viewer_Title</title>", ViewerPage.Render(Guid.NewGuid(), "t", "Sam", new KeyLocalizer()), StringComparison.Ordinal);
+
+        var html = ViewerPage.Render(Guid.NewGuid(), "t", "Sam", new KeyLocalizer(), sessionLabel: "</title><script>x</script>");
+        Assert.Contains("<title>&lt;/title&gt;&lt;script&gt;x&lt;/script&gt; – Viewer_Title</title>", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SessionLabel_PrefersTheCustomerLabel_ThenTheComputerName_AndClips()
+    {
+        var id = Guid.NewGuid();
+        Assert.Null(ViewerPage.SessionLabel(null));
+        Assert.Equal("Ms Smith", ViewerPage.SessionLabel(new SessionFacts(id, SessionKind.AdHoc, SessionStatus.Active, id, "PC-42", CustomerLabel: " Ms Smith ")));
+        Assert.Equal("PC-42", ViewerPage.SessionLabel(new SessionFacts(id, SessionKind.AdHoc, SessionStatus.Active, id, "PC-42", CustomerLabel: "  ")));
+        Assert.Null(ViewerPage.SessionLabel(new SessionFacts(id, SessionKind.AdHoc, SessionStatus.WaitingForViewer, id, null)));
+        Assert.Equal(new string('x', 60) + "…", ViewerPage.SessionLabel(new SessionFacts(id, SessionKind.AdHoc, SessionStatus.Active, id, new string('x', 80))));
     }
 
     [Fact]
