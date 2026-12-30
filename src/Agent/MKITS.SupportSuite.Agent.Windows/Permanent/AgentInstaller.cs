@@ -172,9 +172,13 @@ internal static partial class AgentInstaller
     /// <summary>
     /// Copies the program next to the installed one first and then swaps it in: a copy that fails half-way (disk full,
     /// a virus scanner holding the file) leaves the installed agent intact instead of a truncated EXE.
+    /// The installed EXE can be locked a moment longer than the service runs: the service reports "stopped" before its
+    /// process has ended, and its helper and session window only end after it. Tried again for <paramref name="retryFor"/>
+    /// (default 20 seconds).
     /// </summary>
-    internal static void CopyExecutable(string source, string target)
+    internal static void CopyExecutable(string source, string target, TimeSpan? retryFor = null)
     {
+        var giveUpAt = DateTime.UtcNow + (retryFor ?? TimeSpan.FromSeconds(20));
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
         {
@@ -185,7 +189,18 @@ internal static partial class AgentInstaller
         try
         {
             File.Copy(source, staged, overwrite: true);
-            File.Move(staged, target, overwrite: true);
+            while (true)
+            {
+                try
+                {
+                    File.Move(staged, target, overwrite: true);
+                    break;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && DateTime.UtcNow < giveUpAt)
+                {
+                    Thread.Sleep(TimeSpan.FromMilliseconds(250));
+                }
+            }
         }
         finally
         {

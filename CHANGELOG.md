@@ -62,7 +62,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - Authenticator keys and recovery codes are encrypted in the database (existing ones at the next start), so a copy of the
   database alone no longer contains working second factors; the login takes the same time for unknown user names.
 - Windows agent update: an update that fails early (disk full, the service does not stop in time) can no longer replace the
-  installed program with an incomplete or older copy, and the service is started again in every case.
+  installed program with an incomplete or older copy, and the service is started again in every case. Updating and reinstalling wait until the ending service has released
+  its program file.
 - Linux agent update: waits up to five minutes for the package manager, leaves the running service alone when nothing was
   installed, and goes back to the previous version without needing free space.
 - Enrollment survives a connection that breaks at the wrong moment: a token for one device is not used up without a

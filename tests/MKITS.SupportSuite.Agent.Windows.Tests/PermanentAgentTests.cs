@@ -181,6 +181,32 @@ public sealed class PermanentAgentTests : IDisposable
     }
 
     [Fact]
+    public async Task CopyExecutable_WaitsUntilTheEndingProcessReleasesTheProgram()
+    {
+        var folder = Directory.CreateTempSubdirectory("mkits-install-").FullName;
+        try
+        {
+            var source = Path.Combine(folder, "download.exe");
+            var target = Path.Combine(folder, "MKITS-Agent.exe");
+            File.WriteAllText(source, "new");
+            File.WriteAllText(target, "old");
+
+            var held = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var copying = Task.Run(() => AgentInstaller.CopyExecutable(source, target));
+            await Task.Delay(700);
+            Assert.False(copying.IsCompleted);
+            await held.DisposeAsync();
+            await copying.WaitAsync(TimeSpan.FromSeconds(15));
+
+            Assert.Equal("new", File.ReadAllText(target));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void CopyExecutable_ThatFails_KeepsTheInstalledProgram()
     {
         var folder = Directory.CreateTempSubdirectory("mkits-install-").FullName;
@@ -194,7 +220,7 @@ public sealed class PermanentAgentTests : IDisposable
             // The swap fails after the new copy is staged: the installed EXE is held open (a virus scanner, say).
             using (var held = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                var error = Record.Exception(() => AgentInstaller.CopyExecutable(source, target));
+                var error = Record.Exception(() => AgentInstaller.CopyExecutable(source, target, retryFor: TimeSpan.Zero));
                 Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString() ?? "no error");
             }
 

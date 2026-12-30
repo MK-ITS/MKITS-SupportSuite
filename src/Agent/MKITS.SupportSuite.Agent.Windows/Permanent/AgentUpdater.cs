@@ -156,7 +156,7 @@ internal static class AgentUpdater
             service.Refresh();
             if (service.Status is not (ServiceControllerStatus.Stopped or ServiceControllerStatus.StopPending))
             {
-                service.Stop();
+                service.Stop(); // returns once the service has accepted it (StopPending)
             }
 
             WaitWhileStopping(service);
