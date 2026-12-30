@@ -85,9 +85,12 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   mistakes used to block the customer's whole network for seven days.
 - A restart or update ends the running sessions as *server restarted* – agents and viewers see it at once instead of
   trying to reconnect, recordings are finalized, and the server stops within seconds instead of being killed.
+- The portal tells a customer on a device without a support program (a Mac, an iPhone, an Android phone) to use a
+  Windows or Linux computer, instead of offering downloads that would not start there.
 - *Sessions*, *My devices* and the administrators' device list follow changes by themselves (every 5 and 10 seconds):
   the supporter who gave out a code sees the customer connect, an administrator sees a new device waiting for
-  approval, without pressing *Refresh*.
+  approval, without pressing *Refresh*. While a customer waits for the supporter's viewer, the *Sessions* tab title
+  shows it, e.g. *(1) Sessions*.
 - Web UI and all texts in English and German (a test checks that every text of the server, the agents and the desktop
   viewer exists in both, with the same placeholders).
 
@@ -172,6 +175,10 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - After a toolbar button (special keys, 1:1, full screen) the keyboard goes back to the remote screen: the next Enter
   or Space no longer pressed the button again (another Ctrl+Alt+Del).
 - The browser viewer reconnects as soon as the network is back instead of after a wait of up to 15 seconds.
+- The browser viewer says when the customer's clipboard first arrives, as the desktop viewer does.
+- **Type clipboard** in both viewers types your clipboard text key by key on the remote computer – for login screens,
+  UAC and other prompts that take no pasted text (up to 4096 characters; a trailing line break is left out so it does
+  not submit the form). On Windows customers, line breaks and tabs are typed as the Enter and Tab keys.
 - A clipboard held open by another program (Windows) is reported in the desktop viewer instead of failing silently;
   copying the customer's clipboard confirms that it worked.
 

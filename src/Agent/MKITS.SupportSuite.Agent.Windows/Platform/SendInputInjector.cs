@@ -16,6 +16,8 @@ namespace MKITS.SupportSuite.Agent.Windows.Platform;
 /// </summary>
 public sealed class SendInputInjector : IInputInjector
 {
+    private const ushort EnterScanCode = 0x1C; // ScanCodes: "Enter"
+    private const ushort TabScanCode = 0x0F;   // ScanCodes: "Tab"
     private static readonly int InputSize = Marshal.SizeOf<NativeMethods.Input>();
 
     public void MovePointer(int x, int y)
@@ -81,6 +83,20 @@ public sealed class SendInputInjector : IInputInjector
         var inputs = new List<NativeMethods.Input>(text.Length * 2);
         foreach (var unit in text)
         {
+            // Line breaks and tabs as the keys (as on Linux): as Unicode characters many programs ignore them.
+            if (unit is '\n' or '\t')
+            {
+                var scanCode = unit == '\n' ? EnterScanCode : TabScanCode;
+                inputs.Add(Keyboard(scanCode, KeyEventScanCode));
+                inputs.Add(Keyboard(scanCode, KeyEventScanCode | KeyEventKeyUp));
+                continue;
+            }
+
+            if (unit == '\r')
+            {
+                continue;
+            }
+
             inputs.Add(Keyboard(unit, KeyEventUnicode));
             inputs.Add(Keyboard(unit, KeyEventUnicode | KeyEventKeyUp));
         }

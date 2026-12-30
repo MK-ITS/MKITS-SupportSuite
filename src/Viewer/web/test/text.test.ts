@@ -2,7 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 import { describe, expect, it } from "vitest";
-import { formatSize, formatText } from "../src/text";
+import { formatSize, formatText, typeableText } from "../src/text";
 
 describe("formatText", () => {
   it("fills each placeholder with its value", () => {
@@ -29,5 +29,14 @@ describe("formatSize", () => {
     expect(formatSize(1536)).toBe("1.5 KB");
     expect(formatSize(5 * 1024 * 1024)).toBe("5.0 MB");
     expect(formatSize(2 * 1024 * 1024 * 1024)).toBe("2.0 GB");
+  });
+});
+
+describe("typeableText", () => {
+  it("drops the trailing line break and unifies line ends", () => {
+    expect(typeableText("Secret123\r\n")).toBe("Secret123");
+    expect(typeableText("line 1\r\nline 2\rline 3\n\n")).toBe("line 1\nline 2\nline 3");
+    expect(typeableText("\n")).toBe("");
+    expect(typeableText("  spaces stay  ")).toBe("  spaces stay  ");
   });
 });

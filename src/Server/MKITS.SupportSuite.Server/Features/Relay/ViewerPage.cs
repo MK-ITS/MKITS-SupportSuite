@@ -50,7 +50,7 @@ public static class ViewerPage
     internal static readonly string[] TextKeys =
     [
         "Viewer_Connecting", "Viewer_Closed", "Viewer_Reconnecting", "Viewer_SecurityCode", "Viewer_Monitor", "Viewer_Primary", "Viewer_ChatYou",
-        "Viewer_ClipboardDenied", "Viewer_ClipboardCopied", "Viewer_ClipboardTooLarge", "Viewer_ClipboardEmpty", "Viewer_NotConnected",
+        "Viewer_ClipboardDenied", "Viewer_ClipboardCopied", "Viewer_ClipboardReceived", "Viewer_TypeTooLong", "Viewer_ClipboardTooLarge", "Viewer_ClipboardEmpty", "Viewer_NotConnected",
         "Viewer_FileOffered", "Viewer_FileAccept", "Viewer_FileDecline", "Viewer_FileDownload", "Viewer_FileFailed", "Viewer_EndConfirm", "Viewer_FileTooMany", "Viewer_EndsSoon", "Viewer_FolderNotSent",
         "Viewer_FileFailedBecause", "Viewer_FileReason_io", "Viewer_FileReason_checksum", "Viewer_FileReason_invalid_chunk",
         "Viewer_FileReason_timeout", "Viewer_FileReason_connection", "Viewer_FileReason_cancelled",
@@ -268,6 +268,7 @@ public static class ViewerPage
                 <button type="button" class="secondary" data-special="ALT_TAB">{T("Viewer_Key_AltTab")}</button>
                 <button type="button" class="secondary" data-special="PRINT_SCREEN">{T("Viewer_Key_PrintScreen")}</button>
                 <button type="button" class="secondary" id="viewer-clipboard-send">{T("Viewer_ClipboardSend")}</button>
+                <button type="button" class="secondary" id="viewer-clipboard-type" title="{T("Viewer_ClipboardTypeHint")}">{T("Viewer_ClipboardType")}</button>
                 <button type="button" class="secondary" id="viewer-clipboard-copy" hidden>{T("Viewer_ClipboardCopy")}</button>
                 <button type="button" class="secondary" id="viewer-file-send">{T("Viewer_FileSend")}</button>
                 <button type="button" class="secondary" id="viewer-terminal-open">{T("Viewer_Terminal")}</button>

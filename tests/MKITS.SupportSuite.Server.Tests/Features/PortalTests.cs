@@ -87,14 +87,30 @@ public sealed class PortalTests : IDisposable
     }
 
     [Fact]
+    public async Task ValidCode_NoClientForThisDevice_SaysSo_InsteadOfOfferingOneThatWouldNotStart()
+    {
+        PlaceClient("linux-x64/MKITS-Support.AppImage"); // the visitor is on Windows (see the constructor)
+        var code = await CreateCodeAsync();
+
+        using var page = await SubmitCodeAsync(code);
+
+        var html = await page.Content.ReadAsStringAsync();
+        Assert.Contains("There is no support program for this device", html, StringComparison.Ordinal);
+        var details = html.IndexOf("<details", StringComparison.Ordinal);
+        Assert.True(details >= 0 && details < html.IndexOf("Download for Linux", StringComparison.Ordinal), "the downloads that would not start are only behind a click");
+    }
+
+    [Fact]
     public async Task ValidCode_WindowsOnly_HasNoLinuxStep()
     {
         PlaceClient("windows-x64/MKITS-Support.exe");
         var code = await CreateCodeAsync();
 
         using var page = await SubmitCodeAsync(code);
+        var html = await page.Content.ReadAsStringAsync();
 
-        Assert.DoesNotContain("chmod", await page.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("chmod", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("There is no support program for this device", html, StringComparison.Ordinal);
     }
 
     [Fact]

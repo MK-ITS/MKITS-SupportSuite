@@ -54,7 +54,7 @@ peer                                   server
 | `AdHocCode` | ad-hoc agent | session code, machine name, OS info |
 | `DeviceSignature` | permanent agent | device id, ECDSA P-256 signature over `HelloAck.nonce` |
 | `Enrollment` | new permanent agent | enrollment token, device public key, machine info |
-| `ViewerTicket` | viewer | one-time ticket (60 s) issued by the server to an authorized supporter's web session – in the viewer page for the browser, in a `mkits-viewer://open?server=…&session=…&ticket=…[&devicekey=…]` link (`GET /sessions/{id}/app`) for the desktop viewer (ADR-0032) |
+| `ViewerTicket` | viewer | one-time ticket (60 s) issued by the server to an authorized supporter's web session – in the viewer page for the browser, in a `mkits-viewer://open?server=…&session=…&ticket=…[&devicekey=…][&name=…][&endsin=…][&label=…]` link (`GET /sessions/{id}/app`) for the desktop viewer (ADR-0032) |
 | `Resume` | agent after a connection loss | `session_id` + the one-time `AuthResult.resume_token` of its previous connection (while the session is *Suspended*, or while the server still holds the old connection – that one is then dropped) |
 
 `AuthResult.resume_token` (agents only) is replaced on every successful (re)connect; the server stores only its hash.
@@ -147,7 +147,7 @@ session, `ShellOpen` is answered with code -1 and `FileOffer` with `FileDecision
 
 **Input coordinates** are normalized to `0..65535` per monitor, so viewer scaling never needs agent-side knowledge.
 
-**Keyboard:** `code` is the physical key (W3C `KeyboardEvent.code`, e.g. `KeyA`), `key` the produced character. The agent injects scan codes for `code` by default; text mode (unicode injection of `key`) is used when layouts differ.
+**Keyboard:** `code` is the physical key (W3C `KeyboardEvent.code`, e.g. `KeyA`), `key` the produced character. The agent injects scan codes for `code` by default; text mode (unicode injection of `key`, at most 4096 characters, `\n` and `\t` as the Enter and Tab keys) is what the viewers' *Type clipboard* sends – for login screens and prompts that take no pasted text.
 
 **Held keys and buttons:** a viewer that loses focus (another window or tab, Alt+Tab) or the pointer capture never sees the matching release, so it sends a release (`KeyEvent{down=false}`, `PointerEvent{buttons=0}`) for everything it reported as pressed. A lost pointer capture releases only the buttons, never a held modifier. The agent ignores releases of keys it does not hold, and releases everything a viewer holds when that viewer leaves.
 
