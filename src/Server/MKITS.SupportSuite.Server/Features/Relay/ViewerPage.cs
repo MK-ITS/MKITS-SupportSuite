@@ -86,7 +86,7 @@ public static class ViewerPage
         DeviceService devices,
         IAuthorizationService authorization,
         IStringLocalizer<SharedResource> localizer,
-        IOptionsMonitor<SessionOptions> sessionOptions,
+        IOptionsMonitor<Features.Sessions.SessionOptions> sessionOptions,
         TimeProvider clock)
     {
         if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
@@ -146,7 +146,7 @@ public static class ViewerPage
         DeviceService devices,
         IAuthorizationService authorization,
         IOptions<MkitsOptions> options,
-        IOptionsMonitor<SessionOptions> sessionOptions,
+        IOptionsMonitor<Features.Sessions.SessionOptions> sessionOptions,
         TimeProvider clock)
     {
         if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
