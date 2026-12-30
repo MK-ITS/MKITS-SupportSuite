@@ -67,7 +67,8 @@ public sealed class ViewerPageTests
         Assert.Equal("Ms Smith", ViewerPage.SessionLabel(new SessionFacts(id, SessionKind.AdHoc, SessionStatus.Active, id, "PC-42", CustomerLabel: " Ms Smith ")));
         Assert.Equal("PC-42", ViewerPage.SessionLabel(new SessionFacts(id, SessionKind.AdHoc, SessionStatus.Active, id, "PC-42", CustomerLabel: "  ")));
         Assert.Null(ViewerPage.SessionLabel(new SessionFacts(id, SessionKind.AdHoc, SessionStatus.WaitingForViewer, id, null)));
-        Assert.Equal(new string('x', 60) + "…", ViewerPage.SessionLabel(new SessionFacts(id, SessionKind.AdHoc, SessionStatus.Active, id, new string('x', 80))));
+        Assert.Equal(new string('x', 59) + "…", ViewerPage.SessionLabel(new SessionFacts(id, SessionKind.AdHoc, SessionStatus.Active, id, new string('x', 80))));
+        Assert.Equal(new string('x', 58) + "…", ViewerPage.SessionLabel(new SessionFacts(id, SessionKind.AdHoc, SessionStatus.Active, id, new string('x', 58) + "\U0001F600yy"))); // the pair is not split
     }
 
     [Fact]

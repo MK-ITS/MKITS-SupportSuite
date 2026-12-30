@@ -171,7 +171,14 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         AddHandler(DragDrop.DropEvent, async (_, e) => await DropFilesAsync(e));
         _fullscreen.IsCheckedChanged += (_, _) =>
         {
-            WindowState = _fullscreen.IsChecked == true ? WindowState.FullScreen : _windowedState;
+            // Only a click changes the window: when OnPropertyChanged syncs the button (minimized from full screen), the
+            // state already is what the button says, and restoring here would undo the minimizing.
+            var full = _fullscreen.IsChecked == true;
+            if (full != (WindowState == WindowState.FullScreen))
+            {
+                WindowState = full ? WindowState.FullScreen : _windowedState;
+            }
+
             _stage.Focus();
         };
         _reopen.Click += async (_, _) => await ReopenAsync();

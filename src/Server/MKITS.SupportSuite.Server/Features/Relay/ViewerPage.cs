@@ -197,7 +197,13 @@ public static class ViewerPage
             return label;
         }
 
-        var cut = char.IsHighSurrogate(label[MaxLabelLength - 1]) ? MaxLabelLength - 1 : MaxLabelLength;
+        // One place for the ellipsis, so browser and desktop title (launch link: 60 at most) are the same.
+        var cut = MaxLabelLength - 1;
+        if (char.IsHighSurrogate(label[cut - 1]))
+        {
+            cut--; // never split a character
+        }
+
         return label[..cut] + "…";
     }
 
