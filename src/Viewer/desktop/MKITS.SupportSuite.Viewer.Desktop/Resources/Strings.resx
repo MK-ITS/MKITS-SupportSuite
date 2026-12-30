@@ -41,6 +41,7 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_End" xml:space="preserve"><value>End session</value></data>
   <data name="Viewer_Fullscreen" xml:space="preserve"><value>Full screen</value></data>
   <data name="Viewer_EndConfirm" xml:space="preserve"><value>Really end?</value></data>
+  <data name="Viewer_EndsSoon" xml:space="preserve"><value>This session ends in {0} min – the longest a session may last on this server. To go on afterwards, start a new session.</value></data>
   <data name="Viewer_Reopen" xml:space="preserve"><value>Open again</value></data>
   <data name="Viewer_ReopenFailed" xml:space="preserve"><value>The browser could not be opened. Open this address in your browser: {0}</value></data>
   <data name="Viewer_Status_WAITING_FOR_AGENT" xml:space="preserve"><value>Waiting for the customer to start the client …</value></data>

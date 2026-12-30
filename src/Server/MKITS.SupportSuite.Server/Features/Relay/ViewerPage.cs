@@ -145,7 +145,9 @@ public static class ViewerPage
         SessionService sessions,
         DeviceService devices,
         IAuthorizationService authorization,
-        IOptions<MkitsOptions> options)
+        IOptions<MkitsOptions> options,
+        IOptionsMonitor<SessionOptions> sessionOptions,
+        TimeProvider clock)
     {
         if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
         {
@@ -165,22 +167,17 @@ public static class ViewerPage
             return Results.Redirect("/sessions");
         }
 
-        var deviceKey = await GetDeviceKeyAsync(sessionId, sessions, devices, context.RequestAborted).ConfigureAwait(false);
+        var facts = await sessions.GetFactsAsync(sessionId, context.RequestAborted).ConfigureAwait(false);
+        var deviceKey = facts?.DeviceId is { } deviceId
+            ? await devices.GetPublicKeyAsync(deviceId, context.RequestAborted).ConfigureAwait(false)
+            : null;
         var displayName = await sessions.GetActiveUserDisplayNameAsync(userId, context.RequestAborted).ConfigureAwait(false);
-        var link = ViewerLaunchLink.Create(server, sessionId, ticket, deviceKey, displayName);
+        var endsIn = facts?.CreatedAt is { } created ? EndsIn(created, sessionOptions.CurrentValue.MaxDuration, clock.GetUtcNow()) : (TimeSpan?)null;
+        var link = ViewerLaunchLink.Create(server, sessionId, ticket, deviceKey, displayName, endsIn);
 
         // The redirect carries a one-time ticket: never cache it.
         context.Response.Headers.CacheControl = "no-store";
         return Results.Redirect(link.ToString());
-    }
-
-    /// <summary>Permanent devices: the viewer verifies the agent's key exchange against the enrolled device key.</summary>
-    private static async Task<byte[]?> GetDeviceKeyAsync(Guid sessionId, SessionService sessions, DeviceService devices, CancellationToken cancellationToken)
-    {
-        var facts = await sessions.GetFactsAsync(sessionId, cancellationToken).ConfigureAwait(false);
-        return facts?.DeviceId is { } deviceId
-            ? await devices.GetPublicKeyAsync(deviceId, cancellationToken).ConfigureAwait(false)
-            : null;
     }
 
     /// <summary>

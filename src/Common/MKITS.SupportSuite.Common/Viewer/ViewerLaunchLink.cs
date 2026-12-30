@@ -28,14 +28,24 @@ public sealed class ViewerLaunchLink
     internal const int MaxDeviceKeyLength = 512;
     internal const int MaxNameLength = 100;
 
-    private ViewerLaunchLink(Uri server, Guid sessionId, string ticket, byte[]? deviceKey, string supporterName)
+    /// <summary>Longest time left a link may carry: the server's maximum session duration is at most seven days.</summary>
+    internal static readonly TimeSpan MaxEndsIn = TimeSpan.FromDays(7);
+
+    private ViewerLaunchLink(Uri server, Guid sessionId, string ticket, byte[]? deviceKey, string supporterName, TimeSpan? endsIn)
     {
         Server = server;
         SessionId = sessionId;
         Ticket = ticket;
         DeviceKey = deviceKey;
         SupporterName = supporterName;
+        EndsIn = endsIn;
     }
+
+    /// <summary>
+    /// How long the session had left, when the link was made, until the server ends it for its maximum duration
+    /// (whole seconds; <c>null</c> from older servers). Relative, so the supporter's clock does not matter.
+    /// </summary>
+    public TimeSpan? EndsIn { get; }
 
     /// <summary>The server's origin (<c>https://host[:port]</c>, no path).</summary>
     public Uri Server { get; }
@@ -114,7 +124,7 @@ public sealed class ViewerLaunchLink
     /// only its origin is used. Throws <see cref="ArgumentException"/> for values the viewer would reject.
     /// </summary>
     /// <remarks><paramref name="supporterName"/> is shortened and stripped of control characters, never rejected.</remarks>
-    public static ViewerLaunchLink Create(Uri server, Guid sessionId, string ticket, byte[]? deviceKey = null, string? supporterName = null)
+    public static ViewerLaunchLink Create(Uri server, Guid sessionId, string ticket, byte[]? deviceKey = null, string? supporterName = null, TimeSpan? endsIn = null)
     {
         ArgumentNullException.ThrowIfNull(server);
         ArgumentNullException.ThrowIfNull(ticket);
@@ -146,7 +156,12 @@ public sealed class ViewerLaunchLink
             name = name[..^1]; // never cut a character in half
         }
 
-        return new ViewerLaunchLink(origin, sessionId, ticket, deviceKey?.ToArray(), name);
+        if (endsIn is { } left)
+        {
+            endsIn = TimeSpan.FromSeconds(Math.Clamp(Math.Floor(left.TotalSeconds), 0, MaxEndsIn.TotalSeconds));
+        }
+
+        return new ViewerLaunchLink(origin, sessionId, ticket, deviceKey?.ToArray(), name, endsIn);
     }
 
     /// <summary>Parses and validates a link; <c>false</c> for anything that is not exactly a well-formed launch link.</summary>
@@ -202,7 +217,25 @@ public sealed class ViewerLaunchLink
             return false;
         }
 
-        result = new ViewerLaunchLink(server, sessionId, ticket, deviceKey, name);
+        TimeSpan? endsIn = null;
+        if (query.TryGetValue("endsin", out var endsInText))
+        {
+            // Digits only, at most seven days in seconds; anything else makes the link malformed.
+            if (endsInText.Length is 0 or > 7 || !endsInText.All(char.IsAsciiDigit))
+            {
+                return false;
+            }
+
+            var seconds = int.Parse(endsInText, NumberStyles.None, CultureInfo.InvariantCulture);
+            if (seconds > MaxEndsIn.TotalSeconds)
+            {
+                return false;
+            }
+
+            endsIn = TimeSpan.FromSeconds(seconds);
+        }
+
+        result = new ViewerLaunchLink(server, sessionId, ticket, deviceKey, name, endsIn);
         return true;
     }
 
@@ -220,6 +253,11 @@ public sealed class ViewerLaunchLink
         if (SupporterName.Length > 0)
         {
             link.Append(CultureInfo.InvariantCulture, $"&name={Uri.EscapeDataString(SupporterName)}");
+        }
+
+        if (EndsIn is { } endsIn)
+        {
+            link.Append(CultureInfo.InvariantCulture, $"&endsin={(long)endsIn.TotalSeconds}");
         }
 
         return link.ToString();

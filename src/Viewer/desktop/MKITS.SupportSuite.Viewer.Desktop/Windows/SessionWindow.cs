@@ -161,6 +161,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         _quality.SelectionChanged += (_, _) => SendQuality();
         _end.Click += async (_, _) => await EndClickedAsync();
         _endConfirm.Tick += (_, _) => DisarmEnd();
+        ScheduleEndWarnings(link.EndsIn);
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, (_, e) =>
             e.DragEffects = e.DataTransfer.Formats.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None);
@@ -854,6 +855,32 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         }
 
         await SendPathAsync(path);
+    }
+
+    /// <summary>
+    /// The server ends a session at its maximum duration; the window says so 15, 5 and 1 minutes before (the time left
+    /// comes with the launch link; older servers send none), instead of only when it is over.
+    /// </summary>
+    private void ScheduleEndWarnings(TimeSpan? endsIn)
+    {
+        if (endsIn is not { } left)
+        {
+            return;
+        }
+
+        foreach (var (after, minutes) in EndWarnings.For(left))
+        {
+            DispatcherTimer.RunOnce(
+                () =>
+                {
+                    if (Volatile.Read(ref _disposed) == 0 && _end.IsEnabled)
+                    {
+                        AddChatLine(Ui.Get("App_Title"), Ui.Format("Viewer_EndsSoon", minutes));
+                        NoteUnread();
+                    }
+                },
+                after < TimeSpan.FromMilliseconds(1) ? TimeSpan.FromMilliseconds(1) : after);
+        }
     }
 
     /// <summary>Files dragged onto the window are offered to the customer one after the other, as in the browser viewer.</summary>
