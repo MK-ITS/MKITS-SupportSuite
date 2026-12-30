@@ -33,6 +33,10 @@ fi
 
 umask 077
 mkdir -p "$backup_dir"
+
+# Left by a power failure during an earlier backup (nothing else keeps them): as large as a real one.
+find "$backup_dir" -maxdepth 1 -name 'mkits-data-*.partial' -mmin +720 -exec rm -f {} +
+
 cd "$compose_dir"
 
 # A mistyped volume name would make "docker run -v" create a new, empty volume: the "backup" would be empty, and the
@@ -58,13 +62,17 @@ fi
 name="mkits-data-$(date +%Y-%m-%d_%H%M%S).tar.gz"
 partial="$backup_dir/$name.partial"
 
-# The server is stopped only for the copy; it is started again whatever happens.
-"$docker" compose stop server
+# The server is stopped only for the copy; it is started again whatever happens. sh (dash) does not run the EXIT trap when
+# a signal ends the script (Ctrl+C, a closed terminal, a shutdown): turned into a normal exit, or the server stays down.
 trap 'rm -f "$partial"; "$docker" compose start server' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+"$docker" compose stop server
 "$docker" run --rm -v "$volume":/data:ro -v "$backup_dir":/backup alpine tar czf "/backup/$name.partial" -C /data .
 mv "$partial" "$backup_dir/$name"
-trap - EXIT
 "$docker" compose start server
+trap - EXIT HUP INT TERM
 
 # Rotation: the newest KEEP archives stay (the names sort by time).
 ls -1 "$backup_dir" | grep -E '^mkits-data-[0-9_-]+\.tar\.gz$' | sort -r | tail -n +"$((keep + 1))" | while read -r old; do

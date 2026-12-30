@@ -61,6 +61,15 @@ public sealed partial class SessionHub : IDisposable
     private readonly ILogger<SessionHub> _logger;
     private readonly AccessChanges? _accessChanges;
 
+    /// <summary>Ended sessions the database did not take (busy, disk full): stored again by <see cref="TickAsync"/>.</summary>
+    private readonly ConcurrentQueue<UnstoredEnd> _unstoredEnds = new();
+
+    /// <summary>Checks after an Admin's change that failed (database): done again by <see cref="TickAsync"/>.</summary>
+    private readonly ConcurrentDictionary<Guid, byte> _devicesToReevaluate = new();
+    private volatile bool _recheckViewers;
+
+    private sealed record UnstoredEnd(Guid SessionId, string Reason, long BytesRelayed, AuditActorType ActorType, string? ActorId);
+
     public SessionHub(
         SessionService sessionService, DeviceService deviceService, IOptionsMonitor<SessionOptions> options, IAuditLog auditLog,
         TimeProvider timeProvider, ILogger<SessionHub> logger, RecordingKeyStore recordingKeys, RecordingStore recordings,
@@ -90,6 +99,13 @@ public sealed partial class SessionHub : IDisposable
 
     /// <summary>Live status of a session as seen by the relay (for tests and the supporter UI).</summary>
     public SessionStatus? GetLiveStatus(Guid sessionId) => _sessions.TryGetValue(sessionId, out var live) ? live.Status : null;
+
+    /// <summary>Whether this connection is part of a live session.</summary>
+    public bool IsInSession(PeerConnection peer)
+    {
+        ArgumentNullException.ThrowIfNull(peer);
+        return _sessionByPeer.ContainsKey(peer.Id);
+    }
 
     /// <summary>Whether the permanent device has a connection right now.</summary>
     public bool IsDeviceOnline(Guid deviceId) => _devices.ContainsKey(deviceId);
@@ -436,7 +452,8 @@ public sealed partial class SessionHub : IDisposable
             case Frame.BodyOneofCase.Pong:
                 break; // any message refreshes the heartbeat
             case Frame.BodyOneofCase.ConsentResponse when from.Role == PeerRole.Agent:
-                await HandleConsentResponseAsync(live, frame.ConsentResponse, cancellationToken).ConfigureAwait(false);
+                // Not canceled with the connection: a client that says no, or ends the session, often closes right away.
+                await HandleConsentResponseAsync(live, frame.ConsentResponse, CancellationToken.None).ConfigureAwait(false);
                 break;
             case Frame.BodyOneofCase.EndSession:
                 await EndAsync(
@@ -444,7 +461,7 @@ public sealed partial class SessionHub : IDisposable
                     from.Role == PeerRole.Agent ? SessionEndReasons.EndedByCustomer : SessionEndReasons.EndedBySupporter,
                     from.Role == PeerRole.Agent ? AuditActorType.Guest : AuditActorType.User,
                     from.Role == PeerRole.Agent ? null : ViewerUserId(live, from),
-                    cancellationToken).ConfigureAwait(false);
+                    CancellationToken.None).ConfigureAwait(false);
                 break;
             default:
                 LogIgnoredFrame(_logger, frame.BodyCase, from.Role);
@@ -520,59 +537,103 @@ public sealed partial class SessionHub : IDisposable
     /// <summary>Heartbeats and timeouts. Called every few seconds by <see cref="RelayMaintenance"/>.</summary>
     public async Task TickAsync(CancellationToken cancellationToken)
     {
-        var now = _timeProvider.GetUtcNow();
-        var settings = _options.CurrentValue;
+        await RepeatFailedWorkAsync().ConfigureAwait(false);
 
         foreach (var live in _sessions.Values)
         {
-            // Read the session under its gate (viewers are a plain dictionary), act afterwards.
-            List<PeerConnection> peers;
-            List<string> timedOut;
-            string? endReason = null;
-            await live.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                if (live.IsEnded)
-                {
-                    continue;
-                }
-
-                peers = live.Peers().ToList();
-                timedOut = live.Viewers.Values
-                    .Where(v => v.Consent == ViewerConsent.Requested && now - v.ConsentRequestedAt >= settings.ConsentTimeout)
-                    .Select(v => v.Connection.Id)
-                    .ToList();
-
-                if (live.Status == SessionStatus.Suspended && now - live.StatusSince >= settings.SuspendGracePeriod)
-                {
-                    endReason = SessionEndReasons.ConnectionLost;
-                }
-                else if (live.Status == SessionStatus.WaitingForViewer && live.Agent is not null
-                    && now - live.StatusSince >= (live.Kind == SessionKind.Permanent ? settings.DeviceSessionIdleTimeout : settings.ViewerWaitTimeout))
-                {
-                    endReason = SessionEndReasons.NoViewer;
-                }
+                await TickSessionAsync(live, cancellationToken).ConfigureAwait(false);
             }
-            finally
+            catch (Exception ex) when (IsDatabaseProblem(ex))
             {
-                live.Gate.Release();
+                LogTickFailed(_logger, ex, live.WireId); // the other sessions still get their heartbeats and timeouts
+            }
+        }
+    }
+
+    private async Task TickSessionAsync(LiveSession live, CancellationToken cancellationToken)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var settings = _options.CurrentValue;
+
+        // Read the session under its gate (viewers are a plain dictionary), act afterwards.
+        List<PeerConnection> peers;
+        List<string> timedOut;
+        string? endReason = null;
+        await live.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (live.IsEnded)
+            {
+                return;
             }
 
-            foreach (var peer in peers)
+            peers = live.Peers().ToList();
+            timedOut = live.Viewers.Values
+                .Where(v => v.Consent == ViewerConsent.Requested && now - v.ConsentRequestedAt >= settings.ConsentTimeout)
+                .Select(v => v.Connection.Id)
+                .ToList();
+
+            if (live.Status == SessionStatus.Suspended && now - live.StatusSince >= settings.SuspendGracePeriod)
             {
-                Heartbeat(peer, now, live.Id);
+                endReason = SessionEndReasons.ConnectionLost;
+            }
+            else if (live.Status == SessionStatus.WaitingForViewer && live.Agent is not null
+                && now - live.StatusSince >= (live.Kind == SessionKind.Permanent ? settings.DeviceSessionIdleTimeout : settings.ViewerWaitTimeout))
+            {
+                endReason = SessionEndReasons.NoViewer;
+            }
+        }
+        finally
+        {
+            live.Gate.Release();
+        }
+
+        foreach (var peer in peers)
+        {
+            Heartbeat(peer, now, live.Id);
+        }
+
+        if (endReason is not null)
+        {
+            await EndAsync(live, endReason, AuditActorType.System, null, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        foreach (var viewerId in timedOut)
+        {
+            await RejectViewerAsync(live, viewerId, SessionEndReasons.ConsentTimeout, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>What the database refused before: ends of sessions first, then the checks after an Admin's change.</summary>
+    private async Task RepeatFailedWorkAsync()
+    {
+        while (_unstoredEnds.TryPeek(out var end))
+        {
+            try
+            {
+                await _sessionService.EndBySystemAsync(end.SessionId, end.Reason, end.BytesRelayed, end.ActorType, end.ActorId, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsDatabaseProblem(ex))
+            {
+                break; // still not available (logged when it happened first): next tick
             }
 
-            if (endReason is not null)
-            {
-                await EndAsync(live, endReason, AuditActorType.System, null, cancellationToken).ConfigureAwait(false);
-                continue;
-            }
+            _unstoredEnds.TryDequeue(out _);
+        }
 
-            foreach (var viewerId in timedOut)
-            {
-                await RejectViewerAsync(live, viewerId, SessionEndReasons.ConsentTimeout, cancellationToken).ConfigureAwait(false);
-            }
+        foreach (var deviceId in _devicesToReevaluate.Keys)
+        {
+            _devicesToReevaluate.TryRemove(deviceId, out _);
+            await ReevaluateDeviceAsync(deviceId).ConfigureAwait(false);
+        }
+
+        if (_recheckViewers)
+        {
+            _recheckViewers = false;
+            await RecheckViewersAsync().ConfigureAwait(false);
         }
     }
 
@@ -814,29 +875,27 @@ public sealed partial class SessionHub : IDisposable
             live.Viewers.Remove(viewer.Connection.Id);
             _sessionByPeer.TryRemove(viewer.Connection.Id, out _);
             live.RefreshGrantedViewers();
-            await AuditConsentAsync(live, viewer, reason == SessionEndReasons.ConsentTimeout ? "timeout" : "denied", cancellationToken).ConfigureAwait(false);
 
+            // The peers first: if the database fails, nobody must be left in a session they are no longer in.
             viewer.Connection.Send(ErrorFrame(ErrorCodes.ConsentDenied, reason));
             viewer.Connection.Complete();
             live.Agent?.Send(new Frame { ViewerLeft = new ViewerLeft { SessionId = live.WireId, ViewerId = viewer.Connection.Id } });
 
-            if (live.Viewers.Count == 0)
-            {
-                endSession = true;
-            }
-            else if (live.GrantedViewers.IsEmpty && !live.Viewers.Values.Any(v => v.Consent == ViewerConsent.Requested))
+            endSession = live.Viewers.Count == 0;
+            if (!endSession && live.GrantedViewers.IsEmpty && !live.Viewers.Values.Any(v => v.Consent == ViewerConsent.Requested))
             {
                 await SetStatusLockedAsync(live, SessionStatus.WaitingForViewer, cancellationToken).ConfigureAwait(false);
             }
+
+            await AuditConsentAsync(live, viewer, reason == SessionEndReasons.ConsentTimeout ? "timeout" : "denied", cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             live.Gate.Release();
-        }
-
-        if (endSession)
-        {
-            await EndAsync(live, reason, AuditActorType.Guest, null, cancellationToken).ConfigureAwait(false);
+            if (endSession)
+            {
+                await EndAsync(live, reason, AuditActorType.Guest, null, cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 
@@ -930,9 +989,19 @@ public sealed partial class SessionHub : IDisposable
             }
 
             // Persist first (raises SessionEnded; its handler waits for the gate and then finds the session closed),
-            // then tell the peers.
+            // then tell the peers – whatever happens: "ended" must never leave a supporter connected. Not canceled
+            // either: the caller's connection may close at this very moment.
             live.Status = SessionStatus.Ended;
-            await _sessionService.EndBySystemAsync(live.Id, reason, live.BytesRelayed, actorType, actorId, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await _sessionService.EndBySystemAsync(live.Id, reason, live.BytesRelayed, actorType, actorId, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsDatabaseProblem(ex))
+            {
+                LogEndNotStored(_logger, ex, live.WireId);
+                _unstoredEnds.Enqueue(new UnstoredEnd(live.Id, reason, live.BytesRelayed, actorType, actorId));
+            }
+
             CloseLocked(live, reason);
         }
         finally
@@ -1087,6 +1156,11 @@ public sealed partial class SessionHub : IDisposable
         {
             // shutting down
         }
+        catch (Exception ex) when (IsDatabaseProblem(ex))
+        {
+            LogRecheckFailed(_logger, ex);
+            _devicesToReevaluate[deviceId] = 0; // the device must not stay connected: again with the next tick
+        }
     }
 
     /// <summary>An Admin disabled a user, took the Admin role or changed a group permission (<see cref="AccessChanges"/>).</summary>
@@ -1128,9 +1202,10 @@ public sealed partial class SessionHub : IDisposable
         {
             // shutting down
         }
-        catch (Exception ex) when (ex is Microsoft.EntityFrameworkCore.DbUpdateException or System.Data.Common.DbException or InvalidOperationException)
+        catch (Exception ex) when (IsDatabaseProblem(ex))
         {
             LogRecheckFailed(_logger, ex);
+            _recheckViewers = true; // withdrawn access must not stay: again with the next tick
         }
     }
 
@@ -1152,17 +1227,17 @@ public sealed partial class SessionHub : IDisposable
             viewer.Connection.Send(ErrorFrame(ErrorCodes.AccessRevoked, "access withdrawn"));
             viewer.Connection.Complete();
             live.Agent?.Send(new Frame { ViewerLeft = new ViewerLeft { SessionId = live.WireId, ViewerId = viewer.Connection.Id } });
-            await _auditLog.WriteAsync(new AuditEntry(
-                AuditEventTypes.SessionViewerLeft, AuditActorType.System, Ip: viewer.Connection.RemoteAddress?.ToString(),
-                TargetType: "session", TargetId: live.WireId,
-                Details: new Dictionary<string, string?> { ["user"] = viewer.UserId.ToString(), ["reason"] = "access_revoked" }),
-                CancellationToken.None).ConfigureAwait(false);
-
             if (live.GrantedViewers.IsEmpty && live.Status is SessionStatus.Active or SessionStatus.AwaitingConsent
                 && !live.Viewers.Values.Any(v => v.Consent == ViewerConsent.Requested))
             {
                 await SetStatusLockedAsync(live, SessionStatus.WaitingForViewer, CancellationToken.None).ConfigureAwait(false);
             }
+
+            await _auditLog.WriteAsync(new AuditEntry(
+                AuditEventTypes.SessionViewerLeft, AuditActorType.System, Ip: viewer.Connection.RemoteAddress?.ToString(),
+                TargetType: "session", TargetId: live.WireId,
+                Details: new Dictionary<string, string?> { ["user"] = viewer.UserId.ToString(), ["reason"] = "access_revoked" }),
+                CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -1208,8 +1283,16 @@ public sealed partial class SessionHub : IDisposable
         live.Status = status;
         live.StatusSince = _timeProvider.GetUtcNow();
 
-        // Persist first, then notify: whoever reacts to the notification sees the stored state.
-        await _sessionService.UpdateStatusAsync(live.Id, status, cancellationToken).ConfigureAwait(false);
+        // Persist first, then notify: whoever reacts to the notification sees the stored state. If that fails, the peers
+        // are told all the same – the stored state only feeds the session list, and the next change corrects it.
+        try
+        {
+            await _sessionService.UpdateStatusAsync(live.Id, status, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsDatabaseProblem(ex))
+        {
+            LogStatusNotStored(_logger, ex, live.WireId, status);
+        }
 
         var frame = StateFrame(live);
         foreach (var peer in live.Peers())
@@ -1238,7 +1321,21 @@ public sealed partial class SessionHub : IDisposable
 
     internal static Frame ErrorFrame(string code, string detail) => new() { Error = new Error { Code = code, Detail = detail } };
 
+    /// <summary>The database is busy, full or not reachable – as opposed to a cancellation or a mistake in the code.</summary>
+    private static bool IsDatabaseProblem(Exception exception) =>
+        exception is Microsoft.EntityFrameworkCore.DbUpdateException or System.Data.Common.DbException
+        || (exception is InvalidOperationException and not ObjectDisposedException);
+
     private static byte[] HashToken(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The end of session {SessionId} could not be stored; its connections are closed, storing is repeated")]
+    private static partial void LogEndNotStored(ILogger logger, Exception exception, string sessionId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Session {SessionId} is {Status}, but that could not be stored")]
+    private static partial void LogStatusNotStored(ILogger logger, Exception exception, string sessionId, SessionStatus status);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Maintenance of session {SessionId} failed; repeated with the next tick")]
+    private static partial void LogTickFailed(ILogger logger, Exception exception, string sessionId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Session {SessionId} could not be ended at shutdown; the next start marks it ended")]
     private static partial void LogShutdownEndFailed(ILogger logger, Exception exception, Guid sessionId);
@@ -1258,7 +1355,7 @@ public sealed partial class SessionHub : IDisposable
     [LoggerMessage(Level = LogLevel.Warning, Message = "Device {DeviceId} connected again from {Address}; its connection from {PreviousAddress} was closed. If this repeats, two machines share the device's identity (cloned?) – remove one and enroll it anew")]
     private static partial void LogDeviceSuperseded(ILogger logger, Guid deviceId, string? address, string? previousAddress);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Supporters' access to live sessions could not be checked again after an access change")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Devices or supporters in live sessions could not be checked again after an access change; repeated with the next tick")]
     private static partial void LogRecheckFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Ignored {Frame} frame from {Role}")]

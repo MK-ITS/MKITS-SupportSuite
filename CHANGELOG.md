@@ -61,6 +61,11 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   session.
 - Authenticator keys and recovery codes are encrypted in the database (existing ones at the next start), so a copy of the
   database alone no longer contains working second factors; the login takes the same time for unknown user names.
+- A session ends reliably: also when the customer's client disconnects right after *End session*, or when the database
+  cannot be written at that moment (before, the supporter could stay connected). A code used by a client that did not get
+  into the session no longer leaves a session that waits for hours.
+- The backup script starts the server again when it is interrupted (Ctrl+C, closed terminal, shutdown) and deletes
+  leftovers of an interrupted backup.
 - Devices can be renamed (*Device administration*); until now they kept the computer's name.
 - An open *Sessions* or *My devices* page stops showing data when its user is disabled, loses the Admin role or gets a
   new password, and when they log out in another tab; logging out also invalidates copies of the login cookie.

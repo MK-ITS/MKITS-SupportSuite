@@ -8,6 +8,7 @@ using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Server.Features.Devices;
 using MKITS.SupportSuite.Server.Features.IpBans;
+using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Features.Sessions;
 using MKITS.SupportSuite.Server.Infrastructure.Monitoring;
 
@@ -156,7 +157,23 @@ public sealed partial class RelayConnectionHandler(
             return Fail(peer, result.ErrorCode ?? ErrorCodes.CodeInvalid, "code rejected");
         }
 
-        return await hub.AttachAgentAsync(peer, sessionId, result.OperatorName, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await hub.AttachAgentAsync(peer, sessionId, result.OperatorName, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // The code is used up now. If the client did not get into the session (it cannot record, or its connection
+            // broke at this moment), nobody can any more: without an end, the supporter would wait for it for hours.
+            if (!hub.IsInSession(peer))
+            {
+                var canRecord = peer.Capabilities.Contains(RecordingSetup.Capability);
+                var facts = await sessions.GetFactsAsync(sessionId, CancellationToken.None).ConfigureAwait(false);
+                await sessions.EndBySystemAsync(
+                    sessionId, facts is { Recorded: true } && !canRecord ? SessionEndReasons.ClientOutdated : SessionEndReasons.ConnectionLost,
+                    bytesRelayed: 0, cancellationToken: CancellationToken.None).ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>

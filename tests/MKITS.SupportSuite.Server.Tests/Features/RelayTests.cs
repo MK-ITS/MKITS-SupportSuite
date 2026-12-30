@@ -247,6 +247,66 @@ public sealed class RelayTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task CustomerEndsSession_AndTheConnectionDropsAtOnce_ViewerIsTold()
+    {
+        var (agent, viewer, created) = await StartActiveSessionAsync();
+        await using var viewerHandle = viewer;
+
+        await agent.SendAsync(new Frame { EndSession = new EndSession { SessionId = created.SessionId.ToString() } });
+        await agent.DisposeAsync();
+
+        var ended = await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Ended);
+        Assert.Equal(SessionEndReasons.EndedByCustomer, ended.SessionState.EndReason);
+        Assert.Equal(SessionEndReasons.EndedByCustomer, await DbEndReasonAsync(created.SessionId));
+    }
+
+    [Fact]
+    public async Task CustomerEndsSession_WhileTheDatabaseFails_ClosesAllConnections_AndTheEndIsStoredLater()
+    {
+        var (agent, viewer, created) = await StartActiveSessionAsync();
+        await using var agentHandle = agent;
+        await using var viewerHandle = viewer;
+
+        await ExecuteSqlAsync("ALTER TABLE Sessions RENAME TO Sessions_away");
+        await agent.SendAsync(new Frame { EndSession = new EndSession { SessionId = created.SessionId.ToString() } });
+
+        await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Ended);
+        Assert.Null(await viewer.ReceiveAsync()); // closed
+        await Hub.TickAsync(CancellationToken.None); // still failing: kept
+        Assert.Null(Hub.GetLiveStatus(created.SessionId));
+
+        await ExecuteSqlAsync("ALTER TABLE Sessions_away RENAME TO Sessions");
+        Assert.Equal(SessionStatus.Active, await DbStatusAsync(created.SessionId));
+        await Hub.TickAsync(CancellationToken.None);
+
+        Assert.Equal(SessionStatus.Ended, await DbStatusAsync(created.SessionId));
+        Assert.Equal(SessionEndReasons.EndedByCustomer, await DbEndReasonAsync(created.SessionId));
+    }
+
+    [Fact]
+    public async Task WithdrawnAccess_WhileTheDatabaseFails_IsEnforcedLater()
+    {
+        var (agent, viewer, _) = await StartActiveSessionAsync();
+        await using var agentHandle = agent;
+        await using var viewerHandle = viewer;
+        await ExecuteSqlAsync("UPDATE AspNetUsers SET IsDisabled = 1");
+
+        await ExecuteSqlAsync("ALTER TABLE Sessions RENAME TO Sessions_away");
+        await Hub.RecheckViewersAsync(); // fails, is logged
+        await ExecuteSqlAsync("ALTER TABLE Sessions_away RENAME TO Sessions");
+        await Hub.TickAsync(CancellationToken.None);
+
+        var error = await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.Error);
+        Assert.Equal(ErrorCodes.AccessRevoked, error.Error.Code);
+    }
+
+    private async Task ExecuteSqlAsync(string sql)
+    {
+        await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
+        await db.Database.ExecuteSqlRawAsync(sql);
+    }
+
+    [Fact]
     public async Task AgentConnectionLost_Suspends_AndResumeRestoresSession()
     {
         var created = await CreateSessionAsync();

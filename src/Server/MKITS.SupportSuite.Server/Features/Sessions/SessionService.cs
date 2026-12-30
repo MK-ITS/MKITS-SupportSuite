@@ -295,8 +295,9 @@ public sealed class SessionService(
         MarkEnded(session, reason, timeProvider.GetUtcNow());
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        await WriteEndedAsync(session, AuditActorType.User, actorUserId.ToString(), cancellationToken).ConfigureAwait(false);
+        // Live connections are closed first: a failing audit entry must not keep a session running that is stored as ended.
         OnEnded(session);
+        await WriteEndedAsync(session, AuditActorType.User, actorUserId.ToString(), cancellationToken).ConfigureAwait(false);
         return true;
     }
 
@@ -321,8 +322,8 @@ public sealed class SessionService(
         MarkEnded(session, reason, timeProvider.GetUtcNow());
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        await WriteEndedAsync(session, actorType, actorId, cancellationToken).ConfigureAwait(false);
         OnEnded(session);
+        await WriteEndedAsync(session, actorType, actorId, cancellationToken).ConfigureAwait(false);
         return true;
     }
 
@@ -468,8 +469,8 @@ public sealed class SessionService(
 
         foreach (var session in due)
         {
-            await WriteEndedAsync(session, AuditActorType.System, null, cancellationToken).ConfigureAwait(false);
             OnEnded(session);
+            await WriteEndedAsync(session, AuditActorType.System, null, cancellationToken).ConfigureAwait(false);
         }
 
         return due.Count;
@@ -589,8 +590,5 @@ public sealed class SessionService(
             cancellationToken);
     }
 
-    private static string? NormalizeLabel(string? label) => Truncate(string.IsNullOrWhiteSpace(label) ? null : label.Trim(), MaxLabelLength);
-
-    private static string? Truncate(string? value, int maxLength) =>
-        value is null || value.Length <= maxLength ? value : value[..maxLength];
+    private static string? NormalizeLabel(string? label) => DisplayText.Clean(label, MaxLabelLength);
 }

@@ -66,6 +66,17 @@ public sealed class RecordingTests : IAsyncLifetime, IDisposable
         await agent.SendAsync(new Frame { Authenticate = new Authenticate { AdHocCode = new AdHocCode { Code = created.Code } } });
 
         await agent.ExpectErrorAndCloseAsync(ErrorCodes.RecordingUnsupported);
+
+        // The code is used up: the session ends instead of waiting for a client that can never come.
+        var sessions = _factory.Services.GetRequiredService<SessionService>();
+        for (var i = 0; i < 100 && (await sessions.GetFactsAsync(created.SessionId))!.Status != Server.Features.Sessions.SessionStatus.Ended; i++)
+        {
+            await Task.Delay(50);
+        }
+
+        var ended = Assert.Single(await sessions.ListAsync(_supporterId, includeEnded: true), s => s.Id == created.SessionId);
+        Assert.Equal(Server.Features.Sessions.SessionStatus.Ended, ended.Status);
+        Assert.Equal(SessionEndReasons.ClientOutdated, ended.EndReason);
     }
 
     [Fact]
