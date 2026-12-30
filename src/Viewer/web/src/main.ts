@@ -448,6 +448,7 @@ function start(): void {
       setStatus(t("Viewer_Closed"));
     },
   );
+  window.addEventListener("online", () => reconnector?.nudge());
   session.connect(wsUrl.toString(), root.dataset.ticket ?? "", sessionId, deviceKey);
 }
 
