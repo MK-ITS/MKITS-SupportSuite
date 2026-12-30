@@ -85,8 +85,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   mistakes used to block the customer's whole network for seven days.
 - A restart or update ends the running sessions as *server restarted* – agents and viewers see it at once instead of
   trying to reconnect, recordings are finalized, and the server stops within seconds instead of being killed.
-- *Sessions* and *My devices* follow changes by themselves (every 5 and 10 seconds): the supporter who gave out a code
-  sees the customer connect without pressing *Refresh*.
+- *Sessions*, *My devices* and the administrators' device list follow changes by themselves (every 5 and 10 seconds):
+  the supporter who gave out a code sees the customer connect, an administrator sees a new device waiting for
+  approval, without pressing *Refresh*.
 - Web UI and all texts in English and German (a test checks that every text of the server, the agents and the desktop
   viewer exists in both, with the same placeholders).
 

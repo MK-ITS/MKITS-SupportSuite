@@ -1,6 +1,7 @@
 @* SPDX-License-Identifier: AGPL-3.0-only — Copyright (C) MK-ITSolutions and contributors *@
 @page "/admin/devices"
 @rendermode InteractiveServer
+@implements IDisposable
 @using System.Security.Claims
 @using MKITS.SupportSuite.Server.Components.Admin
 @using MKITS.SupportSuite.Server.Features.Devices
@@ -302,6 +303,27 @@
         _users = await Administration.ListAsync();
         await ReloadAsync();
     }
+
+    private PeriodicRefresh? _refresh;
+
+    /// <summary>
+    /// The device list (new enrollments waiting for approval, online state) follows by itself every 10 seconds. Only the
+    /// list: groups and permissions being edited are left alone.
+    /// </summary>
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _refresh = new PeriodicRefresh(TimeSpan.FromSeconds(10), () => InvokeAsync(async () =>
+            {
+                _devices = await DeviceService.ListDevicesAsync(_actorId, isAdmin: true);
+                StateHasChanged();
+            }));
+            _refresh.Start();
+        }
+    }
+
+    public void Dispose() => _refresh?.Dispose();
 
     private async Task CreateGroupAsync()
     {
