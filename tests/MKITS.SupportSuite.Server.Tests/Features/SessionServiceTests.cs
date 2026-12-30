@@ -107,6 +107,43 @@ public sealed class SessionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Expire_WhenTheAuditLogFails_StillTellsTheRelayAboutEverySession()
+    {
+        var first = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
+        var second = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
+        _time.Advance(_options.CodeLifetime + TimeSpan.FromSeconds(1));
+        var ended = new HashSet<Guid>();
+        _service.SessionEnded += (_, e) => ended.Add(e.SessionId);
+        await ExecuteSqlAsync("ALTER TABLE AuditEvents RENAME TO AuditEvents_away");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => _service.ExpireAsync());
+
+        Assert.True(ended.SetEquals([first.SessionId, second.SessionId]));
+    }
+
+    [Fact]
+    public async Task RedeemCode_ThatFailsAfterUsingTheCode_EndsTheSession()
+    {
+        var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
+        await ExecuteSqlAsync("ALTER TABLE AuditEvents RENAME TO AuditEvents_away");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => _service.RedeemCodeAsync(created.Code, new AgentInfo("PC-1", Customer)));
+
+        await ExecuteSqlAsync("ALTER TABLE AuditEvents_away RENAME TO AuditEvents");
+        await _service.StorePendingEndsAsync();
+        await using var db = _database.CreateDbContext();
+        var session = await db.Sessions.SingleAsync();
+        Assert.Equal(SessionStatus.Ended, session.Status);
+        Assert.Equal(SessionEndReasons.ConnectionLost, session.EndReason);
+    }
+
+    private async Task ExecuteSqlAsync(string sql)
+    {
+        await using var db = _database.CreateDbContext();
+        await db.Database.ExecuteSqlRawAsync(sql);
+    }
+
+    [Fact]
     public async Task CheckCode_Valid_AcceptsFormattedInput_AndDoesNotConsume()
     {
         var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;

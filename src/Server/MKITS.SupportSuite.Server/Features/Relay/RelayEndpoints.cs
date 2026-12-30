@@ -168,10 +168,11 @@ public sealed partial class RelayConnectionHandler(
             if (!hub.IsInSession(peer))
             {
                 var canRecord = peer.Capabilities.Contains(RecordingSetup.Capability);
-                var facts = await sessions.GetFactsAsync(sessionId, CancellationToken.None).ConfigureAwait(false);
-                await sessions.EndBySystemAsync(
-                    sessionId, facts is { Recorded: true } && !canRecord ? SessionEndReasons.ClientOutdated : SessionEndReasons.ConnectionLost,
-                    bytesRelayed: 0, cancellationToken: CancellationToken.None).ConfigureAwait(false);
+                var reason = result.Recorded && !canRecord ? SessionEndReasons.ClientOutdated : SessionEndReasons.ConnectionLost;
+                if (await sessions.EndReliablyAsync(sessionId, reason).ConfigureAwait(false) is { } problem)
+                {
+                    LogEndNotStored(logger, problem, sessionId);
+                }
             }
         }
     }
@@ -301,6 +302,9 @@ public sealed partial class RelayConnectionHandler(
         peer.Complete();
         return false;
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The end of session {SessionId}, whose client did not get in, could not be stored; storing is repeated")]
+    private static partial void LogEndNotStored(ILogger logger, Exception exception, Guid sessionId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Closing {Role} connection: malformed frame")]
     private static partial void LogMalformed(ILogger logger, PeerRole role);

@@ -13,6 +13,7 @@ using MKITS.SupportSuite.Server.Features.Devices;
 using MKITS.SupportSuite.Server.Features.Identity;
 using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Features.Sessions;
+using MKITS.SupportSuite.Server.Infrastructure.Data;
 using MKITS.SupportSuite.Server.Infrastructure.Monitoring;
 using SessionOptions = MKITS.SupportSuite.Server.Features.Sessions.SessionOptions;
 using SessionStatus = MKITS.SupportSuite.Server.Features.Sessions.SessionStatus;
@@ -61,14 +62,9 @@ public sealed partial class SessionHub : IDisposable
     private readonly ILogger<SessionHub> _logger;
     private readonly AccessChanges? _accessChanges;
 
-    /// <summary>Ended sessions the database did not take (busy, disk full): stored again by <see cref="TickAsync"/>.</summary>
-    private readonly ConcurrentQueue<UnstoredEnd> _unstoredEnds = new();
-
     /// <summary>Checks after an Admin's change that failed (database): done again by <see cref="TickAsync"/>.</summary>
     private readonly ConcurrentDictionary<Guid, byte> _devicesToReevaluate = new();
     private volatile bool _recheckViewers;
-
-    private sealed record UnstoredEnd(Guid SessionId, string Reason, long BytesRelayed, AuditActorType ActorType, string? ActorId);
 
     public SessionHub(
         SessionService sessionService, DeviceService deviceService, IOptionsMonitor<SessionOptions> options, IAuditLog auditLog,
@@ -545,7 +541,7 @@ public sealed partial class SessionHub : IDisposable
             {
                 await TickSessionAsync(live, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (IsDatabaseProblem(ex))
+            catch (Exception ex) when (DatabaseErrors.IsDatabaseProblem(ex))
             {
                 LogTickFailed(_logger, ex, live.WireId); // the other sessions still get their heartbeats and timeouts
             }
@@ -610,19 +606,7 @@ public sealed partial class SessionHub : IDisposable
     /// <summary>What the database refused before: ends of sessions first, then the checks after an Admin's change.</summary>
     private async Task RepeatFailedWorkAsync()
     {
-        while (_unstoredEnds.TryPeek(out var end))
-        {
-            try
-            {
-                await _sessionService.EndBySystemAsync(end.SessionId, end.Reason, end.BytesRelayed, end.ActorType, end.ActorId, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (IsDatabaseProblem(ex))
-            {
-                break; // still not available (logged when it happened first): next tick
-            }
-
-            _unstoredEnds.TryDequeue(out _);
-        }
+        await _sessionService.StorePendingEndsAsync().ConfigureAwait(false);
 
         foreach (var deviceId in _devicesToReevaluate.Keys)
         {
@@ -992,14 +976,9 @@ public sealed partial class SessionHub : IDisposable
             // then tell the peers – whatever happens: "ended" must never leave a supporter connected. Not canceled
             // either: the caller's connection may close at this very moment.
             live.Status = SessionStatus.Ended;
-            try
+            if (await _sessionService.EndReliablyAsync(live.Id, reason, live.BytesRelayed, actorType, actorId).ConfigureAwait(false) is { } problem)
             {
-                await _sessionService.EndBySystemAsync(live.Id, reason, live.BytesRelayed, actorType, actorId, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (IsDatabaseProblem(ex))
-            {
-                LogEndNotStored(_logger, ex, live.WireId);
-                _unstoredEnds.Enqueue(new UnstoredEnd(live.Id, reason, live.BytesRelayed, actorType, actorId));
+                LogEndNotStored(_logger, problem, live.WireId);
             }
 
             CloseLocked(live, reason);
@@ -1156,7 +1135,7 @@ public sealed partial class SessionHub : IDisposable
         {
             // shutting down
         }
-        catch (Exception ex) when (IsDatabaseProblem(ex))
+        catch (Exception ex) when (DatabaseErrors.IsDatabaseProblem(ex))
         {
             LogRecheckFailed(_logger, ex);
             _devicesToReevaluate[deviceId] = 0; // the device must not stay connected: again with the next tick
@@ -1202,7 +1181,7 @@ public sealed partial class SessionHub : IDisposable
         {
             // shutting down
         }
-        catch (Exception ex) when (IsDatabaseProblem(ex))
+        catch (Exception ex) when (DatabaseErrors.IsDatabaseProblem(ex))
         {
             LogRecheckFailed(_logger, ex);
             _recheckViewers = true; // withdrawn access must not stay: again with the next tick
@@ -1289,7 +1268,7 @@ public sealed partial class SessionHub : IDisposable
         {
             await _sessionService.UpdateStatusAsync(live.Id, status, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (IsDatabaseProblem(ex))
+        catch (Exception ex) when (DatabaseErrors.IsDatabaseProblem(ex))
         {
             LogStatusNotStored(_logger, ex, live.WireId, status);
         }
@@ -1320,11 +1299,6 @@ public sealed partial class SessionHub : IDisposable
         new() { SessionState = new SessionState { SessionId = live.WireId, Status = (WireStatus)(int)live.Status } };
 
     internal static Frame ErrorFrame(string code, string detail) => new() { Error = new Error { Code = code, Detail = detail } };
-
-    /// <summary>The database is busy, full or not reachable – as opposed to a cancellation or a mistake in the code.</summary>
-    private static bool IsDatabaseProblem(Exception exception) =>
-        exception is Microsoft.EntityFrameworkCore.DbUpdateException or System.Data.Common.DbException
-        || (exception is InvalidOperationException and not ObjectDisposedException);
 
     private static byte[] HashToken(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
 
