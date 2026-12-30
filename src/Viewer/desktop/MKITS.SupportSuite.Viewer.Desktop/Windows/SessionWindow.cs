@@ -164,7 +164,11 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         AddHandler(DragDrop.DragOverEvent, (_, e) =>
             e.DragEffects = e.DataTransfer.Formats.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None);
         AddHandler(DragDrop.DropEvent, async (_, e) => await DropFilesAsync(e));
-        _fullscreen.IsCheckedChanged += (_, _) => WindowState = _fullscreen.IsChecked == true ? WindowState.FullScreen : _windowedState;
+        _fullscreen.IsCheckedChanged += (_, _) =>
+        {
+            WindowState = _fullscreen.IsChecked == true ? WindowState.FullScreen : _windowedState;
+            _stage.Focus();
+        };
         _reopen.Click += async (_, _) => await ReopenAsync();
         send.Click += (_, _) => SendChat();
         _clipboardSend.Click += async (_, _) => await SendClipboardAsync();
@@ -670,7 +674,11 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private Button SpecialKeyButton(string label, SpecialKeyKind kind)
     {
         var button = new Button { Content = label };
-        button.Click += (_, _) => Send(new SessionPayload { SpecialKey = new SpecialKey { Kind = kind } });
+        button.Click += (_, _) =>
+        {
+            Send(new SessionPayload { SpecialKey = new SpecialKey { Kind = kind } });
+            _stage.Focus(); // left on the button, the next Enter or Space would press it again
+        };
         return button;
     }
 

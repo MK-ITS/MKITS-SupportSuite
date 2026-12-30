@@ -31,14 +31,15 @@ const setup = (enabled = true) => {
     doc.set(target);
     return Promise.resolve();
   });
-  const fullscreen = new Fullscreen(target, button, doc, keyboard);
+  const changes: boolean[] = [];
+  const fullscreen = new Fullscreen(target, button, (active) => changes.push(active), doc, keyboard);
   fullscreen.attach();
-  return { target, button, doc, keyboard, fullscreen };
+  return { target, button, doc, keyboard, fullscreen, changes };
 };
 
 describe("Fullscreen", () => {
   it("locks the keyboard in full screen and unlocks it when leaving", async () => {
-    const { button, keyboard, fullscreen } = setup();
+    const { button, keyboard, fullscreen, changes } = setup();
 
     await fullscreen.toggle();
     expect(fullscreen.active).toBe(true);
@@ -49,6 +50,7 @@ describe("Fullscreen", () => {
     expect(fullscreen.active).toBe(false);
     expect(button.getAttribute("aria-pressed")).toBe("false");
     expect(keyboard.unlock).toHaveBeenCalledTimes(1);
+    expect(changes).toEqual([true, false]);
   });
 
   it("unlocks the keyboard when the browser leaves full screen on its own (Esc held)", async () => {

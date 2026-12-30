@@ -113,7 +113,11 @@ function start(): void {
     (url, protocol) => new WebSocket(url, protocol) as unknown as SocketLike,
   );
 
-  const display = new RemoteDisplay(element<HTMLCanvasElement>("viewer-canvas"), (payload) => void session.send(payload));
+  const canvas = element<HTMLCanvasElement>("viewer-canvas");
+  const display = new RemoteDisplay(canvas, (payload) => void session.send(payload));
+  // After a toolbar button the keyboard belongs to the remote screen again: left on the button, the next Enter or Space
+  // would press it once more (another Ctrl+Alt+Del) instead of reaching the customer's computer.
+  const backToScreen = () => canvas.focus({ preventScroll: true });
 
   // Browsers keep Ctrl+W, F5 and Back for themselves even while the remote screen has the focus: meant for the
   // customer's computer, they closed or reloaded this page and dropped the session at once. While connected, the
@@ -289,15 +293,17 @@ function start(): void {
     const actual = !stage.classList.contains("actual-size");
     applyScale(actual);
     writeSetting("mkits.viewer.actualSize", String(actual));
+    backToScreen();
   });
 
-  new Fullscreen(root, element<HTMLButtonElement>("viewer-fullscreen")).attach();
+  new Fullscreen(root, element<HTMLButtonElement>("viewer-fullscreen"), backToScreen).attach();
 
   for (const button of root.querySelectorAll<HTMLButtonElement>("button[data-special]")) {
     button.addEventListener("click", () => {
       const kind = SpecialKeyKind[button.dataset.special as keyof typeof SpecialKeyKind];
       if (kind !== undefined) {
         void session.send(create(SessionPayloadSchema, { body: { case: "specialKey", value: { kind } } }));
+        backToScreen();
       }
     });
   }

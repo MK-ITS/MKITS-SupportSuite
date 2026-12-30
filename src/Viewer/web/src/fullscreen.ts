@@ -24,6 +24,7 @@ export class Fullscreen {
   constructor(
     private readonly target: HTMLElement,
     private readonly button: HTMLButtonElement,
+    private readonly changedTo: (active: boolean) => void = () => undefined,
     private readonly doc: FullscreenDocument = document,
     private readonly keyboard: KeyboardLock | undefined = (navigator as Navigator & { keyboard?: KeyboardLock }).keyboard,
   ) {}
@@ -62,5 +63,6 @@ export class Fullscreen {
     } else {
       this.keyboard?.unlock();
     }
+    this.changedTo(active);
   }
 }
