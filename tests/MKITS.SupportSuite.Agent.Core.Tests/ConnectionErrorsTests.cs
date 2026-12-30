@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Authentication;
 using MKITS.SupportSuite.Agent.Core.Sessions;
+using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Common.Transport;
 
@@ -105,6 +106,91 @@ public sealed class ConnectionErrorsTests
         Assert.Equal(reconnecting, ui.Statuses.Contains((AgentStatus.Reconnecting, null)));
         Assert.Equal(reconnecting, session.WasConnected);
         await session.EndAsync(); // e.g. the button and the closing window: harmless
+    }
+
+    [Fact]
+    public async Task AdHocSession_EndedWhileSendingHangs_EndsWithinTheLimit()
+    {
+        // A dead connection the computer has not noticed yet: the send buffer is full, nothing fails and nothing gets out.
+        var ui = new RecordingUi();
+        var options = new AgentSessionOptions
+        {
+            ServerUri = new Uri("https://support.example.test/"),
+            Code = "12345678",
+            Machine = new MachineInfo { MachineName = "pc" },
+            Platform = "windows",
+        };
+        using var socket = new StalledWebSocket(
+            sendsBeforeStall: 2, // Hello and Authenticate
+            new Frame { HelloAck = new HelloAck() },
+            new Frame { AuthResult = new AuthResult { Ok = true, PeerId = "agent", ResumeToken = "resume" } },
+            new Frame { SessionAssigned = new SessionAssigned { SessionId = "11111111-1111-1111-1111-111111111111", OperatorName = "Sam" } });
+        await using var session = new AgentSession(options, new SequenceConnector(() => Task.FromResult<WebSocket>(socket)), ui, []);
+
+        var run = session.RunAsync(CancellationToken.None);
+        await socket.AllDelivered.WaitAsync(TimeSpan.FromSeconds(10));
+        await session.EndAsync().WaitAsync(AgentSession.EndTimeout + TimeSpan.FromSeconds(10));
+
+        Assert.True(socket.SendStalled);
+        Assert.True((await run.WaitAsync(TimeSpan.FromSeconds(10))).Succeeded);
+        Assert.Equal((AgentStatus.Ended, "ended_by_customer"), ui.Statuses.Last());
+    }
+
+    /// <summary>Delivers its frames, then neither receives nor sends anything – and reports no error.</summary>
+    private sealed class StalledWebSocket(int sendsBeforeStall, params Frame[] frames) : WebSocket
+    {
+        private readonly TaskCompletionSource _allDelivered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _received;
+        private int _sent;
+
+        /// <summary>The client handled every frame and waits for the next one.</summary>
+        public Task AllDelivered => _allDelivered.Task;
+
+        public bool SendStalled { get; private set; }
+
+        public override WebSocketCloseStatus? CloseStatus => null;
+
+        public override string? CloseStatusDescription => null;
+
+        public override WebSocketState State => WebSocketState.Open;
+
+        public override string? SubProtocol => null;
+
+        public override void Abort()
+        {
+        }
+
+        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public override void Dispose()
+        {
+        }
+
+        public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
+        {
+            if (_received == frames.Length)
+            {
+                _allDelivered.TrySetResult();
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+
+            var bytes = FrameCodec.Encode(frames[_received++]);
+            bytes.CopyTo(buffer.AsSpan());
+            return new WebSocketReceiveResult(bytes.Length, WebSocketMessageType.Binary, endOfMessage: true);
+        }
+
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _sent) <= sendsBeforeStall)
+            {
+                return Task.CompletedTask;
+            }
+
+            SendStalled = true;
+            return Task.Delay(Timeout.Infinite, cancellationToken);
+        }
     }
 
     /// <summary>Connects once if asked to (that connection breaks after the session was assigned); otherwise never.</summary>

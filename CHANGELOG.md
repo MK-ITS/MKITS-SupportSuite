@@ -289,7 +289,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   server cannot be reached (check the internet connection); a session that ended before they got in or could not be
   resumed is explained too, with *Enter a new code*. If the server could not be reached, *Try again* uses the same code.
 - *End session* also works while the client is still connecting or reconnecting (the window kept saying "connecting", and
-  the Linux terminal client crashed) and, on Wayland, while the desktop still asks which screen to share.
+  the Linux terminal client crashed), within 5 seconds on a connection that hangs, and, on Wayland, while the desktop
+  still asks which screen to share.
 - The questions about an incoming file and a supporter's request close themselves when the supporter leaves. On Windows, a
   question that could not be shown no longer keeps the supporters' input paused, and a long file name is shown with its
   ending.

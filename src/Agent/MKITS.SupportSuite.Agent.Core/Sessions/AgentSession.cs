@@ -28,6 +28,9 @@ public sealed record AgentSessionResult(string? EndReason, string? ErrorCode)
 /// </summary>
 public sealed class AgentSession : ISessionContext, IAsyncDisposable
 {
+    /// <summary>How long ending waits for the server at most.</summary>
+    internal static readonly TimeSpan EndTimeout = TimeSpan.FromSeconds(5);
+
     private readonly AgentSessionOptions _options;
     private readonly ILogger _log;
     private readonly IWebSocketConnector _connector;
@@ -134,12 +137,15 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
         _endReason ??= "ended_by_customer";
         if (_socket is { } socket && _engine.SessionId is { } sessionId)
         {
+            // One limit for both: on a dead connection the send itself can hang (or wait behind one that does), and the
+            // session has to end all the same.
+            using var limit = new CancellationTokenSource(EndTimeout, _timeProvider);
             try
             {
-                await socket.SendAsync(new Frame { EndSession = new EndSession { SessionId = sessionId, Reason = "ended_by_customer" } }, CancellationToken.None).ConfigureAwait(false);
-                await _endedByServer.Task.WaitAsync(TimeSpan.FromSeconds(5), _timeProvider).ConfigureAwait(false);
+                await socket.SendAsync(new Frame { EndSession = new EndSession { SessionId = sessionId, Reason = "ended_by_customer" } }, limit.Token).ConfigureAwait(false);
+                await _endedByServer.Task.WaitAsync(limit.Token).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException or InvalidOperationException or TimeoutException)
+            catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
             {
                 // the connection is gone anyway
             }
