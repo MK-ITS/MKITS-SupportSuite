@@ -864,6 +864,11 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             return;
         }
 
+        if (items.OfType<IStorageFolder>().Any())
+        {
+            AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_FolderNotSent")); // instead of dropping them without a word
+        }
+
         var paths = items.OfType<IStorageFile>().Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
         if (paths.Count == 0 || !IsConnected())
         {

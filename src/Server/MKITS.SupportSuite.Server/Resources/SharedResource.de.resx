@@ -319,6 +319,7 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Viewer_FileDownload" xml:space="preserve"><value>{0} speichern</value></data>
   <data name="Viewer_FileFailed" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0}</value></data>
   <data name="Viewer_FileTooMany" xml:space="preserve"><value>Nur die ersten {0} Dateien wurden angeboten; ziehen Sie die übrigen danach erneut hierher.</value></data>
+  <data name="Viewer_FolderNotSent" xml:space="preserve"><value>Ordner können nicht gesendet werden – packen Sie sie zuerst in eine ZIP-Datei.</value></data>
   <data name="Viewer_EndConfirm" xml:space="preserve"><value>Wirklich beenden?</value></data>
   <data name="Viewer_EndsSoon" xml:space="preserve"><value>Diese Sitzung endet in {0} Min. – so lange darf eine Sitzung auf diesem Server höchstens dauern. Um danach weiterzuarbeiten, starten Sie eine neue Sitzung.</value></data>
   <data name="Viewer_FileFailedBecause" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0} – {1}</value></data>

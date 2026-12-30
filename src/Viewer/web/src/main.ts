@@ -396,7 +396,16 @@ function start(): void {
       return;
     }
     e.preventDefault();
-    const dropped = [...(e.dataTransfer?.files ?? [])];
+    // Folders arrive as files that cannot be read; tell the supporter instead of reporting each as a failed transfer.
+    const items = [...(e.dataTransfer?.items ?? [])].filter((item) => item.kind === "file");
+    const folders = items.filter((item) => item.webkitGetAsEntry?.()?.isDirectory === true).length;
+    const dropped = items.flatMap((item) => {
+      const file = item.webkitGetAsEntry?.()?.isDirectory === true ? null : item.getAsFile();
+      return file ? [file] : [];
+    });
+    if (folders > 0) {
+      addChat("⚠", t("Viewer_FolderNotSent"));
+    }
     if (dropped.length === 0 || !ready()) {
       return;
     }
