@@ -91,6 +91,29 @@ public sealed class SessionDesktopTests : IDisposable
     }
 
     [Fact]
+    public void LostXServer_DuringInput_DropsTheRest_InsteadOfCrashing()
+    {
+        // Xlib keeps collecting requests for a lost connection; the one that does not fit into its buffer (16 KiB, some
+        // 140 typed characters) crashed the process.
+        using var display = X11Display.OpenSurvivable(_display, _cookie);
+        Assert.True(display is not null, Diagnose());
+        using var screen = new X11ScreenSource(display);
+        var input = new X11InputInjector(display);
+        input.Text("a"); // the spare key is found while the X server is there
+
+        StopServer();
+        input.Text(new string('x', 4096));
+        for (var i = 0; i < 1000; i++)
+        {
+            input.MovePointer(i, i);
+            input.Key("KeyA", down: i % 2 == 0);
+        }
+
+        Assert.True(display.IsBroken);
+        Assert.Empty(screen.GetMonitors());
+    }
+
+    [Fact]
     public void SessionDesktop_FollowsTheSession()
     {
         var time = new ManualTime();

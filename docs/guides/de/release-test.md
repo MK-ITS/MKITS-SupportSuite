@@ -60,6 +60,8 @@ Passwörtern.
   zeigt *Verbindung unterbrochen – neuer Verbindungsversuch …* und verbindet sich selbst neu (der Kunde wird erneut
   gefragt), offene Terminals sind als beendet markiert; der Desktop-Viewer bietet *Erneut öffnen*, das über den Browser
   ein neues Fenster öffnet.
+- [ ] Das Netz des Supporters abschalten, im Browser-Viewer *Sitzung beenden* klicken und es wieder einschalten: Die Sitzung
+  endet.
 - [ ] Eine große Datei (mehrere hundert MB) über eine langsame Leitung des Supporters (z. B. Handy-Hotspot) in beide
   Richtungen: Sie kommt vollständig an, die Sitzung bleibt verbunden; Abbrechen oder Trennen mittendrin meldet die
   Datei auf beiden Seiten als fehlgeschlagen.
@@ -105,6 +107,8 @@ Für jeden Linux-Desktop der Matrix (GNOME unter Wayland und unter X11, KDE, arm
 - [ ] Angemeldete X11- und Wayland-Desktops: Bild und Eingabe (unter Wayland fragt der Desktop beim ersten Mal).
 - [ ] Niemand angemeldet: Ein X11-Anmeldebildschirm (LightDM, SDDM, GDM ohne Wayland) ist sichtbar und bedienbar. Der
   Wayland-Anmeldebildschirm von GDM ist nicht erreichbar – das ist bekannt und dokumentiert.
+- [ ] Während einer Sitzung mehrmals vom X11-Desktop abmelden: Das Bild wechselt zum Anmeldebildschirm, und der Dienst läuft weiter
+  (`systemctl status` zeigt keinen Neustart).
 - [ ] Root-Terminal mit der Berechtigung *Admin-Shell*.
 - [ ] Das Entfernen des Pakets entfernt den Dienst.
 

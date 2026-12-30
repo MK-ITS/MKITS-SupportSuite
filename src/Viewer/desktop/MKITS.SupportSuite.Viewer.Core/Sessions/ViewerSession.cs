@@ -30,6 +30,9 @@ public sealed class ViewerSession : IAsyncDisposable
     /// <summary>End reason sent when the supporter ends the session.</summary>
     public const string EndedBySupporter = "ended_by_supporter";
 
+    /// <summary>How long the server may take to confirm the end of the session.</summary>
+    internal static readonly TimeSpan EndTimeout = TimeSpan.FromSeconds(8);
+
     private static readonly TimeSpan DisposeWait = TimeSpan.FromSeconds(5);
 
     private readonly ViewerLaunchLink _launch;
@@ -49,6 +52,8 @@ public sealed class ViewerSession : IAsyncDisposable
     private SessionCipher? _cipher;
     private volatile SessionStatus _status;
     private int _started;
+    private int _authenticated;
+    private int _endRequested;
     private int _disposed;
     private string? _endReason;
     private string? _lastError;
@@ -154,9 +159,15 @@ public sealed class ViewerSession : IAsyncDisposable
         }
     }
 
-    /// <summary>Ends the session for everyone (supporter action). The server confirms with the <c>Ended</c> state.</summary>
+    /// <summary>
+    /// Ends the session for everyone (supporter action). The server confirms with the <c>Ended</c> state; without that
+    /// within <see cref="EndTimeout"/> the connection is dead, and <see cref="RunAsync"/> reports it as lost instead of
+    /// showing a picture that no longer moves for up to a minute and a half.
+    /// </summary>
     public async Task EndAsync(CancellationToken cancellationToken)
     {
+        // During the handshake the server refuses anything but Hello and Authenticate: remembered, and sent right after it.
+        Interlocked.Exchange(ref _endRequested, 1);
         if (_socket is not { } socket)
         {
             return;
@@ -164,13 +175,30 @@ public sealed class ViewerSession : IAsyncDisposable
 
         try
         {
-            await socket.SendAsync(new Frame { EndSession = new EndSession { SessionId = _sessionId, Reason = EndedBySupporter } }, cancellationToken).ConfigureAwait(false);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(EndTimeout);
+            if (Interlocked.CompareExchange(ref _authenticated, 0, 0) != 0)
+            {
+                await SendEndAsync(socket, limit.Token).ConfigureAwait(false);
+            }
+
+            await _loopDone.Task.WaitAsync(limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                socket.Abort(); // not confirmed
+            }
         }
         catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException)
         {
             // the connection is gone anyway
         }
     }
+
+    private Task SendEndAsync(FrameSocket socket, CancellationToken cancellationToken) =>
+        socket.SendAsync(new Frame { EndSession = new EndSession { SessionId = _sessionId, Reason = EndedBySupporter } }, cancellationToken);
 
     /// <summary>Leaves the session (without ending it for others) and releases keys and the connection.</summary>
     public async ValueTask DisposeAsync()
@@ -223,6 +251,14 @@ public sealed class ViewerSession : IAsyncDisposable
         try
         {
             refused = await HandshakeAsync(socket, cancellationToken).ConfigureAwait(false);
+            if (refused is null)
+            {
+                Interlocked.Exchange(ref _authenticated, 1);
+                if (Interlocked.CompareExchange(ref _endRequested, 0, 0) != 0)
+                {
+                    await SendEndAsync(socket, cancellationToken).ConfigureAwait(false); // twice at worst: the server ignores the second
+                }
+            }
         }
         catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException)
         {

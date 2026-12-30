@@ -174,6 +174,10 @@ internal static partial class X11Native
         nint display, nuint window, out nuint root, out nuint child, out int rootX, out int rootY, out int winX, out int winY, out uint mask);
 
     [LibraryImport(LibXtst)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool XTestQueryExtension(nint display, out int eventBase, out int errorBase, out int major, out int minor);
+
+    [LibraryImport(LibXtst)]
     internal static partial int XTestFakeMotionEvent(nint display, int screen, int x, int y, nuint delay);
 
     [LibraryImport(LibXtst)]
@@ -181,6 +185,10 @@ internal static partial class X11Native
 
     [LibraryImport(LibXtst)]
     internal static partial int XTestFakeKeyEvent(nint display, uint keycode, [MarshalAs(UnmanagedType.Bool)] bool isPress, nuint delay);
+
+    [LibraryImport(LibXrandr)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool XRRQueryExtension(nint display, out int eventBase, out int errorBase);
 
     [LibraryImport(LibXrandr)]
     internal static partial nint XRRGetMonitors(nint display, nuint window, [MarshalAs(UnmanagedType.Bool)] bool getActive, out int count);

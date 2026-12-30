@@ -19,6 +19,10 @@ export const PROTOCOL_MINOR = 8;
 /** Without any frame for this long the connection counts as lost (three missed server pings). */
 export const IDLE_TIMEOUT_MS = 90_000;
 const WATCHDOG_INTERVAL_MS = 5_000;
+/** A new connection on which the server has not said anything for this long does not work: try another one. */
+export const CONNECT_TIMEOUT_MS = 20_000;
+/** How long the server may take to answer a {@link ViewerSession.probe} or to confirm the end of the session. */
+export const PROBE_TIMEOUT_MS = 8_000;
 
 /** Largest serialized payload sent (one relay message of 1 MiB minus envelope) – mirrors FrameCodec.MaxPayloadSize. */
 export const MAX_PAYLOAD_SIZE = 1024 * 1024 - 16 * 1024;
@@ -102,6 +106,10 @@ export class ViewerSession {
   private receiveQueue: Promise<void> = Promise.resolve();
   private status: SessionStatus = SessionStatus.UNSPECIFIED;
   private lastReceived = 0;
+  private heard = false;
+  private endRequested = false;
+  /** The server accepted the ticket: before that it expects `Hello` and `Authenticate` only, and refuses anything else. */
+  private authenticated = false;
   private watchdog: ReturnType<typeof setInterval> | null = null;
 
   get currentStatus(): SessionStatus {
@@ -124,6 +132,8 @@ export class ViewerSession {
     this.socket = socket;
 
     this.lastReceived = Date.now();
+    this.heard = false;
+    this.authenticated = false;
     this.watchdog = setInterval(() => this.checkAlive(), WATCHDOG_INTERVAL_MS);
     socket.onopen = () => {
       this.sendFrame({ case: "hello", value: { protocolMajor: PROTOCOL_MAJOR, protocolMinor: PROTOCOL_MINOR, role: PeerRole.VIEWER, platform: "browser", productVersion: "web" } });
@@ -133,11 +143,18 @@ export class ViewerSession {
         return;
       }
       this.lastReceived = Date.now();
+      this.heard = true;
       const data = new Uint8Array(event.data);
       // Process strictly in order (decryption is async, sequence numbers must be checked in order).
-      this.receiveQueue = this.receiveQueue.then(() => this.onFrame(data, ticket)).catch(() => undefined);
+      this.receiveQueue = this.receiveQueue.then(() => this.onFrame(socket, data, ticket)).catch(() => undefined);
     };
-    socket.onclose = () => this.lost();
+    // What arrived before the close is handled first: decrypting takes a moment, and behind a few pictures there may be
+    // the server's reason ("denied", "session ended"). Reported too early, the page reconnected although it was refused.
+    socket.onclose = () => void this.receiveQueue.then(() => {
+      if (this.socket === socket) {
+        this.lost();
+      }
+    });
   }
 
   /**
@@ -145,9 +162,27 @@ export class ViewerSession {
    * browser has not noticed (sleeping laptop, network switch) – say so instead of showing a frozen picture.
    */
   private checkAlive(): void {
-    if (Date.now() - this.lastReceived > IDLE_TIMEOUT_MS) {
+    if (Date.now() - this.lastReceived > (this.heard ? IDLE_TIMEOUT_MS : CONNECT_TIMEOUT_MS)) {
       this.lost();
     }
+  }
+
+  /**
+   * Checks an open connection now instead of waiting for {@link IDLE_TIMEOUT_MS}: after a network switch the old one is
+   * usually dead, but nothing says so. Any frame counts as an answer.
+   */
+  probe(): void {
+    const socket = this.socket;
+    if (!socket || !this.authenticated) {
+      return; // still connecting (its own limit), or lost already
+    }
+    const asked = Date.now();
+    this.sendFrame({ case: "ping", value: { timestampMs: BigInt(asked) } });
+    setTimeout(() => {
+      if (this.socket === socket && this.lastReceived < asked) {
+        this.lost();
+      }
+    }, PROBE_TIMEOUT_MS);
   }
 
   private lost(): void {
@@ -163,6 +198,8 @@ export class ViewerSession {
     }
     this.socket = null;
     this.cipher = null;
+    this.keyPair = null;
+    this.authenticated = false;
     this.events.closed?.();
   }
 
@@ -183,21 +220,45 @@ export class ViewerSession {
     // Serialize: sequence numbers must reach the wire in the order they were assigned.
     this.sendQueue = this.sendQueue.then(async () => {
       const { sequence, ciphertext } = await cipher.encrypt(channel, plaintext);
+      if (this.cipher !== cipher) {
+        return; // keys replaced or connection lost meanwhile: nobody could read it, and a new connection is not ready for it
+      }
       this.sendFrame({ case: "sessionData", value: { sessionId: this.sessionId, channel, sequence, ciphertext } });
     }).catch(() => undefined);
     return this.sendQueue;
   }
 
-  /** Ends the session for everyone (supporter action). */
+  /**
+   * Ends the session for everyone (supporter action). Remembered until the server confirms it: on a connection that is
+   * gone the wish would get lost, and the reconnect would join the session again.
+   */
   end(): void {
+    this.endRequested = true;
+    this.sendEnd();
+  }
+
+  /** Asks the server to end the session, if there is an open connection; one that does not confirm it is dead. */
+  private sendEnd(): void {
+    const socket = this.socket;
+    if (!socket || !this.authenticated) {
+      return; // sent once a connection is authenticated
+    }
     this.sendFrame({ case: "endSession", value: { sessionId: this.sessionId, reason: "ended_by_supporter" } });
+    setTimeout(() => {
+      if (this.socket === socket && this.status !== SessionStatus.ENDED) {
+        this.lost();
+      }
+    }, PROBE_TIMEOUT_MS);
   }
 
   close(): void {
     this.socket?.close();
   }
 
-  private async onFrame(data: Uint8Array, ticket: string): Promise<void> {
+  private async onFrame(socket: SocketLike, data: Uint8Array, ticket: string): Promise<void> {
+    if (this.socket !== socket) {
+      return; // left over from a connection that was given up
+    }
     let frame: Frame;
     try {
       frame = fromBinary(FrameSchema, data);
@@ -213,13 +274,18 @@ export class ViewerSession {
       case "authResult":
         if (!body.value.ok) {
           this.events.error?.("AUTH_FAILED");
+          break;
+        }
+        this.authenticated = true;
+        if (this.endRequested) {
+          this.sendEnd(); // ended while the connection was lost or being made
         }
         break;
       case "sessionState":
-        await this.onState(body.value.status, body.value.endReason);
+        await this.onState(socket, body.value.status, body.value.endReason);
         break;
       case "keyExchange":
-        await this.onKeyExchange(body.value.ephemeralPublicKey, body.value.deviceSignature);
+        await this.onKeyExchange(socket, body.value.ephemeralPublicKey, body.value.deviceSignature);
         break;
       case "sessionData": {
         const cipher = this.cipher;
@@ -227,7 +293,7 @@ export class ViewerSession {
           return;
         }
         const plaintext = await cipher.decrypt(body.value.channel, body.value.sequence, body.value.ciphertext);
-        if (!plaintext) {
+        if (!plaintext || this.socket !== socket) {
           return;
         }
         let payload: SessionPayload;
@@ -252,7 +318,7 @@ export class ViewerSession {
     }
   }
 
-  private async onState(status: SessionStatus, endReason: string): Promise<void> {
+  private async onState(socket: SocketLike, status: SessionStatus, endReason: string): Promise<void> {
     this.status = status;
     this.events.status?.(status, endReason || undefined);
 
@@ -264,29 +330,48 @@ export class ViewerSession {
     if (status === SessionStatus.ACTIVE) {
       // Sent when consent was granted and again after the agent reconnected (it lost its keys):
       // start a fresh key exchange – old keys are never reused.
-      this.keyPair = await generateKeyPair();
-      this.sendFrame({ case: "keyExchange", value: { sessionId: this.sessionId, ephemeralPublicKey: this.keyPair.publicKey } });
+      const keyPair = await generateKeyPair();
+      if (this.socket !== socket) {
+        return; // lost meanwhile
+      }
+      this.keyPair = keyPair;
+      this.sendFrame({ case: "keyExchange", value: { sessionId: this.sessionId, ephemeralPublicKey: keyPair.publicKey } });
     }
   }
 
-  private async onKeyExchange(agentPublicKey: Uint8Array, deviceSignature: Uint8Array): Promise<void> {
+  private async onKeyExchange(socket: SocketLike, agentPublicKey: Uint8Array, deviceSignature: Uint8Array): Promise<void> {
     const own = this.keyPair;
     if (!own) {
       return;
     }
-    if (this.deviceKey && !(await verifyDeviceSignature(this.deviceKey, agentPublicKey, deviceSignature))) {
+    const signed = this.deviceKey === null || await verifyDeviceSignature(this.deviceKey, agentPublicKey, deviceSignature);
+    if (this.socket !== socket) {
+      return; // lost meanwhile: an error of the old connection must not stop the new one
+    }
+    if (!signed) {
       // Not the enrolled device (or a man in the middle): never talk to it.
       this.cipher = null;
       this.events.error?.("DEVICE_SIGNATURE_INVALID");
       return;
     }
+    let keys: { cipher: SessionCipher; code: string } | null = null;
     try {
-      this.cipher = await establish(own, this.sessionId, agentPublicKey);
+      keys = {
+        cipher: await establish(own, this.sessionId, agentPublicKey),
+        code: await computeSecurityCode(this.sessionId, agentPublicKey, own.publicKey),
+      };
     } catch {
+      // reported below, unless the connection is gone
+    }
+    if (this.socket !== socket) {
+      return; // lost meanwhile: with these keys the page would look connected
+    }
+    if (keys === null) {
       this.events.error?.("KEY_EXCHANGE_FAILED");
       return;
     }
-    this.events.securityCode?.(await computeSecurityCode(this.sessionId, agentPublicKey, own.publicKey));
+    this.cipher = keys.cipher;
+    this.events.securityCode?.(keys.code);
   }
 
   private sendFrame(body: FrameBody): void {

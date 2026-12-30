@@ -53,6 +53,7 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
 - [ ] Connection losses on the supporter's side: turn off the supporter's network for about two minutes – the browser
   viewer shows *Connection lost – reconnecting …* and connects again by itself (the customer is asked again), open
   terminals are marked as ended; the desktop viewer offers *Open again*, which opens a new window via the browser.
+- [ ] Turn off the supporter's network, click *End session* in the browser viewer and turn it on again: the session ends.
 - [ ] A large file (several hundred MB) over a slow supporter link (e.g. a mobile hotspot) both ways: it arrives
   completely, the session stays connected; cancelling or disconnecting midway reports the file as failed on both sides.
 - [ ] In the *Terminal*, a command with a lot of output (e.g. `Get-ChildItem C:\ -Recurse`) does not disconnect the
@@ -95,6 +96,8 @@ For each Linux desktop in the matrix (GNOME on Wayland and on X11, KDE, arm64 if
 - [ ] Logged-on X11 and Wayland desktops: picture and input (on Wayland the desktop asks the first time).
 - [ ] Nobody logged on: an X11 login screen (LightDM, SDDM, GDM without Wayland) can be seen and used. GDM's Wayland
   login screen cannot be reached – that is known and documented.
+- [ ] Log out of the X11 desktop during a session, several times: the picture changes to the login screen, and the service keeps
+  running (`systemctl status` shows no restart).
 - [ ] Root terminal with the *Admin shell* permission.
 - [ ] Removing the package removes the service.
 

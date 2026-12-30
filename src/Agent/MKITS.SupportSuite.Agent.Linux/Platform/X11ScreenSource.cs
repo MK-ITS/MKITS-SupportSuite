@@ -45,6 +45,11 @@ internal sealed class X11ScreenSource(X11Display display, bool sharedMemory = tr
     {
         lock (display.Gate)
         {
+            if (display.IsBroken)
+            {
+                return [];
+            }
+
             var monitors = new List<MonitorDescriptor>();
             nint list = 0;
             try
@@ -70,6 +75,11 @@ internal sealed class X11ScreenSource(X11Display display, bool sharedMemory = tr
                 {
                     X11Native.XRRFreeMonitors(list);
                 }
+            }
+
+            if (display.IsBroken)
+            {
+                return []; // lost during the request: not "a screen without XRandR"
             }
 
             if (monitors.Count == 0)

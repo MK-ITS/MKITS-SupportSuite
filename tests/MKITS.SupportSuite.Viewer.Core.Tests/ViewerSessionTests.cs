@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Net.WebSockets;
+using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Common.Transport;
 using MKITS.SupportSuite.Common.Viewer;
@@ -90,6 +91,84 @@ public sealed class ViewerSessionTests
 
         await session.DisposeAsync();
         await session.DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // the handshake hangs: the server would refuse an EndSession in the middle of it
+    public async Task EndAsync_WithoutAConfirmation_ReportsTheConnectionLost(bool authenticated)
+    {
+        // A dead connection nobody has noticed yet: "End session" did nothing for up to 90 seconds.
+        var ack = new Frame { HelloAck = new HelloAck() };
+        using var socket = authenticated
+            ? new SilentSocket(ack, new Frame { AuthResult = new AuthResult { Ok = true, PeerId = "v1" } })
+            : new SilentSocket(ack);
+        await using var session = new ViewerSession(Link, new SilentConnector(socket), new NoEvents(), "linux");
+        var run = session.RunAsync(CancellationToken.None);
+        await socket.AllDelivered.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await session.EndAsync(CancellationToken.None).WaitAsync(ViewerSession.EndTimeout + TimeSpan.FromSeconds(10));
+
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(ViewerErrors.ConnectionLost, result.ErrorCode);
+        Assert.Null(result.EndReason);
+        Assert.Equal(authenticated, socket.Sent.Any(f => f.BodyCase == Frame.BodyOneofCase.EndSession));
+    }
+
+    private sealed class SilentConnector(WebSocket socket) : IWebSocketConnector
+    {
+        public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) => Task.FromResult(socket);
+    }
+
+    /// <summary>Delivers its frames, then takes everything and answers nothing.</summary>
+    private sealed class SilentSocket(params Frame[] frames) : WebSocket
+    {
+        private readonly TaskCompletionSource _allDelivered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly CancellationTokenSource _aborted = new();
+        private int _received;
+
+        /// <summary>The viewer handled every frame and waits for the next one.</summary>
+        public Task AllDelivered => _allDelivered.Task;
+
+        public System.Collections.Concurrent.ConcurrentQueue<Frame> Sent { get; } = new();
+
+        public override WebSocketCloseStatus? CloseStatus => null;
+
+        public override string? CloseStatusDescription => null;
+
+        public override WebSocketState State => _aborted.IsCancellationRequested ? WebSocketState.Aborted : WebSocketState.Open;
+
+        public override string? SubProtocol => null;
+
+        public override void Abort() => _aborted.Cancel();
+
+        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public override void Dispose()
+        {
+        }
+
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
+        {
+            Sent.Enqueue(Frame.Parser.ParseFrom(buffer.AsSpan()));
+            return Task.CompletedTask;
+        }
+
+        public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
+        {
+            if (_received == frames.Length)
+            {
+                _allDelivered.TrySetResult();
+                using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _aborted.Token);
+                await Task.Delay(Timeout.Infinite, either.Token);
+            }
+
+            var bytes = FrameCodec.Encode(frames[_received++]);
+            bytes.CopyTo(buffer.AsSpan());
+            return new WebSocketReceiveResult(bytes.Length, WebSocketMessageType.Binary, endOfMessage: true);
+        }
     }
 
     private sealed class FailingConnector : IWebSocketConnector

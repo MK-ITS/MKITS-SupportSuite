@@ -24,6 +24,11 @@ internal sealed class X11InputInjector(X11Display display) : IInputInjector
     {
         lock (display.Gate)
         {
+            if (display.IsBroken)
+            {
+                return; // the X server is gone (see X11Display.IsBroken)
+            }
+
             _ = X11Native.XTestFakeMotionEvent(display.Handle, -1, x, y, 0);
             _ = X11Native.XFlush(display.Handle);
         }
@@ -47,6 +52,11 @@ internal sealed class X11InputInjector(X11Display display) : IInputInjector
 
         lock (display.Gate)
         {
+            if (display.IsBroken)
+            {
+                return; // the X server is gone (see X11Display.IsBroken)
+            }
+
             _ = X11Native.XTestFakeButtonEvent(display.Handle, x11Button, down, 0);
             _ = X11Native.XFlush(display.Handle);
         }
@@ -57,6 +67,11 @@ internal sealed class X11InputInjector(X11Display display) : IInputInjector
     {
         lock (display.Gate)
         {
+            if (display.IsBroken)
+            {
+                return; // the X server is gone (see X11Display.IsBroken)
+            }
+
             Click(deltaY > 0 ? 4u : 5u, Math.Abs(deltaY));
             Click(deltaX > 0 ? 7u : 6u, Math.Abs(deltaX));
             _ = X11Native.XFlush(display.Handle);
@@ -75,6 +90,11 @@ internal sealed class X11InputInjector(X11Display display) : IInputInjector
 
         lock (display.Gate)
         {
+            if (display.IsBroken)
+            {
+                return; // the X server is gone (see X11Display.IsBroken)
+            }
+
             _ = X11Native.XTestFakeKeyEvent(display.Handle, (uint)(evdev + EvdevOffset), down, 0);
             _ = X11Native.XFlush(display.Handle);
         }
@@ -85,9 +105,18 @@ internal sealed class X11InputInjector(X11Display display) : IInputInjector
         ArgumentNullException.ThrowIfNull(text);
         lock (display.Gate)
         {
+            if (display.IsBroken)
+            {
+                return; // the X server is gone (see X11Display.IsBroken)
+            }
+
             foreach (var rune in text.EnumerateRunes())
             {
                 TypeKeysym(KeysymFor(rune));
+                if (display.IsBroken)
+                {
+                    return; // the user logged out during a long text: the rest would overflow Xlib's request buffer
+                }
             }
 
             _ = X11Native.XFlush(display.Handle);
@@ -139,16 +168,26 @@ internal sealed class X11InputInjector(X11Display display) : IInputInjector
     private void TypeKeysym(nuint keysym)
     {
         var keycode = SpareKeycode();
-        if (keycode < 0)
+        if (keycode < 0 || display.IsBroken)
         {
             return;
         }
 
         _ = X11Native.XChangeKeyboardMapping(display.Handle, keycode, 2, [keysym, keysym], 1);
         _ = X11Native.XSync(display.Handle, 0);
+        if (display.IsBroken)
+        {
+            return; // noticed by the round trip
+        }
+
         _ = X11Native.XTestFakeKeyEvent(display.Handle, (uint)keycode, true, 0);
         _ = X11Native.XTestFakeKeyEvent(display.Handle, (uint)keycode, false, 0);
         _ = X11Native.XSync(display.Handle, 0);
+        if (display.IsBroken)
+        {
+            return;
+        }
+
         _ = X11Native.XChangeKeyboardMapping(display.Handle, keycode, 2, [0, 0], 1);
         _ = X11Native.XSync(display.Handle, 0);
     }
