@@ -4,6 +4,7 @@
 @using System.Security.Claims
 @using MKITS.SupportSuite.Server.Features.IpBans
 @inject IpBanService BanService
+@inject ClientConnectionInfo Client
 
 <PageTitle>@L["IpBans_Title"]</PageTitle>
 
@@ -13,8 +14,10 @@
             <StepUpPrompt @ref="_stepUp" />
             <h1>@L["IpBans_Title"]</h1>
             <p>@L["IpBans_Intro"]</p>
-            <StatusMessage Kind="success" Text="@_message" />
-            <StatusMessage Kind="error" Text="@_error" />
+            <div class="page-status">
+                <StatusMessage Kind="success" Text="@_message" />
+                <StatusMessage Kind="error" Text="@_error" />
+            </div>
 
             <h2>@L["IpBans_Active"]</h2>
             @if (_total > 0 || !string.IsNullOrWhiteSpace(_search))
@@ -51,7 +54,7 @@
                         {
                             <tr>
                                 <td><code>@ban.Network</code></td>
-                                <td>@ban.Reason</td>
+                                <td>@IpBanReasons.Describe(ban.Reason, L)</td>
                                 <td>@Format(ban.CreatedAt)</td>
                                 <td>@(ban.ExpiresAt is { } expires ? Format(expires) : L["IpBans_Permanent"])</td>
                                 <td><button type="button" class="secondary" @onclick="() => LiftAsync(ban.Id)">@L["IpBans_Action_Lift"]</button></td>
@@ -67,10 +70,10 @@
                 <InputText id="ban-network" @bind-Value="_newBan.Network" placeholder="203.0.113.7 / 203.0.113.0/24" required />
 
                 <label for="ban-reason">@L["IpBans_Column_Reason"]</label>
-                <InputText id="ban-reason" @bind-Value="_newBan.Reason" />
+                <InputText id="ban-reason" @bind-Value="_newBan.Reason" maxlength="200" />
 
                 <label for="ban-days">@L["IpBans_DurationDays"]</label>
-                <InputNumber id="ban-days" @bind-Value="_newBan.Days" min="0" />
+                <InputNumber id="ban-days" @bind-Value="_newBan.Days" min="0" max="@MaxDays" />
 
                 <button type="submit">@L["IpBans_CreateSubmit"]</button>
             </EditForm>
@@ -101,7 +104,7 @@
                             <td>@(entry.ListType == IpListType.Allow ? L["IpBans_List_Allow"] : L["IpBans_List_Deny"])</td>
                             <td><code>@entry.Network</code></td>
                             <td>@entry.Comment</td>
-                            <td><button type="button" class="secondary" @onclick="() => RemoveEntryAsync(entry.Id)">@L["IpBans_Action_Remove"]</button></td>
+                            <td><button type="button" class="secondary" @onclick="() => RemoveEntryAsync(entry)">@L["IpBans_Action_Remove"]</button></td>
                         </tr>
                     }
                 </tbody>
@@ -118,7 +121,7 @@
                 <InputText id="entry-network" @bind-Value="_newEntry.Network" placeholder="192.0.2.0/24" required />
 
                 <label for="entry-comment">@L["IpBans_Column_Comment"]</label>
-                <InputText id="entry-comment" @bind-Value="_newEntry.Comment" />
+                <InputText id="entry-comment" @bind-Value="_newEntry.Comment" maxlength="200" />
 
                 <button type="submit">@L["IpBans_AddEntry"]</button>
             </EditForm>
@@ -129,6 +132,9 @@
 @code {
     /// <summary>Most bans shown at once: after an attack there can be thousands (search finds the others).</summary>
     private const int MaxShown = 200;
+
+    /// <summary>Longest ban with an end; anything longer is meant as permanent (0).</summary>
+    private const int MaxDays = 3650;
 
     private IReadOnlyList<IpBan> _bans = [];
     private int _total;
@@ -154,9 +160,22 @@
 
     private async Task CreateBanAsync()
     {
-        if (!IpNetworks.TryParseNetwork(_newBan.Network?.Trim() ?? string.Empty, out _))
+        if (!IpNetworks.TryParseNetwork(_newBan.Network?.Trim() ?? string.Empty, out var network))
         {
             ShowError("IpBans_Error_InvalidNetwork");
+            return;
+        }
+
+        if (_newBan.Days is < 0 or > MaxDays)
+        {
+            _message = null;
+            _error = L["IpBans_Error_Duration", MaxDays]; // never "permanent" because of a typing error
+            return;
+        }
+
+        if (BanService.LocksOut(Client.RemoteIp, network, IpListChange.Ban))
+        {
+            ShowError("IpBans_Error_OwnAddress");
             return;
         }
 
@@ -182,6 +201,14 @@
 
     private async Task AddEntryAsync()
     {
+        if (_newEntry.ListType == IpListType.Deny
+            && IpNetworks.TryParseNetwork(_newEntry.Network?.Trim() ?? string.Empty, out var network)
+            && BanService.LocksOut(Client.RemoteIp, network, IpListChange.Deny))
+        {
+            ShowError("IpBans_Error_OwnAddress");
+            return;
+        }
+
         if (!await _stepUp.ConfirmAsync())
         {
             return;
@@ -198,14 +225,22 @@
         await DoneAsync();
     }
 
-    private async Task RemoveEntryAsync(Guid entryId)
+    private async Task RemoveEntryAsync(IpListEntry entry)
     {
+        if (entry.ListType == IpListType.Allow
+            && IpNetworks.TryParseNetwork(entry.Network, out var network)
+            && BanService.LocksOut(Client.RemoteIp, network, IpListChange.RemoveAllow))
+        {
+            ShowError("IpBans_Error_OwnAddress");
+            return;
+        }
+
         if (!await _stepUp.ConfirmAsync())
         {
             return;
         }
 
-        await BanService.RemoveListEntryAsync(entryId, _actorId);
+        await BanService.RemoveListEntryAsync(entry.Id, _actorId);
         await DoneAsync();
     }
 
@@ -224,7 +259,7 @@
 
     private Task SearchAsync() => LoadBansAsync();
 
-    private async Task LoadBansAsync() => (_bans, _total) = await BanService.FindActiveBansAsync(_search, MaxShown);
+    private async Task LoadBansAsync() => (_bans, _total) = await BanService.FindActiveBansAsync(_search, MaxShown, IpBanReasons.Matching(_search, L));
 
     private async Task ReloadAsync()
     {

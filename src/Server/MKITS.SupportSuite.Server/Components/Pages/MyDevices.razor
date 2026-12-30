@@ -10,11 +10,17 @@
 @inject DeviceService DeviceService
 @inject DeviceSessionLauncher Launcher
 @inject SessionHub Hub
-@inject IAuthorizationService AuthorizationService
+@inject UserAccessReader Access
 @inject NavigationManager Navigation
 
 <PageTitle>@L["MyDevices_Title"]</PageTitle>
 
+@if (_access is { IsSupporter: false })
+{
+<AccessLost />
+}
+else
+{
 <section class="card wide">
     <h1>@L["MyDevices_Title"]</h1>
     <p>@L["MyDevices_Intro"]</p>
@@ -27,12 +33,18 @@
         <button type="button" class="secondary" @onclick="ReloadAsync">@L["Sessions_Refresh"]</button>
     </div>
 
-    @if (Visible.Count == 0)
+    @{ var visible = Visible; }
+    @if (visible.Count == 0)
     {
         <p class="hint">@L["MyDevices_None"]</p>
     }
     else
     {
+        @if (visible.Count > DeviceListFilter.MaxShown)
+        {
+            <p class="hint">@L["Devices_Shown", DeviceListFilter.MaxShown, visible.Count]</p>
+        }
+
         <table class="table">
             <thead>
                 <tr>
@@ -45,7 +57,7 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach (var device in Visible)
+                @foreach (var device in visible.Take(DeviceListFilter.MaxShown))
                 {
                     var online = Hub.IsDeviceOnline(device.Id);
                     var inSession = Hub.GetDeviceSessionId(device.Id) is not null;
@@ -82,11 +94,14 @@
         </table>
     }
 </section>
+}
 
 @code {
     private IReadOnlyList<DeviceSummary> _devices = [];
-    private Guid _userId;
-    private bool _isAdmin;
+    private ClaimsPrincipal _principal = new();
+
+    /// <summary>What the user may do now; read again before every reload and action.</summary>
+    private UserAccess? _access;
     private bool _busy;
     private bool _onlineOnly;
     private string? _filter;
@@ -104,13 +119,15 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var user = (await AuthenticationState).User;
-        _ = Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out _userId);
-        _isAdmin = (await AuthorizationService.AuthorizeAsync(user, Policies.Admin)).Succeeded;
+        _principal = (await AuthenticationState).User;
         await ReloadAsync();
     }
 
-    private async Task ReloadAsync() => _devices = await DeviceService.ListDevicesAsync(_userId, _isAdmin);
+    private async Task ReloadAsync()
+    {
+        _access = await Access.GetAsync(_principal);
+        _devices = _access.IsSupporter ? await DeviceService.ListDevicesAsync(_access.UserId, _access.IsAdmin) : [];
+    }
 
     private readonly PeriodicRefresh _refresh;
 
@@ -137,7 +154,14 @@
         _busy = true;
         try
         {
-            var (sessionId, errorKey) = await Launcher.OpenAsync(_userId, _isAdmin, deviceId, record);
+            _access = await Access.GetAsync(_principal);
+            if (!_access.IsSupporter)
+            {
+                _devices = [];
+                return;
+            }
+
+            var (sessionId, errorKey) = await Launcher.OpenAsync(_access.UserId, _access.IsAdmin, deviceId, record);
             if (sessionId is { } id)
             {
                 Navigation.NavigateTo(inApp ? $"/sessions/{id}/app" : $"/sessions/{id}/view", forceLoad: true);

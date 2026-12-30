@@ -153,7 +153,11 @@ public sealed class IpBanServiceTests : IDisposable
         Assert.Equal("192.0.2.0/24", Assert.Single((await _service.FindActiveBansAsync("192.0.2.77", 10)).Bans).Network);
         Assert.Equal("198.51.100.7/32", Assert.Single((await _service.FindActiveBansAsync("::ffff:198.51.100.7", 10)).Bans).Network);
 
-        // Other text: network or reason.
+        // The beginning of an address is text, not the address 198.51.0.100.
+        Assert.Equal(30, (await _service.FindActiveBansAsync("198.51.100", 10)).Total);
+
+        // Other text: network, reason, or the reason's text on the page.
+        Assert.Equal(1, (await _service.FindActiveBansAsync("wrong session code", 10, ["auto:session_code"])).Total);
         Assert.Equal("192.0.2.0/24", Assert.Single((await _service.FindActiveBansAsync("PRINTER", 10)).Bans).Network);
         Assert.Equal(30, (await _service.FindActiveBansAsync("198.51.100.", 10)).Total);
         Assert.Equal(0, (await _service.FindActiveBansAsync("%", 10)).Total); // taken literally, not as a wildcard
@@ -235,6 +239,38 @@ public sealed class IpBanServiceTests : IDisposable
         Assert.True(await _service.LiftBanAsync(ban.Id, admin));
         Assert.True(_service.IsAllowed(Attacker));
         Assert.False(await _service.LiftBanAsync(ban.Id, admin));
+    }
+
+    [Fact]
+    public async Task LiftBan_LiftsEveryActiveBanOfTheNetwork()
+    {
+        var automatic = await _service.CreateBanAsync("203.0.113.7", "auto:login", TimeSpan.FromDays(7), createdByUserId: null);
+        await _service.CreateBanAsync("203.0.113.7/32", "manual", null, Guid.NewGuid());
+        await _service.CreateBanAsync("203.0.113.0/24", "manual", null, Guid.NewGuid());
+
+        Assert.True(await _service.LiftBanAsync(automatic.Id, Guid.NewGuid()));
+
+        Assert.Equal("203.0.113.0/24", Assert.Single(await _service.GetActiveBansAsync()).Network); // another network: stays
+    }
+
+    [Fact]
+    public async Task LocksOut_ChangesThatWouldBlockTheOwnAddress()
+    {
+        var office = System.Net.IPNetwork.Parse("203.0.113.0/24");
+        var elsewhere = System.Net.IPNetwork.Parse("198.51.100.0/24");
+
+        Assert.True(_service.LocksOut(Attacker, office, IpListChange.Ban));
+        Assert.True(_service.LocksOut(Attacker, office, IpListChange.Deny));
+        Assert.False(_service.LocksOut(Attacker, elsewhere, IpListChange.Ban));
+        Assert.False(_service.LocksOut(null, office, IpListChange.Ban)); // unknown address: nothing to compare
+
+        // On the allow list a ban has no effect – but then removing the entry would lock out.
+        Assert.Null(await _service.AddListEntryAsync("203.0.113.7", IpListType.Allow, null, Guid.NewGuid()));
+        Assert.False(_service.LocksOut(Attacker, office, IpListChange.Ban));
+        Assert.False(_service.LocksOut(Attacker, System.Net.IPNetwork.Parse("203.0.113.7/32"), IpListChange.RemoveAllow));
+        Assert.Null(await _service.AddListEntryAsync("203.0.113.0/24", IpListType.Deny, null, Guid.NewGuid()));
+        Assert.True(_service.LocksOut(Attacker, System.Net.IPNetwork.Parse("203.0.113.7/32"), IpListChange.RemoveAllow));
+        Assert.True(_service.IsAllowed(Attacker)); // asking changes nothing
     }
 
     [Fact]

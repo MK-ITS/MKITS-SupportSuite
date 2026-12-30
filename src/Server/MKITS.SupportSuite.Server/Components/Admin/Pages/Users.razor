@@ -11,8 +11,10 @@
         <section class="card wide">
             <StepUpPrompt @ref="_stepUp" />
             <h1>@L["Users_Title"]</h1>
-            <StatusMessage Kind="success" Text="@_message" />
-            <StatusMessage Kind="error" Errors="@_errors" />
+            <div class="page-status">
+                <StatusMessage Kind="success" Text="@_message" />
+                <StatusMessage Kind="error" Errors="@_errors" />
+            </div>
 
             <table class="table">
                 <thead>
@@ -70,7 +72,7 @@
                 <InputText id="new-email" type="email" @bind-Value="_newUser.Email" required />
 
                 <label for="new-displayname">@L["Field_DisplayName"]</label>
-                <InputText id="new-displayname" @bind-Value="_newUser.DisplayName" />
+                <InputText id="new-displayname" @bind-Value="_newUser.DisplayName" maxlength="100" />
 
                 <label for="new-role">@L["Field_Role"]</label>
                 <InputSelect id="new-role" @bind-Value="_newUser.Role">

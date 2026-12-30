@@ -119,7 +119,7 @@
   <data name="Nav_Audit" xml:space="preserve"><value>Audit-Log</value></data>
   <data name="Nav_Settings" xml:space="preserve"><value>Einstellungen</value></data>
   <data name="IpBans_Title" xml:space="preserve"><value>IP-Sperren und Listen</value></data>
-  <data name="IpBans_Intro" xml:space="preserve"><value>Netze werden nach wiederholten fehlgeschlagenen Anmeldungen, Setup-Tokens oder Sitzungscodes automatisch gesperrt. Gesperrte Clients erhalten nur ein 403.</value></data>
+  <data name="IpBans_Intro" xml:space="preserve"><value>Netze werden nach wiederholten fehlgeschlagenen Anmeldungen, Setup-Tokens oder Sitzungscodes automatisch gesperrt. Hinter einer gesperrten Adresse ist nur zu sehen, dass der Zugriff gesperrt ist.</value></data>
   <data name="IpBans_Active" xml:space="preserve"><value>Aktive Sperren</value></data>
   <data name="IpBans_NoBans" xml:space="preserve"><value>Keine aktiven Sperren.</value></data>
   <data name="Blocked_Title" xml:space="preserve"><value>Zugriff gesperrt</value></data>
@@ -502,6 +502,20 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Devices_FilterStatus_All" xml:space="preserve"><value>Alle</value></data>
   <data name="Devices_FilterCount" xml:space="preserve"><value>{0} von {1}</value></data>
   <data name="Devices_NoMatch" xml:space="preserve"><value>Kein Gerät passt zur Suche.</value></data>
+  <data name="AccessLost_Text" xml:space="preserve"><value>Ihre Anmeldung oder Ihre Berechtigungen haben sich geändert, oder Sie haben sich in einem anderen Tab abgemeldet. Bitte laden Sie die Seite neu.</value></data>
+  <data name="Devices_Action_Rename" xml:space="preserve"><value>Umbenennen</value></data>
+  <data name="Devices_Shown" xml:space="preserve"><value>Es werden die ersten {0} von {1} Geräten angezeigt – die übrigen finden Sie über die Suche.</value></data>
+  <data name="Groups_Action_DeleteConfirm" xml:space="preserve"><value>Gruppe mit ihren Berechtigungen und Tokens wirklich löschen?</value></data>
+  <data name="IpBans_Error_OwnAddress" xml:space="preserve"><value>Damit würden Sie die Adresse sperren, von der aus Sie selbst arbeiten – von dort könnte sich niemand mehr anmelden. Es wurde nichts geändert.</value></data>
+  <data name="IpBans_Error_Duration" xml:space="preserve"><value>Geben Sie eine Dauer zwischen 0 (dauerhaft) und {0} Tagen ein.</value></data>
+  <data name="IpBans_Reason_login" xml:space="preserve"><value>Automatisch: falscher Benutzername oder falsches Passwort</value></data>
+  <data name="IpBans_Reason_two_factor" xml:space="preserve"><value>Automatisch: falscher Zwei-Faktor-Code</value></data>
+  <data name="IpBans_Reason_session_code" xml:space="preserve"><value>Automatisch: falscher Sitzungscode</value></data>
+  <data name="IpBans_Reason_enrollment_token" xml:space="preserve"><value>Automatisch: unbekanntes Registrierungstoken</value></data>
+  <data name="IpBans_Reason_viewer_ticket" xml:space="preserve"><value>Automatisch: ungültiges Viewer-Ticket</value></data>
+  <data name="IpBans_Reason_device_signature" xml:space="preserve"><value>Automatisch: ungültige Gerätesignatur</value></data>
+  <data name="IpBans_Reason_setup_token" xml:space="preserve"><value>Automatisch: falsches Setup-Token</value></data>
+  <data name="IpBans_Reason_step_up" xml:space="preserve"><value>Automatisch: falscher Code beim Bestätigen einer Admin-Änderung</value></data>
   <data name="Mail_DeviceAwaitingApproval_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Gerät {0} wartet auf Freigabe</value></data>
   <data name="Mail_DeviceAwaitingApproval_Body" xml:space="preserve"><value>Das Gerät {0} hat sich in der Gruppe {1} registriert und wartet auf Ihre Freigabe.
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 
@@ -29,23 +31,51 @@ public static class IpNetworks
             : new System.Net.IPNetwork(Mask(normalized, ipv6PrefixLength), ipv6PrefixLength);
     }
 
-    /// <summary>Parses CIDR notation; a plain address is accepted as a single-host network.</summary>
+    /// <summary>
+    /// Parses CIDR notation; a plain address is accepted as a single-host network. An address inside the network
+    /// (<c>192.0.2.7/24</c>) stands for the network (<c>192.0.2.0/24</c>).
+    /// </summary>
     public static bool TryParseNetwork(string value, out System.Net.IPNetwork network)
     {
-        if (System.Net.IPNetwork.TryParse(value, out network))
+        network = default;
+        var slash = value.IndexOf('/', StringComparison.Ordinal);
+        if (!TryParseAddress(slash < 0 ? value : value[..slash], out var address))
         {
-            return true;
+            return false;
         }
 
-        if (IPAddress.TryParse(value, out var address))
+        var bits = address.GetAddressBytes().Length * 8;
+        var prefix = bits;
+        if (slash >= 0 && (!int.TryParse(value.AsSpan(slash + 1), NumberStyles.None, CultureInfo.InvariantCulture, out prefix) || prefix > bits))
         {
-            var normalized = Normalize(address);
-            network = new System.Net.IPNetwork(normalized, normalized.AddressFamily == AddressFamily.InterNetwork ? 32 : 128);
-            return true;
+            return false;
         }
 
-        return false;
+        if (address.IsIPv4MappedToIPv6)
+        {
+            if (prefix < 96)
+            {
+                return false; // clients are compared as IPv4 addresses: this network would never match one
+            }
+
+            address = address.MapToIPv4();
+            prefix -= 96;
+        }
+
+        network = new System.Net.IPNetwork(Mask(address, prefix), prefix);
+        return true;
     }
+
+    /// <summary>
+    /// A complete address. <see cref="IPAddress.TryParse(string, out IPAddress)"/> also accepts <c>10</c> (0.0.0.10),
+    /// <c>192.168.1</c> (192.168.0.1) and octal parts (<c>010.0.0.1</c> is 8.0.0.1) – as a ban or an allow-list entry that
+    /// would silently mean another computer.
+    /// </summary>
+    public static bool TryParseAddress(string value, [NotNullWhen(true)] out IPAddress? address) =>
+        IPAddress.TryParse(value, out address)
+        && (address.AddressFamily == AddressFamily.InterNetwork
+            ? string.Equals(address.ToString(), value, StringComparison.Ordinal)
+            : address.ScopeId == 0 && !value.Contains('[', StringComparison.Ordinal));
 
     /// <summary>Clears all bits after <paramref name="prefixLength"/>.</summary>
     internal static IPAddress Mask(IPAddress address, int prefixLength)

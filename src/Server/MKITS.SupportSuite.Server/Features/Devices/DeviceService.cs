@@ -13,6 +13,7 @@ using MKITS.SupportSuite.Server.Features.IpBans;
 using MKITS.SupportSuite.Server.Features.Notifications;
 using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
+using MKITS.SupportSuite.Server.Infrastructure.Localization;
 
 namespace MKITS.SupportSuite.Server.Features.Devices;
 
@@ -92,10 +93,10 @@ public sealed partial class DeviceService(
     public async Task<IReadOnlyList<GroupSummary>> ListGroupsAsync(CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        return await db.DeviceGroups.AsNoTracking()
-            .OrderBy(g => g.Name)
+        var groups = await db.DeviceGroups.AsNoTracking()
             .Select(g => new GroupSummary(g.Id, g.Name, g.Description, g.ConsentPolicy, g.RequireEnrollmentApproval, db.Devices.Count(d => d.GroupId == g.Id), g.RecordingPolicy))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return groups.OrderBy(g => g.Name, NameOrder.Comparer).ToList();
     }
 
     /// <summary>Creates a group. Returns the new id, or an error resource key.</summary>
@@ -492,7 +493,6 @@ public sealed partial class DeviceService(
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var rows = await db.Devices.AsNoTracking()
             .Join(db.DeviceGroups, d => d.GroupId, g => g.Id, (d, g) => new { Device = d, GroupName = g.Name, g.RecordingPolicy })
-            .OrderBy(r => r.GroupName).ThenBy(r => r.Device.Name)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         Dictionary<Guid, DevicePermissions> permissions = isAdmin
@@ -500,6 +500,7 @@ public sealed partial class DeviceService(
             : await db.GroupAccess.AsNoTracking().Where(p => p.UserId == userId)
                 .ToDictionaryAsync(p => p.GroupId, p => p.Permissions, cancellationToken).ConfigureAwait(false);
 
+        var order = NameOrder.Comparer;
         return rows
             .Select(r => (Row: r, Permissions: isAdmin ? DevicePermissions.All : permissions.GetValueOrDefault(r.Device.GroupId)))
             .Where(x => x.Permissions != DevicePermissions.None)
@@ -507,6 +508,7 @@ public sealed partial class DeviceService(
                 x.Row.Device.Id, x.Row.Device.Name, x.Row.Device.GroupId, x.Row.GroupName, x.Row.Device.Platform, x.Row.Device.OsName,
                 x.Row.Device.OsVersion, x.Row.Device.AgentVersion, x.Row.Device.Status, x.Row.Device.EnrolledAt, x.Row.Device.LastSeenAt,
                 x.Row.Device.LastIp, x.Permissions, x.Row.RecordingPolicy))
+            .OrderBy(d => d.GroupName, order).ThenBy(d => d.Name, order).ThenBy(d => d.Id)
             .ToList();
     }
 
@@ -625,10 +627,16 @@ public sealed partial class DeviceService(
         }
 
         var before = (device.Status, device.GroupId);
+        var previousName = device.Name;
         change(device);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await AuditAsync(auditType, actorId, "device", deviceId,
-            new() { ["name"] = device.Name, ["status"] = device.Status.ToString(), ["group"] = device.GroupId.ToString() }, cancellationToken).ConfigureAwait(false);
+        var details = new Dictionary<string, string?> { ["name"] = device.Name, ["status"] = device.Status.ToString(), ["group"] = device.GroupId.ToString() };
+        if (previousName != device.Name)
+        {
+            details["previousName"] = previousName;
+        }
+
+        await AuditAsync(auditType, actorId, "device", deviceId, details, cancellationToken).ConfigureAwait(false);
         if (before != (device.Status, device.GroupId))
         {
             DeviceChanged?.Invoke(this, new DeviceChangedEventArgs(deviceId));

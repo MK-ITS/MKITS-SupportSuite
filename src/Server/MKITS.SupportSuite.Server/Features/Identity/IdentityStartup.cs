@@ -9,7 +9,7 @@ namespace MKITS.SupportSuite.Server.Features.Identity;
 public static class IdentityStartup
 {
     /// <summary>
-    /// Creates the roles if missing, encrypts second factors stored by older versions and activates the setup token while no
+    /// Creates the roles if missing, encrypts second factors stored by older versions, loads logged-out logins and activates the setup token while no
     /// active Admin exists.
     /// </summary>
     public static async Task InitializeIdentityAsync(this WebApplication app)
@@ -27,6 +27,8 @@ public static class IdentityStartup
         }
 
         await ((MkitsUserStore)scope.ServiceProvider.GetRequiredService<IUserStore<MkitsUser>>()).ProtectExistingAsync().ConfigureAwait(false);
+
+        await app.Services.GetRequiredService<RevokedLogins>().LoadAsync().ConfigureAwait(false);
 
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
         var admins = await userManager.GetUsersInRoleAsync(Roles.Admin).ConfigureAwait(false);

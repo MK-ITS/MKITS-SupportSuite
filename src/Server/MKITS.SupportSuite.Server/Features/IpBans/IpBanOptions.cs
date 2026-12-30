@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
-using System.Net;
 using Microsoft.Extensions.Options;
 
 namespace MKITS.SupportSuite.Server.Features.IpBans;
@@ -65,7 +64,7 @@ public sealed class IpBanOptionsValidator : IValidateOptions<IpBanOptions>
         {
             foreach (var network in list)
             {
-                if (!System.Net.IPNetwork.TryParse(network, out _) && !IPAddress.TryParse(network, out _))
+                if (!IpNetworks.TryParseNetwork(network, out _))
                 {
                     failures.Add($"{IpBanOptions.SectionName}:{listName} contains an invalid network: '{network}'.");
                 }

@@ -18,10 +18,13 @@
             <StepUpPrompt @ref="_stepUp" />
             <h1>@L["Devices_Title"]</h1>
             <p>@L["Devices_Intro"]</p>
-            <StatusMessage Kind="success" Text="@_message" />
-            <StatusMessage Kind="error" Text="@_error" />
+            <div class="page-status">
+                <StatusMessage Kind="success" Text="@_message" />
+                <StatusMessage Kind="error" Text="@_error" />
+            </div>
 
             <h2>@L["Devices_List"]</h2>
+            @{ var visible = VisibleDevices; }
             @if (PendingCount > 0)
             {
                 <p class="alert alert-info" role="status">
@@ -47,16 +50,21 @@
                         <option value="@DeviceStatus.Active">@L["Devices_Status_Active"]</option>
                         <option value="@DeviceStatus.Disabled">@L["Devices_Status_Disabled"]</option>
                     </select>
-                    <span>@L["Devices_FilterCount", VisibleDevices.Count, _devices.Count]</span>
+                    <span>@L["Devices_FilterCount", visible.Count, _devices.Count]</span>
                 </div>
             }
 
-            @if (_devices.Count > 0 && VisibleDevices.Count == 0)
+            @if (_devices.Count > 0 && visible.Count == 0)
             {
                 <p>@L["Devices_NoMatch"]</p>
             }
             else if (_devices.Count > 0)
             {
+                @if (visible.Count > DeviceListFilter.MaxShown)
+                {
+                    <p class="hint">@L["Devices_Shown", DeviceListFilter.MaxShown, visible.Count]</p>
+                }
+
                 <table class="table">
                     <thead>
                         <tr>
@@ -69,10 +77,19 @@
                         </tr>
                     </thead>
                     <tbody @key="_formVersion">
-                        @foreach (var device in VisibleDevices)
+                        @foreach (var device in visible.Take(DeviceListFilter.MaxShown))
                         {
-                            <tr>
-                                <td>@device.Name</td>
+                            <tr @key="device.Id">
+                                <td>
+                                    @if (_renaming == device.Id)
+                                    {
+                                        <input aria-label="@L["Devices_Column_Name"]" @bind="_newName" maxlength="@DeviceService.MaxNameLength" />
+                                    }
+                                    else
+                                    {
+                                        @device.Name
+                                    }
+                                </td>
                                 <td>
                                     <select aria-label="@L["Devices_Column_Group"]" value="@device.GroupId" @onchange="e => MoveAsync(device, e.Value as string)">
                                         @foreach (var group in _groups)
@@ -85,6 +102,15 @@
                                 <td>@L["Devices_Status_" + device.Status]</td>
                                 <td>@(device.LastSeenAt?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? L["Common_Never"])<br /><small>@device.LastIp</small></td>
                                 <td class="actions">
+                                    @if (_renaming == device.Id)
+                                    {
+                                        <button type="button" @onclick="() => RenameAsync(device.Id)">@L["Common_Save"]</button>
+                                        <button type="button" class="secondary" @onclick="() => _renaming = null">@L["StepUp_Cancel"]</button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="secondary" @onclick="() => StartRename(device)">@L["Devices_Action_Rename"]</button>
+                                    }
                                     @if (device.Status == DeviceStatus.PendingApproval)
                                     {
                                         <button type="button" @onclick="() => RunAsync(() => DeviceService.ApproveAsync(_actorId, device.Id))">@L["Devices_Action_Approve"]</button>
@@ -152,7 +178,16 @@
                 </EditForm>
                 @if (_selected.DeviceCount == 0)
                 {
-                    <p><button type="button" class="danger" @onclick="DeleteGroupAsync">@L["Groups_Action_Delete"]</button></p>
+                    <p>
+                        @if (_confirmDeleteGroup)
+                        {
+                            <button type="button" class="danger" @onclick="DeleteGroupAsync">@L["Groups_Action_DeleteConfirm"]</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="secondary" @onclick="() => _confirmDeleteGroup = true">@L["Groups_Action_Delete"]</button>
+                        }
+                    </p>
                 }
 
                 <h3>@L["Groups_Permissions"]</h3>
@@ -284,6 +319,9 @@
     private GroupSummary? _selected;
     private CreatedToken? _createdToken;
     private Guid? _confirmRemove;
+    private bool _confirmDeleteGroup;
+    private Guid? _renaming;
+    private string? _newName;
     private StepUpPrompt _stepUp = default!;
     private int _formVersion;
     private Guid _actorId;
@@ -338,6 +376,7 @@
     private async Task SelectAsync(GroupSummary group)
     {
         _selected = group;
+        _confirmDeleteGroup = false;
         _createdToken = null;
         _edit = new GroupInput
         {
@@ -360,6 +399,7 @@
 
     private async Task DeleteGroupAsync()
     {
+        _confirmDeleteGroup = false;
         if (_selected is not null && await ConfirmAsync() && Done(await DeviceService.DeleteGroupAsync(_actorId, _selected.Id)))
         {
             _selected = null;
@@ -415,6 +455,21 @@
         if (Guid.TryParse(value, out var groupId) && groupId != device.GroupId && await ConfirmAsync()
             && Done(await DeviceService.MoveAsync(_actorId, device.Id, groupId)))
         {
+            await ReloadAsync();
+        }
+    }
+
+    private void StartRename(DeviceSummary device)
+    {
+        _renaming = device.Id;
+        _newName = device.Name;
+    }
+
+    private async Task RenameAsync(Guid deviceId)
+    {
+        if (await ConfirmAsync() && Done(await DeviceService.RenameAsync(_actorId, deviceId, _newName)))
+        {
+            _renaming = null;
             await ReloadAsync();
         }
     }

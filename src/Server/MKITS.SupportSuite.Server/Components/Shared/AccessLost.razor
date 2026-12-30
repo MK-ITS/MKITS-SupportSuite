@@ -1,0 +1,7 @@
+@* SPDX-License-Identifier: AGPL-3.0-only — Copyright (C) MK-ITSolutions and contributors *@
+@* Replaces the content of an open page whose user was logged out, disabled or lost permissions meanwhile. *@
+@inject NavigationManager Navigation
+<section class="card narrow" data-testid="access-lost">
+    <StatusMessage Kind="info" Text="@L["AccessLost_Text"]" />
+    <p><a class="button" href="@Navigation.Uri" data-enhance-nav="false">@L["Error_Reload"]</a></p>
+</section>

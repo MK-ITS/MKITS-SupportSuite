@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Options;
 using MKITS.SupportSuite.Server.Features.Identity;
+using MKITS.SupportSuite.Server.Features.IpBans;
 
 namespace MKITS.SupportSuite.Server.Features.Notifications;
 
@@ -19,9 +20,11 @@ namespace MKITS.SupportSuite.Server.Features.Notifications;
 /// </summary>
 public sealed record AdminNotification(string SubjectKey, string BodyKey, IReadOnlyList<string> Arguments, bool Limited = false)
 {
+    internal const string IpBannedBody = "Mail_IpBanned_Body";
+
     public static AdminNotification IpBanned(string network, string reason, DateTimeOffset? expiresAt) => new(
         "Mail_IpBanned_Subject",
-        "Mail_IpBanned_Body",
+        IpBannedBody,
         [network, reason, expiresAt?.ToString("u", CultureInfo.InvariantCulture) ?? "∞"],
         Limited: true);
 
@@ -197,7 +200,9 @@ public sealed partial class AdminNotificationDispatcher(
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(CultureCookie.IsSupported(admin.UiCulture) ? admin.UiCulture! : "en");
-            var args = notification.Arguments.Cast<object>().ToArray();
+            var args = notification.Arguments
+                .Select(object (string argument) => notification.BodyKey == AdminNotification.IpBannedBody ? IpBanReasons.Describe(argument, localizer) : argument)
+                .ToArray();
             return new EmailMessage(admin.Email!, localizer[notification.SubjectKey, args], localizer[notification.BodyKey, args]);
         }
         finally
