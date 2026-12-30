@@ -253,7 +253,10 @@ function start(): void {
         break;
       case "clipboardText":
         lastRemoteClipboard = payload.body.value.text;
-        remoteClipboard.hidden = false;
+        if (remoteClipboard.hidden) {
+          remoteClipboard.hidden = false;
+          addChat("✓", t("Viewer_ClipboardReceived")); // the button appeared without a word (the desktop viewer says it)
+        }
         break;
       default:
         break;
