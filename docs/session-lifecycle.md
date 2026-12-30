@@ -85,7 +85,10 @@ A session ends when:
 - consent is denied or times out;
 - the suspension grace period expires;
 - the maximum session duration (default **8 h**) is reached;
-- an Admin disables the device, group or user involved.
+- an Admin disables the device, group or user involved;
+- a client used up the code but did not get into the session: its connection broke at that moment (`connection_lost`), or the session must be recorded and the client is too old for it (`client_outdated`).
+
+An end always closes the connections, also if the database cannot store it at that moment (busy, disk full): the relay repeats storing it every few seconds. The same goes for withdrawn access and disabled devices. An end requested by a peer is carried out even if that peer disconnects immediately afterwards.
 
 On end, the ad-hoc client removes its temporary service (if elevated) and exits; permanent agents return to idle presence.
 

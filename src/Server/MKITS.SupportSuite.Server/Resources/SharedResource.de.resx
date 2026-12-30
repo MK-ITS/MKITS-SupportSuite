@@ -377,6 +377,7 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Devices_Error_NotAllowed" xml:space="preserve"><value>Sie haben keinen Zugriff auf dieses Gerät.</value></data>
   <data name="Devices_Error_Offline" xml:space="preserve"><value>Das Gerät ist nicht online.</value></data>
   <data name="Sessions_EndReason_device_disabled" xml:space="preserve"><value>Gerät deaktiviert oder entfernt</value></data>
+  <data name="Sessions_EndReason_client_outdated" xml:space="preserve"><value>der Client des Kunden ist zu alt für die Aufzeichnung – bitte neu herunterladen lassen</value></data>
   <data name="Devices_Title" xml:space="preserve"><value>Dauerhafte Geräte</value></data>
   <data name="Devices_Intro" xml:space="preserve"><value>Dauerhafte Geräte sind Computer mit installiertem Agent. Sie werden mit einem Registrierungstoken in eine Gruppe aufgenommen; Supporter erhalten Zugriff pro Gruppe.</value></data>
   <data name="Devices_List" xml:space="preserve"><value>Geräte</value></data>

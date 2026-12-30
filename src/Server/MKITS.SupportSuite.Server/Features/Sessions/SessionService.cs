@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
@@ -37,7 +38,7 @@ public enum CodeCheckResult
 }
 
 /// <summary>Result of <see cref="SessionService.RedeemCodeAsync"/>. <see cref="ErrorCode"/> is one of <see cref="ErrorCodes"/>.</summary>
-public sealed record RedeemResult(Guid? SessionId, string? ErrorCode, string? OperatorName = null);
+public sealed record RedeemResult(Guid? SessionId, string? ErrorCode, string? OperatorName = null, bool Recorded = false);
 
 /// <summary>Machine data reported by an ad-hoc agent (shown to the supporter).</summary>
 public sealed record AgentInfo(string? MachineName, IPAddress? Address);
@@ -89,6 +90,11 @@ public sealed class SessionService(
     private static readonly TimeSpan CodeMemory = TimeSpan.FromDays(1);
 
     private const int MaxLabelLength = 200;
+
+    /// <summary>Ended, but not stored yet (the database failed): nobody may join such a session any more.</summary>
+    private readonly ConcurrentDictionary<Guid, PendingEnd> _pendingEnds = new();
+
+    private sealed record PendingEnd(Guid SessionId, string Reason, long BytesRelayed, AuditActorType ActorType, string? ActorId);
 
     /// <summary>
     /// Raised after a session ended, so live connections can be closed (the relay subscribes).
@@ -242,7 +248,10 @@ public sealed class SessionService(
         var machineName = DisplayText.Clean(agent.MachineName, 100); // reported by the customer's client: shown to supporters
         var ip = agent.Address is null ? null : IpNetworks.Normalize(agent.Address).ToString();
 
+        // Everything that is only read comes before the code is used up.
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var ownerName = await db.Users.Where(u => u.Id == lookup.OwnerUserId)
+            .Select(u => u.DisplayName).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         var updated = await db.Sessions
             .Where(s => s.Id == sessionId && s.Status == SessionStatus.WaitingForAgent && s.CodeHash != null && s.CodeExpiresAt > now)
             .ExecuteUpdateAsync(
@@ -266,16 +275,22 @@ public sealed class SessionService(
             });
         }
 
-        var ownerName = await db.Users.Where(u => u.Id == lookup.OwnerUserId)
-            .Select(u => u.DisplayName).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await auditLog.WriteAsync(new AuditEntry(
+                AuditEventTypes.SessionAgentConnected, AuditActorType.Guest, Ip: ip,
+                TargetType: "session", TargetId: sessionId.ToString(),
+                Details: new Dictionary<string, string?> { ["machine"] = machineName }),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Nobody can use the code any more, and no client is in the session: it must not wait for a supporter.
+            await EndReliablyAsync(sessionId, SessionEndReasons.ConnectionLost).ConfigureAwait(false);
+            throw;
+        }
 
-        await auditLog.WriteAsync(new AuditEntry(
-            AuditEventTypes.SessionAgentConnected, AuditActorType.Guest, Ip: ip,
-            TargetType: "session", TargetId: sessionId.ToString(),
-            Details: new Dictionary<string, string?> { ["machine"] = machineName }),
-            cancellationToken).ConfigureAwait(false);
-
-        return new RedeemResult(sessionId, null, ownerName);
+        return new RedeemResult(sessionId, null, ownerName, lookup.Recorded);
     }
 
     /// <summary>
@@ -293,10 +308,21 @@ public sealed class SessionService(
 
         var reason = session.Status == SessionStatus.WaitingForAgent ? SessionEndReasons.Revoked : SessionEndReasons.EndedBySupporter;
         MarkEnded(session, reason, timeProvider.GetUtcNow());
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (DatabaseErrors.IsDatabaseProblem(ex))
+        {
+            // Allowed and wanted: the connections close now, storing is repeated (Entity Framework logged the error).
+            _pendingEnds.TryAdd(session.Id, new PendingEnd(session.Id, reason, session.BytesRelayed, AuditActorType.User, actorUserId.ToString()));
+            OnEnded(session);
+            return true;
+        }
 
-        await WriteEndedAsync(session, AuditActorType.User, actorUserId.ToString(), cancellationToken).ConfigureAwait(false);
+        // Live connections are closed first: a failing audit entry must not keep a session running that is stored as ended.
         OnEnded(session);
+        await WriteEndedAsync(session, AuditActorType.User, actorUserId.ToString(), cancellationToken).ConfigureAwait(false);
         return true;
     }
 
@@ -321,9 +347,46 @@ public sealed class SessionService(
         MarkEnded(session, reason, timeProvider.GetUtcNow());
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        await WriteEndedAsync(session, actorType, actorId, cancellationToken).ConfigureAwait(false);
         OnEnded(session);
+        await WriteEndedAsync(session, actorType, actorId, cancellationToken).ConfigureAwait(false);
         return true;
+    }
+
+    /// <summary>
+    /// Like <see cref="EndBySystemAsync"/>, but the end is not lost if the database fails: it is kept and stored by
+    /// <see cref="StorePendingEndsAsync"/>. Returns the problem in that case (for the log), otherwise <c>null</c>.
+    /// </summary>
+    public async Task<Exception?> EndReliablyAsync(
+        Guid sessionId, string reason, long bytesRelayed = 0, AuditActorType actorType = AuditActorType.System, string? actorId = null)
+    {
+        try
+        {
+            await EndBySystemAsync(sessionId, reason, bytesRelayed, actorType, actorId, CancellationToken.None).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex) when (DatabaseErrors.IsDatabaseProblem(ex))
+        {
+            _pendingEnds.TryAdd(sessionId, new PendingEnd(sessionId, reason, bytesRelayed, actorType, actorId));
+            return ex;
+        }
+    }
+
+    /// <summary>Stores the ends the database refused before. Called with every tick of the relay.</summary>
+    public async Task StorePendingEndsAsync()
+    {
+        foreach (var end in _pendingEnds.Values)
+        {
+            try
+            {
+                await EndBySystemAsync(end.SessionId, end.Reason, end.BytesRelayed, end.ActorType, end.ActorId, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (DatabaseErrors.IsDatabaseProblem(ex))
+            {
+                return; // still not available (logged when it happened first): next time
+            }
+
+            _pendingEnds.TryRemove(end.SessionId, out _);
+        }
     }
 
     /// <summary>
@@ -352,10 +415,11 @@ public sealed class SessionService(
     public async Task<SessionFacts?> GetFactsAsync(Guid sessionId, CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        return await db.Sessions.AsNoTracking()
+        var facts = await db.Sessions.AsNoTracking()
             .Where(s => s.Id == sessionId)
             .Select(s => new SessionFacts(s.Id, s.Kind, s.Status, s.OwnerUserId, s.AgentMachineName, s.DeviceId, s.Recorded, s.CustomerLabel, s.CreatedAt))
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        return facts is not null && _pendingEnds.ContainsKey(sessionId) ? facts with { Status = SessionStatus.Ended } : facts;
     }
 
     /// <summary>Display name of a user (shown to the customer), or <c>null</c> if the user is unknown or disabled.</summary>
@@ -466,10 +530,11 @@ public sealed class SessionService(
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
+        // All of them before the first audit entry: they are stored as ended, so no later pass would find them again.
+        due.ForEach(OnEnded);
         foreach (var session in due)
         {
             await WriteEndedAsync(session, AuditActorType.System, null, cancellationToken).ConfigureAwait(false);
-            OnEnded(session);
         }
 
         return due.Count;
@@ -517,12 +582,12 @@ public sealed class SessionService(
         return new string(digits);
     }
 
-    private async Task<(CodeCheckResult Result, Guid? SessionId, Guid OwnerUserId)> LookupAsync(string? input, CancellationToken cancellationToken)
+    private async Task<(CodeCheckResult Result, Guid? SessionId, Guid OwnerUserId, bool Recorded)> LookupAsync(string? input, CancellationToken cancellationToken)
     {
         var code = SessionCodeFormat.Normalize(input);
         if (code is null || code.Length != options.CurrentValue.CodeLength)
         {
-            return (CodeCheckResult.Invalid, null, Guid.Empty);
+            return (CodeCheckResult.Invalid, null, Guid.Empty, false);
         }
 
         var hash = ComputeCodeHash(code);
@@ -534,16 +599,20 @@ public sealed class SessionService(
         var match = await db.Sessions.AsNoTracking()
             .Where(s => s.CodeHash == hash && (s.Status != SessionStatus.Ended || s.EndedAt > endedSince))
             .OrderByDescending(s => s.CreatedAt)
-            .Select(s => new { s.Id, s.Status, s.EndReason, s.CodeExpiresAt, s.OwnerUserId })
+            .Select(s => new { s.Id, s.Status, s.EndReason, s.CodeExpiresAt, s.OwnerUserId, s.Recorded })
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
         if (match is null)
         {
-            return (CodeCheckResult.Invalid, null, Guid.Empty);
+            return (CodeCheckResult.Invalid, null, Guid.Empty, false);
         }
 
         CodeCheckResult result;
-        if (match.Status == SessionStatus.WaitingForAgent)
+        if (_pendingEnds.ContainsKey(match.Id))
+        {
+            result = CodeCheckResult.Used; // ended a moment ago; not "invalid", which would count towards an IP ban
+        }
+        else if (match.Status == SessionStatus.WaitingForAgent)
         {
             result = match.CodeExpiresAt > now ? CodeCheckResult.Valid : CodeCheckResult.Expired;
         }
@@ -552,7 +621,7 @@ public sealed class SessionService(
             result = match.EndReason == SessionEndReasons.CodeExpired ? CodeCheckResult.Expired : CodeCheckResult.Used;
         }
 
-        return (result, match.Id, match.OwnerUserId);
+        return (result, match.Id, match.OwnerUserId, match.Recorded);
     }
 
     private void OnEnded(SupportSession session) =>
@@ -589,8 +658,5 @@ public sealed class SessionService(
             cancellationToken);
     }
 
-    private static string? NormalizeLabel(string? label) => Truncate(string.IsNullOrWhiteSpace(label) ? null : label.Trim(), MaxLabelLength);
-
-    private static string? Truncate(string? value, int maxLength) =>
-        value is null || value.Length <= maxLength ? value : value[..maxLength];
+    private static string? NormalizeLabel(string? label) => DisplayText.Clean(label, MaxLabelLength);
 }

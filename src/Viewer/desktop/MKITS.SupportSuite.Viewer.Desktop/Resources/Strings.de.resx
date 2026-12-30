@@ -77,6 +77,7 @@ Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Se
   <data name="Sessions_EndReason_max_duration" xml:space="preserve"><value>Höchstdauer erreicht</value></data>
   <data name="Sessions_EndReason_server_restart" xml:space="preserve"><value>Server neu gestartet</value></data>
   <data name="Sessions_EndReason_device_disabled" xml:space="preserve"><value>Gerät deaktiviert oder entfernt</value></data>
+  <data name="Sessions_EndReason_client_outdated" xml:space="preserve"><value>der Client des Kunden ist zu alt für die Aufzeichnung – bitte neu herunterladen lassen</value></data>
   <data name="Viewer_ClipboardSend" xml:space="preserve"><value>Zwischenablage senden</value></data>
   <data name="Viewer_ClipboardCopy" xml:space="preserve"><value>Zwischenablage des Kunden kopieren</value></data>
   <data name="Viewer_ClipboardReceived" xml:space="preserve"><value>Die Zwischenablage des Kunden ist angekommen; „Zwischenablage des Kunden kopieren“ übernimmt sie in Ihre.</value></data>

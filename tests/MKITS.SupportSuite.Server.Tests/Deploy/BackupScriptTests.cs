@@ -71,6 +71,39 @@ public sealed class BackupScriptTests : IDisposable
     }
 
     [LinuxFact]
+    public async Task Backup_EndedByASignal_StillStartsTheServer_AndLeavesNoPartialFile()
+    {
+        var (exitCode, _) = await RunAsync(fake: "FAKE_TERMINATED");
+
+        Assert.Equal(143, exitCode);
+        Assert.Empty(Directory.GetFiles(_backups));
+        Assert.Equal(StopAndStart, await ComposeCallsAsync());
+    }
+
+    [LinuxFact]
+    public async Task Backup_WhoseCleanUpFails_StillStartsTheServer()
+    {
+        var (exitCode, _) = await RunAsync(fake: "FAKE_UNDELETABLE"); // "rm -f" of the partial file fails: it is a folder
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Equal(StopAndStart, await ComposeCallsAsync());
+    }
+
+    [LinuxFact]
+    public async Task Backup_DeletesPartialFilesOfAnInterruptedBackup()
+    {
+        var old = Path.Combine(_backups, "mkits-data-2026-01-01_000000.tar.gz.partial");
+        await File.WriteAllTextAsync(old, "half");
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-1));
+
+        var (exitCode, _) = await RunAsync();
+
+        Assert.Equal(0, exitCode);
+        Assert.False(File.Exists(old));
+        Assert.Single(Directory.GetFiles(_backups));
+    }
+
+    [LinuxFact]
     public async Task Backup_WithoutRoom_OrWithoutTheRealVolume_WritesAndDeletesNothing()
     {
         await File.WriteAllTextAsync(Path.Combine(_backups, "mkits-data-2026-01-01_000000.tar.gz"), "good");
@@ -118,7 +151,9 @@ public sealed class BackupScriptTests : IDisposable
             "  *'test -f /data/mkits.db'*) [ -n \"${FAKE_NO_DB:-}\" ] && exit 1; exit 0 ;;",
             "  *'du -sk'*) if [ -n \"${FAKE_HUGE:-}\" ]; then printf '999999999999\\t/data\\n'; else printf '10\\t/data\\n'; fi; exit 0 ;;",
             "  *'tar czf'*) [ -n \"${FAKE_TAR_FAIL:-}\" ] && exit 1",
+            "    [ -n \"${FAKE_TERMINATED:-}\" ] && kill -TERM \"$PPID\"",
             "    name=$(echo \"$*\" | sed 's/.*tar czf \\/backup\\/\\([^ ]*\\) .*/\\1/')",
+            $"    [ -n \"${{FAKE_UNDELETABLE:-}}\" ] && mkdir '{_backups}/'\"$name\" && exit 1",
             $"    echo data > '{_backups}/'\"$name\"; exit 0 ;;",
             "esac",
             "exit 9",

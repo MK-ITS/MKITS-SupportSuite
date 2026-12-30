@@ -8,6 +8,7 @@ using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Server.Features.Devices;
 using MKITS.SupportSuite.Server.Features.IpBans;
+using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Features.Sessions;
 using MKITS.SupportSuite.Server.Infrastructure.Monitoring;
 
@@ -156,7 +157,24 @@ public sealed partial class RelayConnectionHandler(
             return Fail(peer, result.ErrorCode ?? ErrorCodes.CodeInvalid, "code rejected");
         }
 
-        return await hub.AttachAgentAsync(peer, sessionId, result.OperatorName, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await hub.AttachAgentAsync(peer, sessionId, result.OperatorName, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // The code is used up now. If the client did not get into the session (it cannot record, or its connection
+            // broke at this moment), nobody can any more: without an end, the supporter would wait for it for hours.
+            if (!hub.IsInSession(peer))
+            {
+                var canRecord = peer.Capabilities.Contains(RecordingSetup.Capability);
+                var reason = result.Recorded && !canRecord ? SessionEndReasons.ClientOutdated : SessionEndReasons.ConnectionLost;
+                if (await sessions.EndReliablyAsync(sessionId, reason).ConfigureAwait(false) is { } problem)
+                {
+                    LogEndNotStored(logger, problem, sessionId);
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -284,6 +302,9 @@ public sealed partial class RelayConnectionHandler(
         peer.Complete();
         return false;
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The end of session {SessionId}, whose client did not get in, could not be stored; storing is repeated")]
+    private static partial void LogEndNotStored(ILogger logger, Exception exception, Guid sessionId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Closing {Role} connection: malformed frame")]
     private static partial void LogMalformed(ILogger logger, PeerRole role);
