@@ -103,6 +103,8 @@ describe("RemoteTerminals", () => {
     expect(splitInput("")).toEqual([]);
     expect(splitInput("abc", 2)).toEqual(["ab", "c"]);
     expect(splitInput("a😀b", 2)).toEqual(["a", "😀", "b"]);
+    expect(() => splitInput("abc", 0)).toThrow(RangeError);
+    expect(() => splitInput("abc", 1.5)).toThrow(RangeError);
     expect(splitInput("😀😀", 1)).toEqual(["\ud83d", "\ude00", "\ud83d", "\ude00"]); // a piece of one unit cannot hold a pair
   });
 

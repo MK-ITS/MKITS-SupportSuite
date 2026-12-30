@@ -29,6 +29,9 @@ export const SHELL_INPUT_CHUNK = 16 * 1024;
 
 /** Splits terminal input into pieces of at most `max` code units, never between the two halves of a surrogate pair. */
 export function splitInput(data: string, max = SHELL_INPUT_CHUNK): string[] {
+  if (!Number.isInteger(max) || max < 1) {
+    throw new RangeError("splitInput: max must be a positive integer"); // 0 would never advance
+  }
   const pieces: string[] = [];
   let start = 0;
   while (start < data.length) {
