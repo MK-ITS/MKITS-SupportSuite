@@ -19,8 +19,8 @@ Firefox or Safari). Sign in at your server's address, e.g. `https://support.exam
 5. **Compare the security code** shown in the viewer's top bar with the one in the customer's window, at least when the
    case is sensitive. If the codes are the same, the connection is end-to-end encrypted between the two of you – not
    even the server can read along. If they differ, end the session.
-6. When you are done, click **End session**. The customer can also end it at any time; the client then closes and
-   leaves nothing installed.
+6. When you are done, click **End session** and, to confirm, **Really end?** within five seconds (the same in the
+   session list). The customer can also end it at any time; the client then closes and leaves nothing installed.
 
 Several supporters can join the same session; the customer sees everybody who is connected.
 

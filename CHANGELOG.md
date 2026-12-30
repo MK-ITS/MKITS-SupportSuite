@@ -151,6 +151,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   also navigated the browser viewer away from the session.
 - Text of more than about 16,000 characters pasted into a terminal reaches the shell: it went out as one message above
   the agent's 64 KiB limit and was dropped without a word. It is now sent in pieces.
+- *End session* asks for a second click (*Really end?*, five seconds) in both viewers and in the session list: a click by
+  mistake ended the session for the customer too, and an ad-hoc code cannot be used again. Revoking an unused code
+  stays a single click.
 
 ### Windows client and agent
 
