@@ -16,8 +16,9 @@ Sie brauchen ein Benutzerkonto auf dem Server Ihrer Organisation (legt Ihr Admin
 3. Der Kunde öffnet die Startseite Ihres Servers, gibt den Code ein und startet das Support-Programm (siehe
    [Anleitung für Kunden](customer.md)). Das Programm zeigt Ihren Namen und die Adresse Ihres Servers und fragt den
    Kunden um Zustimmung.
-4. Klicken Sie unter **Sitzungen** neben der Sitzung auf **Öffnen**; der Viewer öffnet sich in einem neuen Tab.
-   Sobald der Kunde zugestimmt hat, sehen Sie den Bildschirm.
+4. Klicken Sie unter **Sitzungen** neben der Sitzung auf **Öffnen**; der Viewer öffnet sich in einem neuen Tab
+   (benannt nach Ihrer Notiz oder dem Computer des Kunden). Die Liste aktualisiert sich selbst, Sie sehen also, wenn
+   sich der Kunde verbindet. Sobald der Kunde zugestimmt hat, sehen Sie den Bildschirm.
 5. **Vergleichen Sie den Sicherheitscode** in der oberen Leiste des Viewers mit dem im Fenster des Kunden – zumindest,
    wenn es um Sensibles geht. Sind beide gleich, ist die Verbindung zwischen Ihnen beiden Ende-zu-Ende verschlüsselt –
    nicht einmal der Server kann mitlesen. Weichen sie ab, beenden Sie die Sitzung.
@@ -43,7 +44,10 @@ Mehrere Supporter können derselben Sitzung beitreten; der Kunde sieht alle, die
 | **Terminal** | Eine Kommandozeile auf dem entfernten Computer (PowerShell unter Windows, die Login-Shell unter Linux) mit den Rechten des angemeldeten Benutzers. Mehrere Terminals sind möglich. Unter Windows braucht es Windows 10 1809 / Server 2019 oder neuer; unter Windows Server 2016 meldet das Terminal *Die Shell konnte nicht gestartet werden*. |
 | **Admin-Terminal** | Eine Kommandozeile mit Administratorrechten – SYSTEM unter Windows, root unter Linux. Siehe unten. |
 
-Bildqualität und *1:1* merkt sich der Viewer in Ihrem Browser.
+Bildqualität und *1:1* merkt sich der Viewer in Ihrem Browser. Liegt sein Tab im Hintergrund, sendet der entfernte
+Computer nur ein Bild pro Sekunde (das schont die Verbindung des Kunden); im Vordergrund geht es sofort wieder mit
+voller Bildrate weiter. Eine Sitzung endet nach der maximalen Dauer des Servers (8 Stunden, sofern Ihr Administrator
+nichts anderes eingestellt hat); der Viewer warnt 15, 5 und 1 Minute vorher im Chat.
 
 ### Administratorrechte
 

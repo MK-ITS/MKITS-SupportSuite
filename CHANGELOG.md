@@ -85,6 +85,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   mistakes used to block the customer's whole network for seven days.
 - A restart or update ends the running sessions as *server restarted* – agents and viewers see it at once instead of
   trying to reconnect, recordings are finalized, and the server stops within seconds instead of being killed.
+- *Sessions* and *My devices* follow changes by themselves (every 5 and 10 seconds): the supporter who gave out a code
+  sees the customer connect without pressing *Refresh*.
 - Web UI and all texts in English and German (a test checks that every text of the server, the agents and the desktop
   viewer exists in both, with the same placeholders).
 
@@ -154,6 +156,23 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - *End session* asks for a second click (*Really end?*, five seconds) in both viewers and in the session list: a click by
   mistake ended the session for the customer too, and an ad-hoc code cannot be used again. Revoking an unused code
   stays a single click.
+- **Full screen** in both viewers. In Chrome and Edge, all keys then go to the customer's computer – Alt+Tab, the
+  Windows key, Ctrl+W, Esc (hold Esc to leave). The browser viewer also offers *PrtScn* and shows the special keys in
+  the user's language (*Strg+Alt+Entf*).
+- Files can be dragged onto either viewer (up to ten at a time; folders are named as not sendable). A file or link
+  dropped on the browser viewer no longer opens in its place and ends the session.
+- While the viewer is in the background, its tab or window title counts the customer's chat messages and offered
+  files, e.g. *(2)*; the browser tab also names the session (customer label or computer name), so several sessions in
+  several tabs can be told apart.
+- Both viewers warn 15, 5 and 1 minutes before the server ends a session for its maximum duration, which used to happen
+  without a word.
+- While the browser tab is hidden or the desktop viewer is minimized, the customer's computer sends one frame a second
+  instead of up to 30; back in front, the full rate resumes with a fresh picture.
+- After a toolbar button (special keys, 1:1, full screen) the keyboard goes back to the remote screen: the next Enter
+  or Space no longer pressed the button again (another Ctrl+Alt+Del).
+- The browser viewer reconnects as soon as the network is back instead of after a wait of up to 15 seconds.
+- A clipboard held open by another program (Windows) is reported in the desktop viewer instead of failing silently;
+  copying the customer's clipboard confirms that it worked.
 
 ### Windows client and agent
 
@@ -190,6 +209,10 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 
 ### Both installed agents
 
+- Installed agents reconnect as soon as the computer's network changes (Wi-Fi joined, woken up) instead of after a
+  wait of up to a minute, so the device shows as online again within seconds.
+- A minimized session window comes back to the front when the supporter writes (installed agent on Windows, Linux),
+  as the ad-hoc Windows client already did.
 - An update download is given up only when it stalls (2 minutes without data, at most 2 hours in all), so a whole fleet
   downloading through a small uplink no longer fails and waits 6 hours.
 - A monitor larger than the H.264 encoder supports (Windows: e.g. a 5120×1440 ultrawide; Linux: openh264's limits) is

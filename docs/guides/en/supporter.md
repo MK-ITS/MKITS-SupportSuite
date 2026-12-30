@@ -15,7 +15,9 @@ Firefox or Safari). Sign in at your server's address, e.g. `https://support.exam
 3. The customer opens your server's start page, enters the code and starts the support client (see the
    [customer guide](customer.md)). The client shows your name and your server's address and asks the customer for
    consent.
-4. In **Sessions**, click **Open** next to the session; the viewer opens in a new tab. As soon as the customer has agreed, you see the screen.
+4. In **Sessions**, click **Open** next to the session; the viewer opens in a new tab (named after your note or the
+   customer's computer). The list updates itself, so you see the customer connect. As soon as the customer has
+   agreed, you see the screen.
 5. **Compare the security code** shown in the viewer's top bar with the one in the customer's window, at least when the
    case is sensitive. If the codes are the same, the connection is end-to-end encrypted between the two of you – not
    even the server can read along. If they differ, end the session.
@@ -40,7 +42,10 @@ Several supporters can join the same session; the customer sees everybody who is
 | **Terminal** | A command line on the remote computer (PowerShell on Windows, the login shell on Linux) with the rights of the logged-on user. Several terminals can be open. Windows needs Windows 10 1809 / Server 2019 or later for it; on Windows Server 2016 the terminal says *The shell could not be started*. |
 | **Admin terminal** | A command line with administrator rights – SYSTEM on Windows, root on Linux. See below. |
 
-The viewer remembers picture quality and *1:1* in your browser.
+The viewer remembers picture quality and *1:1* in your browser. While its tab is in the background, the remote computer
+sends only one picture a second (it saves the customer's connection); back in front, the full rate resumes at once.
+A session ends at the server's maximum duration (8 hours unless your administrator changed it); the viewer warns in
+the chat 15, 5 and 1 minutes before.
 
 ### Administrator rights
 
