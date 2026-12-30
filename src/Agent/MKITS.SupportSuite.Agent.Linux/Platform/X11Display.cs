@@ -43,7 +43,8 @@ internal sealed class X11Display : IDisposable
     public static int Errors => Volatile.Read(ref _errors);
 
     /// <summary>
-    /// The connection to the X server was lost (logout, X server restart). A broken display must not be used any more;
+    /// The connection to the X server was lost (logout, X server restart). A broken display must not be used any more
+    /// (Xlib no longer empties its request buffer, and the first request that does not fit crashes the process);
     /// open a new one. Only reported for displays opened with <see cref="OpenSurvivable"/>.
     /// </summary>
     public bool IsBroken => Volatile.Read(ref _broken) != 0;
@@ -55,7 +56,14 @@ internal sealed class X11Display : IDisposable
         {
             _ = ThreadsInitialized.Value;
             var handle = X11Native.XOpenDisplay(name);
-            return handle == 0 ? null : new X11Display(handle);
+            if (handle == 0)
+            {
+                return null;
+            }
+
+            var display = new X11Display(handle);
+            display.PrepareExtensions();
+            return display;
         }
         catch (DllNotFoundException)
         {
@@ -109,11 +117,52 @@ internal sealed class X11Display : IDisposable
                 return null;
             }
 
+            display.PrepareExtensions();
+            if (display.IsBroken)
+            {
+                display.Dispose();
+                return null;
+            }
+
             return display;
         }
         catch (DllNotFoundException)
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Lets the libraries ask the X server for their extensions now, while it answers. They do so at the first use, and
+    /// if the X server is gone by then, libX11 (up to at least 1.8.7) takes uninitialized memory for the answer:
+    /// <c>XQueryExtension</c> ignores the lost reply, the extension counts as present with random numbers, and libXext
+    /// writes to memory it has freed. That crashed the process now and then – e.g. with the first mouse movement of a
+    /// supporter after the user had logged out.
+    /// </summary>
+    private void PrepareExtensions()
+    {
+        lock (Gate)
+        {
+            Prepare(static handle => X11Native.XRRQueryExtension(handle, out _, out _));
+            Prepare(static handle => X11Native.XTestQueryExtension(handle, out _, out _, out _, out _));
+            Prepare(static handle => XShmNative.XShmQueryExtension(handle));
+        }
+
+        void Prepare(Func<nint, bool> query)
+        {
+            if (IsBroken)
+            {
+                return;
+            }
+
+            try
+            {
+                _ = query(Handle);
+            }
+            catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+            {
+                // not installed: whoever needs the extension does without it
+            }
         }
     }
 

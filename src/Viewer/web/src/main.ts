@@ -25,6 +25,8 @@ import { payloadFits, type SocketLike, ViewerSession } from "./session";
 
 /** Files offered from one drop at most; each one waits for the customer's answer. */
 const MAX_DROPPED_FILES = 10;
+/** How long a reconnect waits for its ticket before the attempt counts as failed. */
+const TICKET_TIMEOUT_MS = 15_000;
 
 type Texts = Record<string, string>;
 
@@ -100,6 +102,7 @@ function start(): void {
       closed: () => {
         files.reset();
         terminals.lost();
+        code.hidden = true; // belongs to the old keys; the next connection has its own
         if (root.dataset.status === "ENDED" || refused) {
           reconnector?.stop();
           root.dataset.status = "CLOSED";
@@ -312,9 +315,11 @@ function start(): void {
     });
   }
 
+  // The status changes when the server confirms. Without a connection the session ends after the reconnect, which is
+  // tried at once – not joined again, as if nobody had clicked.
   confirmTwice(element<HTMLButtonElement>("viewer-end"), t("Viewer_EndConfirm"), () => {
-    root.dataset.status = "ENDED";
     session.end();
+    reconnector?.nudge();
   });
 
   element<HTMLButtonElement>("viewer-clipboard-send").addEventListener("click", async () => {
@@ -472,7 +477,11 @@ function start(): void {
   const sessionId = root.dataset.sessionId ?? "";
   // The page's ticket is used up after the first connection: a reconnect asks the server for a fresh one.
   const fetchTicket = async (): Promise<TicketResult> => {
-    const response = await fetch(new URL("ticket", window.location.href), { credentials: "same-origin", cache: "no-store" });
+    const response = await fetch(new URL("ticket", window.location.href), {
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: AbortSignal.timeout(TICKET_TIMEOUT_MS), // a request that hangs would stop all further attempts
+    });
     if (response.redirected) {
       return "gone"; // signed out meanwhile: the login page answered
     }
@@ -492,7 +501,10 @@ function start(): void {
       setStatus(t("Viewer_Closed"));
     },
   );
-  window.addEventListener("online", () => reconnector?.nudge());
+  window.addEventListener("online", () => {
+    reconnector?.nudge();
+    session.probe(); // another network: the open connection is usually dead without the browser noticing
+  });
 
   // The server ends a session at its maximum duration; say so before, not only when it is over.
   if (root.dataset.endsInMs !== undefined) {

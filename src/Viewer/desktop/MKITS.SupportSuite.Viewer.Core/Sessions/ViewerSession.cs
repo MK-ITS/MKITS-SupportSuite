@@ -30,6 +30,9 @@ public sealed class ViewerSession : IAsyncDisposable
     /// <summary>End reason sent when the supporter ends the session.</summary>
     public const string EndedBySupporter = "ended_by_supporter";
 
+    /// <summary>How long the server may take to confirm the end of the session.</summary>
+    internal static readonly TimeSpan EndTimeout = TimeSpan.FromSeconds(8);
+
     private static readonly TimeSpan DisposeWait = TimeSpan.FromSeconds(5);
 
     private readonly ViewerLaunchLink _launch;
@@ -154,7 +157,11 @@ public sealed class ViewerSession : IAsyncDisposable
         }
     }
 
-    /// <summary>Ends the session for everyone (supporter action). The server confirms with the <c>Ended</c> state.</summary>
+    /// <summary>
+    /// Ends the session for everyone (supporter action). The server confirms with the <c>Ended</c> state; without that
+    /// within <see cref="EndTimeout"/> the connection is dead, and <see cref="RunAsync"/> reports it as lost instead of
+    /// showing a picture that no longer moves for up to a minute and a half.
+    /// </summary>
     public async Task EndAsync(CancellationToken cancellationToken)
     {
         if (_socket is not { } socket)
@@ -164,7 +171,17 @@ public sealed class ViewerSession : IAsyncDisposable
 
         try
         {
-            await socket.SendAsync(new Frame { EndSession = new EndSession { SessionId = _sessionId, Reason = EndedBySupporter } }, cancellationToken).ConfigureAwait(false);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(EndTimeout);
+            await socket.SendAsync(new Frame { EndSession = new EndSession { SessionId = _sessionId, Reason = EndedBySupporter } }, limit.Token).ConfigureAwait(false);
+            await _loopDone.Task.WaitAsync(limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                socket.Abort(); // not confirmed
+            }
         }
         catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException)
         {

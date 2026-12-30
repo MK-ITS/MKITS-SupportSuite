@@ -174,6 +174,12 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   disappearing – with it went the customer's messages, file offers and received files.
 - When the browser cannot decode the agent's H.264 after all (a profile or level its decoder lacks, or a broken
   hardware decoder), the viewer switches to JPEG after three failures instead of staying black.
+- *End session* while the connection is lost or dead ends the session after the reconnect; before, the viewer joined it again
+  as if nobody had clicked.
+- A refusal or the end of the session that arrives behind a few pictures is shown with its reason. Before, the viewer sometimes
+  took it for a lost connection and asked the customer again.
+- After a network switch the connection is checked at once (up to 90 seconds before), and an attempt to connect that hangs
+  is given up after 20 seconds instead of blocking the others.
 
 ### Desktop viewer
 
@@ -223,6 +229,7 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   not submit the form). On Windows customers, line breaks and tabs are typed as the Enter and Tab keys.
 - A clipboard held open by another program (Windows) is reported in the desktop viewer instead of failing silently;
   copying the customer's clipboard confirms that it worked.
+- *End session* on a dead connection reports it as lost after 8 seconds (up to 90 before), with *Open again*.
 
 ### Windows client and agent
 
@@ -256,6 +263,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   next question, instead of being swallowed by the old one while the new one waited unseen.
 - An exception no handler caught on the UI thread is logged and the program goes on (also in the desktop viewer); one on
   a background thread still ends the process.
+- When the user of an X11 desktop logs out, the installed agent no longer crashes now and then: it asks the X server for its
+  extensions right after connecting (libX11 works with random memory if the X server is gone by then), and it stops
+  typing a long text at once when the X server disappears.
 
 ### Both installed agents
 

@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { concat } from "../src/crypto";
 import { type Frame, FrameSchema, PeerRole, SessionStatus } from "../src/gen/mkits/v0/frame_pb";
 import { Channel, SessionPayloadSchema } from "../src/gen/mkits/v0/session_pb";
-import { channelFor, IDLE_TIMEOUT_MS, MAX_PAYLOAD_SIZE, payloadFits, type SocketLike, ViewerSession } from "../src/session";
+import { channelFor, CONNECT_TIMEOUT_MS, IDLE_TIMEOUT_MS, MAX_PAYLOAD_SIZE, payloadFits, PROBE_TIMEOUT_MS, type SocketLike, ViewerSession } from "../src/session";
 
 const { subtle } = globalThis.crypto;
 const enc = new TextEncoder();
@@ -188,6 +188,90 @@ describe("ViewerSession", () => {
     expect(errors).toEqual(["CONSENT_DENIED"]);
   });
 
+  it("hands over what arrived before the close, then reports the close", async () => {
+    // The server says why and closes at once. While earlier frames were still being handled, the close overtook the
+    // reason: the page reconnected although it was refused, and the customer was asked again.
+    const socket = new FakeSocket();
+    const events: string[] = [];
+    const session = new ViewerSession({ error: (code) => events.push(code), closed: () => events.push("closed") }, () => socket);
+    session.connect("wss://example.test/ws/viewer", "ticket", SESSION_ID);
+    socket.open();
+
+    socket.deliver({ body: { case: "sessionState", value: { sessionId: SESSION_ID, status: SessionStatus.ACTIVE } } }); // makes keys: takes a moment
+    socket.deliver({ body: { case: "error", value: { code: "CONSENT_DENIED" } } });
+    socket.close();
+
+    await until(() => events.length > 1);
+    expect(events).toEqual(["CONSENT_DENIED", "closed"]);
+  });
+
+  it("ends the session after the reconnect when the connection was lost", async () => {
+    const sockets = [new FakeSocket(), new FakeSocket()];
+    let opened = 0;
+    let closed = 0;
+    const session = new ViewerSession({ closed: () => closed++ }, () => sockets[opened++]!);
+    session.connect("wss://example.test/ws/viewer", "t1", SESSION_ID);
+    sockets[0]!.open();
+    sockets[0]!.close();
+    await until(() => closed > 0);
+
+    session.end(); // "End session" while reconnecting
+    session.connect("wss://example.test/ws/viewer", "t2", SESSION_ID);
+    sockets[1]!.open();
+    sockets[1]!.deliver({ body: { case: "authResult", value: { ok: true, peerId: "v2" } } });
+
+    await until(() => sockets[1]!.sent.length > 1);
+    expect(sockets[1]!.sent.map((f) => f.body.case)).toEqual(["hello", "endSession"]);
+  });
+
+  it("gives up a dead connection when it is asked to answer", () => {
+    vi.useFakeTimers();
+    try {
+      for (const ask of [(s: ViewerSession) => s.probe(), (s: ViewerSession) => s.end()]) {
+        for (const answers of [true, false]) {
+          const socket = new FakeSocket();
+          let closed = 0;
+          const session = new ViewerSession({ closed: () => closed++ }, () => socket);
+          session.connect("wss://example.test/ws/viewer", "ticket", SESSION_ID);
+          session.probe(); // still connecting: nothing to ask
+          socket.open();
+          socket.deliver({ body: { case: "helloAck", value: { heartbeatSeconds: 30 } } });
+          vi.advanceTimersByTime(1_000);
+
+          ask(session);
+          vi.advanceTimersByTime(1_000);
+          if (answers) {
+            socket.deliver({ body: { case: "pong", value: { timestampMs: 1n } } });
+          }
+          vi.advanceTimersByTime(PROBE_TIMEOUT_MS);
+
+          // The end needs its confirmation, not just any answer.
+          const ending = socket.sent.some((f) => f.body.case === "endSession");
+          expect(closed).toBe(answers && !ending ? 0 : 1);
+          session.close();
+        }
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives up a connection on which the server never says anything", () => {
+    vi.useFakeTimers();
+    try {
+      const socket = new FakeSocket();
+      let closed = 0;
+      const session = new ViewerSession({ closed: () => closed++ }, () => socket);
+      session.connect("wss://example.test/ws/viewer", "ticket", SESSION_ID);
+      vi.advanceTimersByTime(CONNECT_TIMEOUT_MS - 1_000);
+      expect(closed).toBe(0);
+      vi.advanceTimersByTime(10_000);
+      expect(closed).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("treats a silent connection as lost", () => {
     vi.useFakeTimers();
     try {
@@ -199,6 +283,7 @@ describe("ViewerSession", () => {
       session.connect("wss://example.test/ws/viewer", "t", SESSION_ID);
       socket.open();
 
+      socket.deliver({ body: { case: "helloAck", value: { heartbeatSeconds: 30 } } });
       vi.advanceTimersByTime(IDLE_TIMEOUT_MS / 2);
       socket.deliver({ body: { case: "ping", value: { timestampMs: 1n } } }); // still alive
       vi.advanceTimersByTime(IDLE_TIMEOUT_MS - 1_000);

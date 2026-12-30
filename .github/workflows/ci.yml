@@ -247,7 +247,7 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends xvfb libxtst6 libxrandr2 libjpeg-turbo-progs \
             dbus pipewire wireplumber gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-ugly gstreamer1.0-tools
 
-      # --blame names the test that was running if the test host crashes (seen twice on this runner, never elsewhere).
+      # --blame names the test that was running if the test host crashes (it did on a lost X server, mostly here).
       - name: Test
         run: dotnet test tests/MKITS.SupportSuite.Agent.Linux.Tests -c Release --blame --results-directory artifacts/arm64-tests
 
