@@ -57,6 +57,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   and encrypted to the server's recording key, player for Admins, retention (ADR-0031); the customer is told in the
   consent dialog and sees a banner for as long as the session is recorded, also on installed agents; installed Linux
   agents record screen stills on X11 and on Wayland (from the user's session).
+- Admin pages that stay open work with the current accounts: changes to a user who signed in meanwhile no longer fail
+  (a two-factor reset even reported success), and two Admins disabling each other from open pages can no longer leave
+  the server without an Admin.
 - The list of recordings names the customer and the supporter and shows the size of a running recording. A recording left
   open by a crash of the server is closed at the next start (marked *incomplete*) instead of being listed as running;
   deleting an earlier recording no longer stops the running one of the same session; a key file cut off by a full disk
