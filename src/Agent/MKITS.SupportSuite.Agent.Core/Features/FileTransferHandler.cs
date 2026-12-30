@@ -453,7 +453,15 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
 
             if (first == confirm)
             {
-                return (await confirm.ConfigureAwait(false), null); // the caller checks once more that the offer still stands
+                try
+                {
+                    return (await confirm.ConfigureAwait(false), null); // the caller checks once more that the offer still stands
+                }
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // The question could not be shown: decline, so the viewer does not wait for an answer that never comes.
+                    return (false, null);
+                }
             }
 
             return question.Task.IsCompleted ? (null, "cancelled")

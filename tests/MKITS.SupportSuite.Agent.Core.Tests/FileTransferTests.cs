@@ -170,6 +170,22 @@ public sealed class FileTransferTests : IDisposable
     }
 
     [Fact]
+    public async Task Receive_QuestionCannotBeShown_DeclinesAtOnce()
+    {
+        _ui.Pending = new TaskCompletionSource<bool>();
+        _ui.Pending.SetException(new InvalidOperationException("no window"));
+
+        await _handler.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = "t1", Name = "x.bin", Size = 100 } }, CancellationToken.None);
+
+        for (var i = 0; i < 200 && _context.Sent.IsEmpty; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.False(Assert.Single(_context.Sent).Payload.FileDecision.Accepted);
+    }
+
+    [Fact]
     public async Task Receive_ViewerWithdrawsTheOffer_LaterAcceptCreatesNoFile()
     {
         _ui.Pending = new TaskCompletionSource<bool>();
