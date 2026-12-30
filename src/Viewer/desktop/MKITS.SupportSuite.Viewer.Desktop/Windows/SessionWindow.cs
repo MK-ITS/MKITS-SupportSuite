@@ -902,6 +902,12 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             return;
         }
 
+        if (paths.Count > MaxDroppedFiles)
+        {
+            // Said first: the files are offered one after the other, each waiting for the customer.
+            AddChatLine(Ui.Get("App_Title"), Ui.Format("Viewer_FileTooMany", MaxDroppedFiles));
+        }
+
         foreach (var path in paths.Take(MaxDroppedFiles))
         {
             if (Volatile.Read(ref _disposed) != 0 || !_session.IsReady)
@@ -910,11 +916,6 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             }
 
             await SendPathAsync(path);
-        }
-
-        if (paths.Count > MaxDroppedFiles && Volatile.Read(ref _disposed) == 0)
-        {
-            AddChatLine(Ui.Get("App_Title"), Ui.Format("Viewer_FileTooMany", MaxDroppedFiles));
         }
     }
 

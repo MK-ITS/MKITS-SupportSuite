@@ -409,14 +409,15 @@ function start(): void {
     if (dropped.length === 0 || !ready()) {
       return;
     }
+    if (dropped.length > MAX_DROPPED_FILES) {
+      // Said first: the files are offered one after the other, each waiting for the customer.
+      addChat("⚠", formatText(t("Viewer_FileTooMany"), String(MAX_DROPPED_FILES)));
+    }
     for (const file of dropped.slice(0, MAX_DROPPED_FILES)) {
       if (!ready()) {
         break; // the connection went: the rest is not offered
       }
       await sendFile(file);
-    }
-    if (dropped.length > MAX_DROPPED_FILES) {
-      addChat("⚠", formatText(t("Viewer_FileTooMany"), String(MAX_DROPPED_FILES)));
     }
   });
 
