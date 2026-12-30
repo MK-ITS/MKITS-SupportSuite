@@ -224,6 +224,26 @@ describe("ViewerSession", () => {
     expect(sockets[1]!.sent.map((f) => f.body.case)).toEqual(["hello", "endSession"]);
   });
 
+  it("gives up a new connection that does not confirm the end either", async () => {
+    vi.useFakeTimers();
+    try {
+      const socket = new FakeSocket();
+      let closed = 0;
+      const session = new ViewerSession({ closed: () => closed++ }, () => socket);
+      session.end(); // not connected yet
+      session.connect("wss://example.test/ws/viewer", "t2", SESSION_ID);
+      socket.open();
+      socket.deliver({ body: { case: "authResult", value: { ok: true, peerId: "v2" } } });
+      await vi.advanceTimersByTimeAsync(PROBE_TIMEOUT_MS - 1);
+      expect(closed).toBe(0);
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(closed).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("gives up a dead connection when it is asked to answer", () => {
     vi.useFakeTimers();
     try {

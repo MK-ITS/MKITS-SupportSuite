@@ -175,9 +175,19 @@ internal sealed class X11InputInjector(X11Display display) : IInputInjector
 
         _ = X11Native.XChangeKeyboardMapping(display.Handle, keycode, 2, [keysym, keysym], 1);
         _ = X11Native.XSync(display.Handle, 0);
+        if (display.IsBroken)
+        {
+            return; // noticed by the round trip
+        }
+
         _ = X11Native.XTestFakeKeyEvent(display.Handle, (uint)keycode, true, 0);
         _ = X11Native.XTestFakeKeyEvent(display.Handle, (uint)keycode, false, 0);
         _ = X11Native.XSync(display.Handle, 0);
+        if (display.IsBroken)
+        {
+            return;
+        }
+
         _ = X11Native.XChangeKeyboardMapping(display.Handle, keycode, 2, [0, 0], 1);
         _ = X11Native.XSync(display.Handle, 0);
     }

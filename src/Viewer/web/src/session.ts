@@ -231,16 +231,20 @@ export class ViewerSession {
   end(): void {
     this.endRequested = true;
     this.sendEnd();
-    const socket = this.socket;
-    setTimeout(() => {
-      if (this.socket === socket && socket?.readyState === 1 && this.status !== SessionStatus.ENDED) {
-        this.lost(); // no confirmation: this connection is dead
-      }
-    }, PROBE_TIMEOUT_MS);
   }
 
+  /** Asks the server to end the session, if there is an open connection; one that does not confirm it is dead. */
   private sendEnd(): void {
+    const socket = this.socket;
+    if (!socket || socket.readyState !== 1) {
+      return; // sent after the reconnect
+    }
     this.sendFrame({ case: "endSession", value: { sessionId: this.sessionId, reason: "ended_by_supporter" } });
+    setTimeout(() => {
+      if (this.socket === socket && this.status !== SessionStatus.ENDED) {
+        this.lost();
+      }
+    }, PROBE_TIMEOUT_MS);
   }
 
   close(): void {
