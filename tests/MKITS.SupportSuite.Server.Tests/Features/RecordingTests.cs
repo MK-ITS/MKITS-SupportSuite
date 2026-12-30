@@ -229,12 +229,13 @@ public sealed class RecordingTests : IAsyncLifetime, IDisposable
         var sessionId = Guid.NewGuid();
         using var sealer = RecordingCrypto.Seal(sessionId.ToString(), key);
         await store.AppendAsync(sessionId, Chunk(sealer, sessionId, 100, header: true), CancellationToken.None);
-        await store.CompleteAsync(sessionId);
-        var recording = await WaitForEndedRecordingAsync(sessionId);
         var retention = _factory.Services.GetRequiredService<RecordingRetention>();
 
         Assert.Equal(0, await retention.DeleteExpiredAsync(CancellationToken.None));
         _time.Advance(TimeSpan.FromDays(31));
+        Assert.Equal(0, await retention.DeleteExpiredAsync(CancellationToken.None)); // still being written
+        await store.CompleteAsync(sessionId);
+        var recording = await WaitForEndedRecordingAsync(sessionId);
         Assert.Equal(1, await retention.DeleteExpiredAsync(CancellationToken.None));
 
         Assert.False(File.Exists(PathOf(recording)));
@@ -280,10 +281,78 @@ public sealed class RecordingTests : IAsyncLifetime, IDisposable
         Assert.Null(await library.ReadStillAsync(Guid.NewGuid(), 0));
         Assert.True(await AuditedAsync(AuditEventTypes.RecordingViewed));
 
-        Assert.True(await library.DeleteAsync(recording.Id, admin));
+        Assert.Equal(RecordingDeleteResult.Deleted, await library.DeleteAsync(recording.Id, admin));
         Assert.False(File.Exists(PathOf(recording)));
         Assert.Null(await library.ReadTimelineAsync(recording.Id, admin, null));
         Assert.Empty(await library.ListAsync());
+        Assert.Equal(RecordingDeleteResult.NotFound, await library.DeleteAsync(recording.Id, admin));
+    }
+
+    [Fact]
+    public async Task Library_DeletingAnEarlierRecording_LeavesTheRunningOneOfTheSessionAlone()
+    {
+        var store = _factory.Services.GetRequiredService<RecordingStore>();
+        var key = _factory.Services.GetRequiredService<RecordingKeyStore>().Current();
+        var library = _factory.Services.GetRequiredService<RecordingLibrary>();
+        var session = await CreateSessionAsync();
+        using var first = RecordingCrypto.Seal(session.SessionId.ToString(), key);
+        await store.AppendAsync(session.SessionId, Chunk(first, session.SessionId, 100, header: true), CancellationToken.None);
+        using var restarted = RecordingCrypto.Seal(session.SessionId.ToString(), key);
+        await store.AppendAsync(session.SessionId, Chunk(restarted, session.SessionId, 100, header: true), CancellationToken.None);
+
+        var recordings = await library.ListAsync();
+        var running = Assert.Single(recordings, r => r.IsRunning);
+        var earlier = Assert.Single(recordings, r => !r.IsRunning);
+        Assert.True(running.SizeBytes > 0); // the size so far, not 0 until the end
+        Assert.Equal(("recording test", "Sam Supporter"), (running.CustomerLabel, running.SupporterName));
+
+        Assert.Equal(RecordingDeleteResult.Running, await library.DeleteAsync(running.Recording.Id, Guid.NewGuid()));
+        Assert.Equal(RecordingDeleteResult.Deleted, await library.DeleteAsync(earlier.Recording.Id, Guid.NewGuid()));
+
+        Assert.Equal(RecordingAppendResult.Stored, await store.AppendAsync(session.SessionId, Chunk(restarted, session.SessionId, 100, header: false), CancellationToken.None));
+        await store.EndSessionAsync(session.SessionId);
+        Assert.False(Assert.Single(await library.ListAsync()).IsRunning);
+    }
+
+    [Fact]
+    public async Task Store_RecordingLeftOpenByACrash_IsClosedAtTheNextStart()
+    {
+        var sessionId = Guid.NewGuid();
+        var recording = new Recording
+        {
+            Id = Guid.NewGuid(),
+            SessionId = sessionId,
+            FileName = "crashed.mkrec",
+            KeyId = new string('a', 32),
+            CreatedAt = _time.GetUtcNow().AddHours(-1),
+            ExpiresAt = _time.GetUtcNow().AddDays(30),
+        };
+        var missing = new Recording
+        {
+            Id = Guid.NewGuid(),
+            SessionId = Guid.NewGuid(),
+            FileName = "gone.mkrec",
+            KeyId = recording.KeyId,
+            CreatedAt = recording.CreatedAt,
+            ExpiresAt = recording.ExpiresAt,
+        };
+        var content = new byte[1234];
+        await File.WriteAllBytesAsync(PathOf(recording), content);
+        await using (var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync())
+        {
+            db.Recordings.AddRange(recording, missing);
+            await db.SaveChangesAsync();
+        }
+
+        var store = _factory.Services.GetRequiredService<RecordingStore>();
+        Assert.Equal(2, await store.CloseInterruptedAsync());
+        Assert.Equal(0, await store.CloseInterruptedAsync());
+
+        var closed = await WaitForEndedRecordingAsync(sessionId);
+        Assert.Equal(content.Length, closed.SizeBytes);
+        Assert.True(closed.Truncated);
+        Assert.True(closed.EndedAt > closed.CreatedAt);
+        Assert.Equal(missing.CreatedAt, (await WaitForEndedRecordingAsync(missing.SessionId)).EndedAt);
     }
 
     [Theory]
@@ -318,6 +387,24 @@ public sealed class RecordingTests : IAsyncLifetime, IDisposable
             var file = Path.Combine(_factory.DataDirectory, "keys", "recording", current.KeyId + ".pem");
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(file));
         }
+    }
+
+    [Fact]
+    public void KeyStore_HalfWrittenKeyFile_DoesNotStopFurtherRecordings()
+    {
+        var folder = Path.Combine(_factory.DataDirectory, "keys", "recording");
+        Directory.CreateDirectory(folder);
+        var damaged = new string('b', 32);
+        File.WriteAllText(Path.Combine(folder, damaged + ".pem"), "-----BEGIN PRIVATE KEY-----\nMIGH");
+        File.WriteAllText(Path.Combine(folder, new string('c', 32) + ".pem"), string.Empty);
+        var data = _factory.Services.GetRequiredService<DataDirectory>();
+
+        var created = new RecordingKeyStore(data).Current();
+
+        Assert.NotEqual(damaged, created.KeyId);
+        Assert.Equal(created.KeyId, new RecordingKeyStore(data).Current().KeyId); // the good one is found again
+        Assert.Null(new RecordingKeyStore(data).Find(damaged));
+        Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
     }
 
     [Fact]

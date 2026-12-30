@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MKITS.SupportSuite.Common.Viewer;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.Identity;
+using MKITS.SupportSuite.Server.Features.Recordings;
 using MKITS.SupportSuite.Server.Features.Sessions;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
 using MKITS.SupportSuite.Server.Tests.TestSupport;
@@ -319,6 +320,25 @@ public sealed class AuthenticationFlowTests
 
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
         Assert.True(await db.AuditEvents.AnyAsync(e => e.EventType == AuditEventTypes.AuditExported));
+
+        // The recording player decrypts and audits a look once: in the interactive page, not already while prerendering.
+        var recording = new Recording
+        {
+            Id = Guid.NewGuid(),
+            SessionId = Guid.NewGuid(),
+            FileName = "prerender.mkrec",
+            KeyId = new string('a', 32),
+            CreatedAt = DateTimeOffset.UtcNow,
+            EndedAt = DateTimeOffset.UtcNow,
+            ExpiresAt = DateTimeOffset.UtcNow.AddDays(30),
+        };
+        await File.WriteAllBytesAsync(Path.Combine(factory.DataDirectory, "recordings", recording.FileName), new byte[1]);
+        db.Recordings.Add(recording);
+        await db.SaveChangesAsync();
+        using var player = await client.GetAsync(new Uri($"/admin/recordings/{recording.Id}", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.OK, player.StatusCode);
+        Assert.Contains("Decrypting", await player.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.False(await db.AuditEvents.AnyAsync(e => e.EventType == AuditEventTypes.RecordingViewed));
 
         // 7. "Open in the desktop viewer" (ADR-0032): a redirect to a mkits-viewer:// link with a fresh, redeemable ticket.
         var adminId = (await db.Users.SingleAsync(u => u.UserName == AdminUser)).Id;

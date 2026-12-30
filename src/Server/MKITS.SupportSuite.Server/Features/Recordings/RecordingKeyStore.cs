@@ -27,8 +27,10 @@ public sealed class RecordingKeyStore(DataDirectory dataDirectory)
             if (_current is null)
             {
                 Directory.CreateDirectory(Folder);
-                var newest = new DirectoryInfo(Folder).GetFiles("*.pem").OrderByDescending(f => f.CreationTimeUtc).FirstOrDefault();
-                using var key = newest is null ? Create() : Load(newest.FullName);
+                using var key = new DirectoryInfo(Folder).GetFiles("*.pem")
+                    .OrderByDescending(f => f.CreationTimeUtc)
+                    .Select(f => TryLoad(f.FullName))
+                    .FirstOrDefault(k => k is not null) ?? Create();
                 var publicKey = key.ExportSubjectPublicKeyInfo();
                 _current = (KeyId(publicKey), publicKey);
             }
@@ -37,7 +39,7 @@ public sealed class RecordingKeyStore(DataDirectory dataDirectory)
         }
     }
 
-    /// <summary>The private key with <paramref name="keyId"/> (for playback), or <c>null</c> if it is not here.</summary>
+    /// <summary>The private key with <paramref name="keyId"/> (for playback), or <c>null</c> if it is not here or damaged.</summary>
     public ECDiffieHellman? Find(string keyId)
     {
         if (!IsKeyId(keyId))
@@ -46,7 +48,7 @@ public sealed class RecordingKeyStore(DataDirectory dataDirectory)
         }
 
         var path = Path.Combine(Folder, keyId + ".pem");
-        return File.Exists(path) ? Load(path) : null;
+        return File.Exists(path) ? TryLoad(path) : null;
     }
 
     /// <summary>First 16 bytes of SHA-256 over the public key, hex.</summary>
@@ -55,26 +57,52 @@ public sealed class RecordingKeyStore(DataDirectory dataDirectory)
     internal static bool IsKeyId(string? value) =>
         value is { Length: 32 } && value.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
 
-    private static ECDiffieHellman Load(string path)
+    /// <summary>
+    /// The key in the file, or <c>null</c> if the file does not hold one (cut off by a full disk or a crash): such a file
+    /// must not stop every further recording. A file that cannot be read at all is an error, not a reason for a new key.
+    /// </summary>
+    private static ECDiffieHellman? TryLoad(string path)
     {
+        var pem = File.ReadAllText(path);
         var key = ECDiffieHellman.Create();
-        key.ImportFromPem(File.ReadAllText(path));
-        return key;
+        try
+        {
+            key.ImportFromPem(pem);
+            return key;
+        }
+        catch (Exception ex) when (ex is ArgumentException or CryptographicException)
+        {
+            key.Dispose();
+            return null;
+        }
     }
 
     private ECDiffieHellman Create()
     {
         var key = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         var path = Path.Combine(Folder, KeyId(key.ExportSubjectPublicKeyInfo()) + ".pem");
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+
+        // Written next to its place and moved there when complete: a full disk leaves no half key behind.
+        var temporary = path + ".tmp";
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
         if (!OperatingSystem.IsWindows())
         {
             options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         }
 
-        using (var writer = new StreamWriter(path, options))
+        try
         {
-            writer.Write(key.ExportPkcs8PrivateKeyPem());
+            using (var writer = new StreamWriter(temporary, options))
+            {
+                writer.Write(key.ExportPkcs8PrivateKeyPem());
+            }
+
+            File.Move(temporary, path);
+        }
+        catch
+        {
+            key.Dispose();
+            throw;
         }
 
         return key;

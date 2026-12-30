@@ -115,7 +115,7 @@ Online/offline is **not** stored – it is derived from the live connection regi
 | FileName | string | file in `/data/recordings` (`<id>.mkrec`: length-prefixed `RecordingData` chunks as the agent sent them, ADR-0031) |
 | SizeBytes | long | |
 | KeyId | string | recording key used (`/data/keys/recording/<KeyId>.pem`) |
-| Truncated | bool | the size limit was reached |
+| Truncated | bool | the end is missing: size limit, low disk space, a storage error or an unexpected stop of the server |
 | CreatedAt, EndedAt, ExpiresAt | DateTimeOffset | retention: deleted after `ExpiresAt` |
 
 ### AuditEvent *(append-only)*

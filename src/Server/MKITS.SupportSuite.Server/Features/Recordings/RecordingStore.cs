@@ -171,6 +171,47 @@ public sealed class RecordingStore(
         }
     }
 
+    /// <summary>The size so far of a recording that is being written, or <c>null</c> if it is not (any more).</summary>
+    public long? SizeWhileRunning(Recording recording)
+    {
+        ArgumentNullException.ThrowIfNull(recording);
+        return _writers.TryGetValue(recording.SessionId, out var writer) && writer.Id == recording.Id ? writer.Size : null;
+    }
+
+    /// <summary>
+    /// At the server's start, before agents connect: recordings a crash or power loss left open get the size and end their
+    /// files show and are marked as truncated (the end is missing). Without this they would be listed as running, with no
+    /// size, until their retention period is over. Returns their number.
+    /// </summary>
+    public async Task<int> CloseInterruptedAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var interrupted = await db.Recordings.Where(r => r.EndedAt == null).ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var recording in interrupted)
+        {
+            var (size, writtenAt) = FileFacts(PathOf(recording));
+            recording.SizeBytes = size;
+            recording.EndedAt = writtenAt is { } end && end > recording.CreatedAt ? end : recording.CreatedAt;
+            recording.Truncated = true;
+        }
+
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return interrupted.Count;
+    }
+
+    private static (long Size, DateTimeOffset? WrittenAt) FileFacts(string path)
+    {
+        try
+        {
+            var file = new FileInfo(path);
+            return file.Exists ? (file.Length, new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero)) : (0, null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (0, null); // a folder that cannot be read must not keep the server from starting
+        }
+    }
+
     internal string PathOf(Recording recording) => Path.Combine(dataDirectory.RecordingsPath, recording.FileName);
 
     /// <summary>Marks the recording as truncated; audited once per recording with the reason.</summary>
@@ -214,7 +255,8 @@ public sealed class RecordingStore(
             fileOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         }
 
-        var file = new FileStream(PathOf(recording), fileOptions);
+        var path = PathOf(recording);
+        var file = new FileStream(path, fileOptions);
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -224,6 +266,7 @@ public sealed class RecordingStore(
         catch
         {
             await file.DisposeAsync().ConfigureAwait(false);
+            DeleteUnlisted(path);
             throw;
         }
 
@@ -231,6 +274,19 @@ public sealed class RecordingStore(
             AuditEventTypes.RecordingStarted, AuditActorType.System, TargetType: "recording", TargetId: recording.Id.ToString(),
             Details: new Dictionary<string, string?> { ["session"] = sessionId.ToString(), ["key"] = keyId }), cancellationToken).ConfigureAwait(false);
         return new Writer(recording.Id, file);
+    }
+
+    /// <summary>Removes the file of a recording that never got its row: nothing else would ever delete it.</summary>
+    private static void DeleteUnlisted(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // It is empty; the error that led here is the one to report.
+        }
     }
 
     /// <summary>What a session used so far, over all its recordings (calls for one session do not overlap).</summary>
@@ -280,6 +336,11 @@ public sealed partial class RecordingRetention(
         var deleted = 0;
         foreach (var recording in expired)
         {
+            if (store.SizeWhileRunning(recording) is not null)
+            {
+                continue; // still being written (a very long session, a short period): next time
+            }
+
             try
             {
                 File.Delete(store.PathOf(recording)); // no error if it is already gone

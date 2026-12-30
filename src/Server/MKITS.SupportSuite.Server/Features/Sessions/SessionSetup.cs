@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using Microsoft.Extensions.Options;
+using MKITS.SupportSuite.Server.Features.Recordings;
 
 namespace MKITS.SupportSuite.Server.Features.Sessions;
 
@@ -22,11 +23,12 @@ public static class SessionSetup
         return services;
     }
 
-    /// <summary>Startup step: ends sessions whose connections were lost by a restart.</summary>
+    /// <summary>Startup step: ends sessions whose connections were lost by a restart and closes recordings a crash left open.</summary>
     public static async Task InitializeSessionsAsync(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
         await app.Services.GetRequiredService<SessionService>().EndInterruptedSessionsAsync().ConfigureAwait(false);
+        await app.Services.GetRequiredService<RecordingStore>().CloseInterruptedAsync().ConfigureAwait(false);
     }
 }
 

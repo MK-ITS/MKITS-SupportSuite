@@ -435,10 +435,11 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Recordings_None" xml:space="preserve"><value>No recordings.</value></data>
   <data name="Recordings_Column_Started" xml:space="preserve"><value>Started</value></data>
   <data name="Recordings_Column_Session" xml:space="preserve"><value>Session</value></data>
+  <data name="Recordings_Column_Supporter" xml:space="preserve"><value>Supporter</value></data>
   <data name="Recordings_Column_Size" xml:space="preserve"><value>Size</value></data>
   <data name="Recordings_Column_Expires" xml:space="preserve"><value>Deleted on</value></data>
   <data name="Recordings_Running" xml:space="preserve"><value>running</value></data>
-  <data name="Recordings_Truncated" xml:space="preserve"><value>size limit reached</value></data>
+  <data name="Recordings_Truncated" xml:space="preserve"><value>incomplete</value></data>
   <data name="Recordings_Action_Play" xml:space="preserve"><value>Play</value></data>
   <data name="Recordings_Action_Delete" xml:space="preserve"><value>Delete</value></data>
   <data name="Recordings_Action_ConfirmDelete" xml:space="preserve"><value>Really delete</value></data>
@@ -461,7 +462,8 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Player_Event_shell_opened" xml:space="preserve"><value>{0} opened a terminal</value></data>
   <data name="Player_Event_admin_shell_opened" xml:space="preserve"><value>{0} opened an admin terminal</value></data>
   <data name="Player_Event_ended" xml:space="preserve"><value>Session ended</value></data>
-  <data name="Recordings_DeleteFailed" xml:space="preserve"><value>The recording could not be deleted (its file is in use or gone). Try again later.</value></data>
+  <data name="Recordings_DeleteFailed" xml:space="preserve"><value>The recording could not be deleted (its file is in use). Try again later.</value></data>
+  <data name="Recordings_DeleteRunning" xml:space="preserve"><value>This session is still being recorded. End the session first, then delete the recording.</value></data>
   <data name="Groups_Field_Recording" xml:space="preserve"><value>Recording</value></data>
   <data name="Groups_Recording_Off" xml:space="preserve"><value>Off</value></data>
   <data name="Groups_Recording_Optional" xml:space="preserve"><value>Optional (supporter decides)</value></data>

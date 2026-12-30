@@ -18,7 +18,7 @@ public sealed class Recording
 
     public long SizeBytes { get; set; }
 
-    /// <summary>Chunks were dropped because the recording reached its size limit.</summary>
+    /// <summary>The end is missing: size limit, low disk space, a storage error, or the server stopped unexpectedly.</summary>
     public bool Truncated { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
