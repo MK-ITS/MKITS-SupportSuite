@@ -119,7 +119,9 @@ internal static class AgentInstaller
     private static string? Value(string[] args, string name)
     {
         var index = Array.IndexOf(args, name);
-        return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+        return index >= 0 && index + 1 < args.Length && args[index + 1] is not ("--server" or "--token" or "--reenroll")
+            ? args[index + 1]
+            : null; // "--token --reenroll": the value is missing, not "--reenroll"
     }
 
     private static bool Systemctl(params string[] arguments)

@@ -61,6 +61,13 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   session.
 - Authenticator keys and recovery codes are encrypted in the database (existing ones at the next start), so a copy of the
   database alone no longer contains working second factors; the login takes the same time for unknown user names.
+- Windows agent update: an update that fails early (disk full, the service does not stop in time) can no longer replace the
+  installed program with an incomplete or older copy, and the service is started again in every case.
+- Linux agent update: waits up to five minutes for the package manager, leaves the running service alone when nothing was
+  installed, and never ends without a program folder.
+- Enrollment survives a connection that breaks at the wrong moment: a token for one device is not used up without a
+  device any more.
+- One failing function (clipboard, input, …) no longer ends the session, or restarts the installed agent.
 - A session ends reliably: also when the customer's client disconnects right after *End session*, or when the database
   cannot be written at that moment (before, the supporter could stay connected). A code used by a client that did not get
   into the session no longer leaves a session that waits for hours.

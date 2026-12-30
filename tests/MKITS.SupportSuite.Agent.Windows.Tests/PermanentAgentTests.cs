@@ -42,6 +42,9 @@ public sealed class PermanentAgentTests : IDisposable
         Assert.Null(AgentInstaller.ParseInstallArguments(withoutToken, alreadyEnrolled: false));
         Assert.NotNull(AgentInstaller.ParseInstallArguments(withoutToken, alreadyEnrolled: true));
         Assert.Null(AgentInstaller.ParseInstallArguments(reenrollWithoutToken, alreadyEnrolled: true));
+
+        string[] forgottenToken = ["--install", "--server", "https://support.example.com", "--token", "--reenroll"];
+        Assert.Null(AgentInstaller.ParseInstallArguments(forgottenToken, alreadyEnrolled: true)); // not the token "--reenroll"
     }
 
     [Fact]
@@ -117,6 +120,39 @@ public sealed class PermanentAgentTests : IDisposable
         {
             running.Kill();
             running.WaitForExit();
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ExecutableSwap_Restore_PutsTheReplacedProgramBack_ButNeverAnOlderLeftover()
+    {
+        var folder = Directory.CreateTempSubdirectory("mkits-swap-").FullName;
+        try
+        {
+            var installed = Path.Combine(folder, "MKITS-Agent.exe");
+            var backup = installed + ".previous";
+            var update = Path.Combine(folder, "update.exe");
+            File.WriteAllText(installed, "current");
+            File.WriteAllText(backup, "two versions ago"); // could not be deleted after an earlier update
+            File.WriteAllText(update, "new");
+
+            // The update failed before anything was replaced (the service did not stop in time).
+            new ExecutableSwap(installed, backup).Restore();
+            Assert.Equal("current", File.ReadAllText(installed));
+
+            var swap = new ExecutableSwap(installed, backup);
+            swap.Replace(update);
+            Assert.Equal("new", File.ReadAllText(installed));
+            swap.Restore();
+            Assert.Equal("current", File.ReadAllText(installed));
+
+            // The new program cannot be read: the installed one stays complete.
+            Assert.ThrowsAny<IOException>(() => new ExecutableSwap(installed, backup).Replace(Path.Combine(folder, "missing.exe")));
+            Assert.Equal("current", File.ReadAllText(installed));
+        }
+        finally
+        {
             Directory.Delete(folder, recursive: true);
         }
     }

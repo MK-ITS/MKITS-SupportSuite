@@ -97,9 +97,9 @@ internal static class AgentUpdater
     /// Runs in the transient unit: copies the program folder, installs the package (apt resolves new dependencies; the
     /// postinst restarts the service), waits for the new build to connect, and otherwise restores the copy and restarts
     /// the service. <c>--reinstall</c> makes the retry of a rolled-back build unpack it again. Only a build that installed
-    /// but did not connect is recorded as failed – a failed apt run (e.g. the
-    /// dpkg lock was held) is simply tried again at the next check. Arguments: <c>$1</c> package, <c>$2</c> build. After a
-    /// rollback, dpkg still lists the new version; the next update or a manual install puts that right.
+    /// but did not connect is recorded as failed – a failed apt run is simply tried again at the next check, and if it
+    /// changed nothing (the package lock was held, no network for a dependency), the running service is left alone.
+    /// Arguments: <c>$1</c> package, <c>$2</c> build. After a rollback, dpkg still lists the new version; the next update or a manual install puts that right.
     /// </summary>
     internal static readonly string InstallScript = string.Join('\n',
         "set -u",
@@ -109,21 +109,28 @@ internal static class AgentUpdater
         $"install=${{MKITS_INSTALL:-{AgentPaths.InstallDirectory}}}; backup=${{MKITS_BACKUP:-{AgentPaths.UpdateBackup}}}",
         $"marker=${{MKITS_MARKER:-{AgentPaths.UpdateConnectedMarker}}}; failed=${{MKITS_FAILED:-{AgentPaths.FailedUpdate}}}",
         $"apt=${{MKITS_APT:-/usr/bin/apt-get}}; systemctl=${{MKITS_SYSTEMCTL:-systemctl}}; wait=${{MKITS_WAIT:-{(int)UpdateHealth.ConnectTimeout.TotalSeconds}}}",
-        "rm -rf \"$backup\" && cp -a \"$install\" \"$backup\" || { echo 'could not copy the program folder - not updating'; exit 1; }",
+        "rm -rf \"$backup\" && cp -a \"$install\" \"$backup\" || { rm -rf \"$backup\"; echo 'could not copy the program folder - not updating'; exit 1; }",
         "rm -f \"$marker\"",
         // --reinstall: after a rollback dpkg still lists this version, and a plain install would then unpack nothing.
-        "if \"$apt\" install --reinstall -y -q -o Dpkg::Options::=--force-confold \"$package\"; then",
+        "if \"$apt\" install --reinstall -y -q -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confold \"$package\"; then",
         "  i=0; while [ \"$i\" -lt \"$wait\" ]; do",
         "    if [ \"$(head -n 1 \"$marker\" 2>/dev/null)\" = \"$build\" ]; then rm -rf \"$backup\"; echo \"updated to build $build\"; exit 0; fi",
         "    sleep 1; i=$((i + 1))",
         "  done",
         "  echo \"build $build did not connect - restoring the previous version\"",
         "  printf '%s\\n%s\\n' \"$build\" \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\" > \"$failed\"",
+        "elif diff -r \"$backup\" \"$install\" > /dev/null 2>&1; then",
+        "  rm -rf \"$backup\"; echo \"installing build $build failed - nothing was changed\"; exit 1",
         "else",
         "  echo \"installing build $build failed - restoring the previous version\"",
         "fi",
         $"\"$systemctl\" stop {AgentPaths.ServiceName}",
-        "rm -rf \"$install\" && cp -a \"$backup\" \"$install\" && rm -rf \"$backup\"",
+
+        // The new files are only moved aside until the copy is complete: with a full disk, a device with the new build is
+        // better than one without a program.
+        "rm -rf \"$install.failed\"",
+        "if mv \"$install\" \"$install.failed\" && cp -a \"$backup\" \"$install\"; then rm -rf \"$backup\" \"$install.failed\"",
+        "elif [ -d \"$install.failed\" ]; then echo 'could not restore the previous version'; rm -rf \"$install\"; mv \"$install.failed\" \"$install\"; fi",
         $"\"$systemctl\" start {AgentPaths.ServiceName}",
         "exit 1");
 

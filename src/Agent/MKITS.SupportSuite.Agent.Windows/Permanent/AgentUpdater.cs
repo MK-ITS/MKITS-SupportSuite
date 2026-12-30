@@ -47,14 +47,21 @@ internal static class AgentUpdater
                 {
                     AgentLog.Write($"update available: {manifest}");
                     Directory.CreateDirectory(AgentPaths.UpdateDirectory);
-                    if (await client.DownloadAsync(manifest, AgentPaths.StagedUpdate, cancellationToken).ConfigureAwait(false) && agent.SessionId is null)
+                    if (!await client.DownloadAsync(manifest, AgentPaths.StagedUpdate, cancellationToken).ConfigureAwait(false))
                     {
+                        AgentLog.Write("update download did not match the signed manifest – discarded");
+                    }
+                    else if (agent.SessionId is not null)
+                    {
+                        AgentLog.Write("a session started meanwhile – the update waits for the next check");
+                    }
+                    else
+                    {
+                        // The updater stops this service. If it is killed before that (a virus scanner), the loop goes on
+                        // and the next check tries again.
                         AgentLog.Write("update verified – applying");
                         Process.Start(new ProcessStartInfo(AgentPaths.StagedUpdate, "--apply-update") { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
-                        return; // the updater stops this service
                     }
-
-                    AgentLog.Write("update download did not match the signed manifest – discarded");
                 }
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
@@ -81,6 +88,7 @@ internal static class AgentUpdater
         }
 
         using var service = new ServiceController(AgentPaths.ServiceName);
+        var swap = new ExecutableSwap(AgentPaths.Executable, AgentPaths.BackupExecutable);
         try
         {
             if (service.Status != ServiceControllerStatus.Stopped)
@@ -89,8 +97,7 @@ internal static class AgentUpdater
                 service.WaitForStatus(ServiceControllerStatus.Stopped, ServiceTimeout);
             }
 
-            File.Copy(AgentPaths.Executable, AgentPaths.BackupExecutable, overwrite: true);
-            File.Copy(AgentPaths.StagedUpdate, AgentPaths.Executable, overwrite: true);
+            swap.Replace(AgentPaths.StagedUpdate);
             TryDelete(AgentPaths.UpdateConnectedMarker);
             if (TryStart(service) && WaitForConnection())
             {
@@ -103,7 +110,7 @@ internal static class AgentUpdater
             AgentLog.Write($"build {ProductInfo.BuildNumber} did not start or connect – restoring the previous version");
             UpdateHealth.RecordFailed(AgentPaths.FailedUpdate, ProductInfo.BuildNumber, DateTimeOffset.UtcNow);
             StopService(service);
-            File.Copy(AgentPaths.BackupExecutable, AgentPaths.Executable, overwrite: true);
+            swap.Restore();
             var restored = TryStart(service);
             TryDelete(AgentPaths.BackupExecutable);
             return restored ? 3 : 4;
@@ -111,16 +118,13 @@ internal static class AgentUpdater
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.ServiceProcess.TimeoutException)
         {
             AgentLog.Write($"update failed: {ex.GetType().Name}: {ex.Message}");
-            if (File.Exists(AgentPaths.BackupExecutable))
+            try
             {
-                try
-                {
-                    File.Copy(AgentPaths.BackupExecutable, AgentPaths.Executable, overwrite: true);
-                }
-                catch (Exception restoreError) when (restoreError is IOException or UnauthorizedAccessException)
-                {
-                    AgentLog.Write("restoring the previous version failed: " + restoreError.Message);
-                }
+                swap.Restore();
+            }
+            catch (Exception restoreError) when (restoreError is IOException or UnauthorizedAccessException)
+            {
+                AgentLog.Write("restoring the previous version failed: " + restoreError.Message);
             }
 
             return TryStart(service) ? 5 : 6;
@@ -166,6 +170,13 @@ internal static class AgentUpdater
         try
         {
             service.Refresh();
+            if (service.Status == ServiceControllerStatus.StopPending)
+            {
+                // It took longer to stop than the updater waited. Started only once it has stopped: the recovery actions do
+                // not cover a requested stop, so the device would stay offline until the next reboot.
+                service.WaitForStatus(ServiceControllerStatus.Stopped, ServiceTimeout);
+            }
+
             if (service.Status == ServiceControllerStatus.Stopped)
             {
                 service.Start();

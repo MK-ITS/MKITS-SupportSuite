@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Net.WebSockets;
 using System.Security.Cryptography;
 using Google.Protobuf;
 using Microsoft.AspNetCore.Identity;
@@ -11,6 +12,7 @@ using MKITS.SupportSuite.Agent.Core.Updates;
 using MKITS.SupportSuite.Common;
 using MKITS.SupportSuite.Common.Crypto;
 using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Transport;
 using MKITS.SupportSuite.Server.Features.Devices;
 using MKITS.SupportSuite.Server.Features.Identity;
 using MKITS.SupportSuite.Server.Features.Relay;
@@ -54,6 +56,76 @@ public sealed class DeviceAgentEndToEndTests : IAsyncLifetime, IDisposable
     {
         _stop.Dispose();
         _factory.Dispose();
+    }
+
+    [Fact]
+    public async Task Enroll_WhenTheAnswerIsLost_RetriesAsTheSameDevice()
+    {
+        var groupId = (await Devices.CreateGroupAsync(_supporterId, "Customer A", null, DeviceConsentPolicy.Ask, false)).Id!.Value;
+        var token = (await Devices.CreateTokenAsync(_supporterId, groupId, null, TimeSpan.FromDays(1), 1))!; // for one device
+        var ui = new RecordingUi(grant: true);
+        var connector = new AnswerLosingConnector(new TestServerConnector(_factory.Server));
+        await using var agent = new DeviceAgent(Options(token.Token), connector, new MemoryIdentityStore(), ui, []);
+        _ = agent.RunAsync(_stop.Token);
+
+        await ui.WaitForStatusAsync(AgentStatus.Idle);
+
+        Assert.True(connector.AnswerLost);
+        var device = Assert.Single(await Devices.ListDevicesAsync(_supporterId, isAdmin: true));
+        Assert.Equal(device.Id, agent.DeviceId);
+    }
+
+    /// <summary>The first connection breaks after the server's second message (HelloAck, then the enrollment's answer) was sent, before it arrives.</summary>
+    private sealed class AnswerLosingConnector(IWebSocketConnector inner) : IWebSocketConnector
+    {
+        private int _connections;
+
+        public bool AnswerLost { get; private set; }
+
+        public async Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken)
+        {
+            var socket = await inner.ConnectAsync(uri, cancellationToken);
+            return Interlocked.Increment(ref _connections) == 1 ? new AnswerLosingSocket(socket, () => AnswerLost = true) : socket;
+        }
+    }
+
+    private sealed class AnswerLosingSocket(WebSocket inner, Action onLost) : WebSocket
+    {
+        private int _messages;
+
+        public override WebSocketCloseStatus? CloseStatus => inner.CloseStatus;
+
+        public override string? CloseStatusDescription => inner.CloseStatusDescription;
+
+        public override WebSocketState State => inner.State;
+
+        public override string? SubProtocol => inner.SubProtocol;
+
+        public override void Abort() => inner.Abort();
+
+        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
+            inner.CloseAsync(closeStatus, statusDescription, cancellationToken);
+
+        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
+            inner.CloseOutputAsync(closeStatus, statusDescription, cancellationToken);
+
+        public override void Dispose() => inner.Dispose();
+
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) =>
+            inner.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
+
+        public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
+        {
+            var result = await inner.ReceiveAsync(buffer, cancellationToken);
+            if (result.EndOfMessage && ++_messages == 2)
+            {
+                onLost();
+                inner.Abort();
+                throw new WebSocketException("connection lost");
+            }
+
+            return result;
+        }
     }
 
     [Fact]

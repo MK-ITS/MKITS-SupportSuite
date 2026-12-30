@@ -54,6 +54,54 @@ public sealed class SessionEnginePayloadLimitTests
     }
 
     [Fact]
+    public async Task HandleAsync_AFunctionThatFails_DoesNotStopTheOthersOrTheSession()
+    {
+        using var timeout = new CancellationTokenSource(Timeout);
+        var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var logs = new MKITS.SupportSuite.Agent.Core.Logging.LineLoggerProvider(lines.Enqueue, Microsoft.Extensions.Logging.LogLevel.Information, timestamps: false);
+        var working = new CountingHandler();
+        using var engine = new SessionEngine(new NoQuestionsUi(), [new FailingHandler(), working], "support.example.test", logger: logs.CreateLogger("SessionEngine"));
+        await using var answers = new FrameSocket(await ScriptedStream.ClientAsync(writesFail: false));
+        engine.Attach(answers);
+        await engine.HandleAsync(new Frame { SessionAssigned = new SessionAssigned { SessionId = SessionId, OperatorName = "Sam" } }, timeout.Token);
+        await engine.HandleAsync(new Frame { ViewerJoined = new ViewerJoined { SessionId = SessionId, ViewerId = "v1", DisplayName = "Sam", Permissions = { "view" } } }, timeout.Token);
+        using var viewerKey = new E2EKeyPair();
+        await engine.HandleAsync(new Frame { KeyExchange = new KeyExchange { SessionId = SessionId, ViewerId = "v1", EphemeralPublicKey = ByteString.CopyFrom(viewerKey.PublicKey) } }, timeout.Token);
+
+        await engine.HandleAsync(new Frame { ViewerLeft = new ViewerLeft { SessionId = SessionId, ViewerId = "v1" } }, timeout.Token);
+
+        Assert.Equal(1, working.Ready);
+        Assert.Equal(1, working.Gone);
+        Assert.Single(lines, l => l.Contains("FailingHandler failed (viewer ready)", StringComparison.Ordinal)); // once per session, not per payload
+    }
+
+    private sealed class FailingHandler : ISessionChannelHandler
+    {
+        public Task OnViewerReadyAsync(ISessionContext session, string viewerId, CancellationToken cancellationToken) => throw new InvalidOperationException("broken");
+
+        public Task HandleAsync(ISessionContext session, string viewerId, SessionPayload payload, CancellationToken cancellationToken) => throw new InvalidOperationException("broken");
+
+        public void OnViewerGone(string viewerId) => throw new InvalidOperationException("broken");
+    }
+
+    private sealed class CountingHandler : ISessionChannelHandler
+    {
+        public int Ready { get; private set; }
+
+        public int Gone { get; private set; }
+
+        public Task OnViewerReadyAsync(ISessionContext session, string viewerId, CancellationToken cancellationToken)
+        {
+            Ready++;
+            return Task.CompletedTask;
+        }
+
+        public Task HandleAsync(ISessionContext session, string viewerId, SessionPayload payload, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public void OnViewerGone(string viewerId) => Gone++;
+    }
+
+    [Fact]
     public async Task SendAsync_WhenTheConnectionJustBroke_DoesNotThrow()
     {
         // "Send file", chat and the clipboard timer send through the engine; an exception here crashed the client window.

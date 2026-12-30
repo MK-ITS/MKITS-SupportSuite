@@ -189,33 +189,48 @@ public sealed class DeviceAgent : IAsyncDisposable
 
     // ------------------------------------------------------------------ enrollment
 
-    /// <summary>Enrolls; retries connection problems, gives up when the token is rejected.</summary>
+    /// <summary>
+    /// Enrolls; retries connection problems, gives up when the token is rejected. Every attempt uses the same key: if the
+    /// connection broke after the server registered the device but before its answer arrived, the server recognizes the
+    /// device – with a new key, a token for one device was used up, and the agent gave up for good.
+    /// </summary>
     private async Task<DeviceIdentity?> EnrollWithRetryAsync(CancellationToken cancellationToken)
     {
         var delay = _options.MinReconnectDelay;
-        while (true)
+        var key = DeviceIdentity.CreateKey();
+        var enrolled = false;
+        try
         {
-            _ui.OnStatusChanged(AgentStatus.Connecting, _options.ServerUri.Host);
-            var key = DeviceIdentity.CreateKey();
-            var (deviceId, error) = await EnrollAsync(key, cancellationToken).ConfigureAwait(false);
-            if (deviceId is { } id)
+            while (true)
             {
-                var identity = DeviceIdentity.FromKey(id, key);
-                _store.Save(identity);
-                _log.Enrolled(id);
-                return identity;
-            }
+                _ui.OnStatusChanged(AgentStatus.Connecting, _options.ServerUri.Host);
+                var (deviceId, error) = await EnrollAsync(key, cancellationToken).ConfigureAwait(false);
+                if (deviceId is { } id)
+                {
+                    var identity = DeviceIdentity.FromKey(id, key);
+                    enrolled = true; // the identity owns the key now
+                    _store.Save(identity);
+                    _log.Enrolled(id);
+                    return identity;
+                }
 
-            key.Dispose();
-            if (error is ErrorCodes.AuthFailed or ErrorCodes.IpBlocked)
+                if (error is ErrorCodes.AuthFailed or ErrorCodes.IpBlocked)
+                {
+                    _log.EnrollmentRefused(error);
+                    _ui.OnStatusChanged(AgentStatus.Ended, error);
+                    return null;
+                }
+
+                await WaitBeforeRetryAsync(delay, cancellationToken).ConfigureAwait(false);
+                delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, _options.MaxReconnectDelay.Ticks));
+            }
+        }
+        finally
+        {
+            if (!enrolled)
             {
-                _log.EnrollmentRefused(error);
-                _ui.OnStatusChanged(AgentStatus.Ended, error);
-                return null;
+                key.Dispose();
             }
-
-            await WaitBeforeRetryAsync(delay, cancellationToken).ConfigureAwait(false);
-            delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, _options.MaxReconnectDelay.Ticks));
         }
     }
 

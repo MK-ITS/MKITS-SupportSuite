@@ -100,8 +100,43 @@ public sealed class DeviceServiceTests : IDisposable
         Assert.Equal("198.51.100.30", device.LastIp);
 
         // single use: a second device cannot use the same token
-        var second = await _service.EnrollAsync(token.Token, PublicKey(), Info, Agent);
+        using var otherKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var second = await _service.EnrollAsync(token.Token, otherKey.ExportSubjectPublicKeyInfo(), Info, Agent);
         Assert.Equal(ErrorCodes.AuthFailed, second.ErrorCode);
+    }
+
+    [Fact]
+    public async Task Enroll_RepeatedWithTheSameKey_ReturnsTheSameDevice_WithoutAnotherUse()
+    {
+        var token = (await _service.CreateTokenAsync(_admin, await CreateGroupAsync(), null, TimeSpan.FromDays(7), 1))!;
+        var first = await _service.EnrollAsync(token.Token, PublicKey(), Info, Agent);
+
+        var repeated = await _service.EnrollAsync(token.Token, PublicKey(), Info, Agent); // the answer to the first got lost
+
+        Assert.Equal(first, repeated);
+        Assert.Single(await _service.ListDevicesAsync(_admin, isAdmin: true));
+        await using (var db = _database.CreateDbContext())
+        {
+            Assert.Equal(1, (await db.EnrollmentTokens.SingleAsync()).Uses);
+        }
+
+        // Only right after the first attempt, and only with a genuine token.
+        Assert.Equal(ErrorCodes.AuthFailed, (await _service.EnrollAsync("not-a-real-token", PublicKey(), Info, Agent)).ErrorCode);
+        _time.Advance(DeviceService.EnrollmentRepeat);
+        Assert.Equal(ErrorCodes.AuthFailed, (await _service.EnrollAsync(token.Token, PublicKey(), Info, Agent)).ErrorCode);
+    }
+
+    [Fact]
+    public async Task Enroll_ThatCannotStoreTheDevice_DoesNotUseUpTheToken()
+    {
+        var token = (await _service.CreateTokenAsync(_admin, await CreateGroupAsync(), null, TimeSpan.FromDays(1), 1))!;
+        await using var db = _database.CreateDbContext();
+        await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER disk_full BEFORE INSERT ON Devices BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => _service.EnrollAsync(token.Token, PublicKey(), Info, Agent));
+        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER disk_full");
+
+        Assert.Null((await _service.EnrollAsync(token.Token, PublicKey(), Info, Agent)).ErrorCode);
     }
 
     [Fact]

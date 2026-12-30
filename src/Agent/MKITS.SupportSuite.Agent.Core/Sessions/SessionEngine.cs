@@ -41,6 +41,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     // Open consent questions per viewer: closed when that viewer leaves (or asks again), so no stale dialog stays on
     // the customer's screen – an answer to it would mean nothing, and while it is open supporters' input is paused.
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _consentQuestions = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, bool> _failedHandlers = new(StringComparer.Ordinal);
     private FrameSocket? _socket;
     private string? _sessionId;
     private string _operatorName = string.Empty;
@@ -158,6 +159,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     {
         ResetViewers();
         _consented.Clear();
+        _failedHandlers.Clear();
         _sessionId = null;
         _operatorName = string.Empty;
         StopRecording();
@@ -394,7 +396,14 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
 
         foreach (var handler in _handlers)
         {
-            await handler.OnViewerReadyAsync(this, viewer.Id, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await handler.OnViewerReadyAsync(this, viewer.Id, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                OnHandlerFailed(handler, "viewer ready", ex);
+            }
         }
     }
 
@@ -438,7 +447,32 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         _recorder?.RecordIncoming(viewer.DisplayName, payload);
         foreach (var handler in _handlers)
         {
-            await handler.HandleAsync(this, viewer.Id, payload, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await handler.HandleAsync(this, viewer.Id, payload, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                OnHandlerFailed(handler, payload.BodyCase.ToString(), ex);
+            }
+        }
+    }
+
+    /// <summary>
+    /// One function failed (the clipboard is locked, a device is gone, a mistake in the code): the others and the session
+    /// go on. Without this, the exception ended the connection – and the installed agent's service – for every supporter.
+    /// Logged as an error once per function and session: a viewer sends hundreds of payloads a minute.
+    /// </summary>
+    private void OnHandlerFailed(ISessionChannelHandler handler, string what, Exception exception)
+    {
+        var name = handler.GetType().Name;
+        if (_failedHandlers.TryAdd(name, true))
+        {
+            _log.HandlerFailed(name, what, exception);
+        }
+        else
+        {
+            _log.HandlerFailedAgain(name, what, exception);
         }
     }
 
@@ -489,7 +523,14 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     {
         foreach (var handler in _handlers)
         {
-            handler.OnViewerGone(viewerId);
+            try
+            {
+                handler.OnViewerGone(viewerId);
+            }
+            catch (Exception ex)
+            {
+                OnHandlerFailed(handler, "viewer gone", ex); // the others must still clean up (held keys, transfers, shells)
+            }
         }
     }
 
