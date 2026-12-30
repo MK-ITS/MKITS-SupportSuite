@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
-using System.Net;
 using Microsoft.Extensions.Options;
 
 namespace MKITS.SupportSuite.Server.Features.IpBans;
