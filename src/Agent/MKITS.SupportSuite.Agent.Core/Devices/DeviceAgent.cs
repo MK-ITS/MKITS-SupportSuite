@@ -51,6 +51,9 @@ public sealed class DeviceAgent : IAsyncDisposable
     /// <summary>The session the user ended, until the server confirmed it.</summary>
     private volatile EndRequest? _endRequest;
 
+    /// <summary>The session that was running when the connection was lost; the server may resume it.</summary>
+    private volatile string? _interruptedSessionId;
+
     /// <summary>The server resumed the session of <see cref="_endRequest"/> on this connection: its frames are ignored.</summary>
     private bool _refusing;
     private readonly Lock _retryGate = new();
@@ -123,6 +126,7 @@ public sealed class DeviceAgent : IAsyncDisposable
 
                         // Keys are bound to the connection. If the session survives (short loss), the server sends
                         // SessionAssigned again after the reconnect and announces the viewers again.
+                        _interruptedSessionId = _engine.SessionId ?? _interruptedSessionId;
                         _engine.EndSession();
                         if (closedWith == ErrorCodes.Superseded)
                         {
@@ -174,14 +178,22 @@ public sealed class DeviceAgent : IAsyncDisposable
     /// </remarks>
     public async Task EndSessionAsync()
     {
-        if (_socket is not { } socket || _engine?.SessionId is not { } sessionId)
+        // Also while reconnecting: the user may click just when the loss is noticed and the window is about to close.
+        if ((_engine?.SessionId ?? _interruptedSessionId) is not { } sessionId)
         {
             return;
         }
 
+        // The order matters: remembered first, so a reconnect from here on refuses the session; then the connection is read,
+        // so one that was made before is told.
         if (_endRequest is not { } request || request.SessionId != sessionId)
         {
             _endRequest = request = new EndRequest(sessionId);
+        }
+
+        if (_socket is not { } socket)
+        {
+            return;
         }
 
         using var limit = new CancellationTokenSource(AgentSession.EndTimeout, _timeProvider);
@@ -193,8 +205,13 @@ public sealed class DeviceAgent : IAsyncDisposable
         catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException
             or InvalidOperationException or OperationCanceledException)
         {
-            _log.EndNotConfirmed();
-            socket.Abort(); // harmless if it was replaced already
+            // Only if the session still runs. After a reconnect it is refused: nothing of it is served, and dropping the new
+            // connection would change nothing.
+            if (ReferenceEquals(_endRequest, request) && _engine?.SessionId == sessionId)
+            {
+                _log.EndNotConfirmed();
+                _socket?.Abort();
+            }
         }
     }
 
@@ -477,6 +494,7 @@ public sealed class DeviceAgent : IAsyncDisposable
                     if (ended is not null)
                     {
                         engine.EndSession();
+                        _interruptedSessionId = null;
                         ConfirmEnd();
                         _ui.OnStatusChanged(AgentStatus.Idle, ended);
                     }
@@ -536,6 +554,7 @@ public sealed class DeviceAgent : IAsyncDisposable
                 if (frame.SessionState.Status == SessionStatus.Ended)
                 {
                     _refusing = false;
+                    _interruptedSessionId = null;
                     ConfirmEnd();
                 }
 

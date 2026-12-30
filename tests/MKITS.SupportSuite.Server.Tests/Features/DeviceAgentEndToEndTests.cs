@@ -194,8 +194,10 @@ public sealed class DeviceAgentEndToEndTests : IAsyncLifetime, IDisposable
         Assert.Equal(DeviceAgentStopReason.Cancelled, await run.WaitAsync(Timeout));
     }
 
-    [Fact]
-    public async Task UserEndsTheSession_OnADeadConnection_TheSupporterDoesNotComeBack()
+    [Theory]
+    [InlineData(false)] // nobody has noticed yet that the connection is dead
+    [InlineData(true)] // the agent is reconnecting
+    public async Task UserEndsTheSession_OnADeadConnection_TheSupporterDoesNotComeBack(bool noticed)
     {
         // "End session" was sent once. On a connection that was dead without anybody noticing, it got lost; after the
         // reconnect the server resumed the session and the supporter was back.
@@ -216,8 +218,19 @@ public sealed class DeviceAgentEndToEndTests : IAsyncLifetime, IDisposable
         await using var viewerHandle = viewer;
         await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Active);
 
-        connector.Latest!.Dead = true;
-        await agent.EndSessionAsync().WaitAsync(Timeout);
+        if (noticed)
+        {
+            connector.Online = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            connector.Latest!.Abort();
+            await ui.WaitForStatusAsync(AgentStatus.Reconnecting);
+            await agent.EndSessionAsync().WaitAsync(Timeout);
+            connector.Online.SetResult();
+        }
+        else
+        {
+            connector.Latest!.Dead = true;
+            await agent.EndSessionAsync().WaitAsync(Timeout);
+        }
 
         var ended = await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Ended);
         Assert.Equal(SessionEndReasons.EndedByCustomer, ended.SessionState.EndReason);
@@ -229,8 +242,18 @@ public sealed class DeviceAgentEndToEndTests : IAsyncLifetime, IDisposable
     {
         public DyingSocket? Latest { get; private set; }
 
-        public async Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) =>
-            Latest = new DyingSocket(await inner.ConnectAsync(uri, cancellationToken));
+        /// <summary>While set and not completed, there is no network: connecting waits.</summary>
+        public TaskCompletionSource? Online { get; set; }
+
+        public async Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken)
+        {
+            if (Online is { } online)
+            {
+                await online.Task.WaitAsync(cancellationToken);
+            }
+
+            return Latest = new DyingSocket(await inner.ConnectAsync(uri, cancellationToken));
+        }
     }
 
     /// <summary>Once <see cref="Dead"/>, nothing gets through in either direction, and nothing reports an error.</summary>
