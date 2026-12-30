@@ -91,7 +91,8 @@ public sealed class SessionService(
 
     private const int MaxLabelLength = 200;
 
-    private readonly ConcurrentQueue<PendingEnd> _pendingEnds = new();
+    /// <summary>Ended, but not stored yet (the database failed): nobody may join such a session any more.</summary>
+    private readonly ConcurrentDictionary<Guid, PendingEnd> _pendingEnds = new();
 
     private sealed record PendingEnd(Guid SessionId, string Reason, long BytesRelayed, AuditActorType ActorType, string? ActorId);
 
@@ -314,7 +315,7 @@ public sealed class SessionService(
         catch (Exception ex) when (DatabaseErrors.IsDatabaseProblem(ex))
         {
             // Allowed and wanted: the connections close now, storing is repeated (Entity Framework logged the error).
-            _pendingEnds.Enqueue(new PendingEnd(session.Id, reason, session.BytesRelayed, AuditActorType.User, actorUserId.ToString()));
+            _pendingEnds.TryAdd(session.Id, new PendingEnd(session.Id, reason, session.BytesRelayed, AuditActorType.User, actorUserId.ToString()));
             OnEnded(session);
             return true;
         }
@@ -365,7 +366,7 @@ public sealed class SessionService(
         }
         catch (Exception ex) when (DatabaseErrors.IsDatabaseProblem(ex))
         {
-            _pendingEnds.Enqueue(new PendingEnd(sessionId, reason, bytesRelayed, actorType, actorId));
+            _pendingEnds.TryAdd(sessionId, new PendingEnd(sessionId, reason, bytesRelayed, actorType, actorId));
             return ex;
         }
     }
@@ -373,7 +374,7 @@ public sealed class SessionService(
     /// <summary>Stores the ends the database refused before. Called with every tick of the relay.</summary>
     public async Task StorePendingEndsAsync()
     {
-        while (_pendingEnds.TryPeek(out var end))
+        foreach (var end in _pendingEnds.Values)
         {
             try
             {
@@ -384,7 +385,7 @@ public sealed class SessionService(
                 return; // still not available (logged when it happened first): next time
             }
 
-            _pendingEnds.TryDequeue(out _);
+            _pendingEnds.TryRemove(end.SessionId, out _);
         }
     }
 
@@ -414,10 +415,11 @@ public sealed class SessionService(
     public async Task<SessionFacts?> GetFactsAsync(Guid sessionId, CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        return await db.Sessions.AsNoTracking()
+        var facts = await db.Sessions.AsNoTracking()
             .Where(s => s.Id == sessionId)
             .Select(s => new SessionFacts(s.Id, s.Kind, s.Status, s.OwnerUserId, s.AgentMachineName, s.DeviceId, s.Recorded, s.CustomerLabel, s.CreatedAt))
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        return facts is not null && _pendingEnds.ContainsKey(sessionId) ? facts with { Status = SessionStatus.Ended } : facts;
     }
 
     /// <summary>Display name of a user (shown to the customer), or <c>null</c> if the user is unknown or disabled.</summary>
@@ -606,7 +608,11 @@ public sealed class SessionService(
         }
 
         CodeCheckResult result;
-        if (match.Status == SessionStatus.WaitingForAgent)
+        if (_pendingEnds.ContainsKey(match.Id))
+        {
+            result = CodeCheckResult.Used; // ended a moment ago; not "invalid", which would count towards an IP ban
+        }
+        else if (match.Status == SessionStatus.WaitingForAgent)
         {
             result = match.CodeExpiresAt > now ? CodeCheckResult.Valid : CodeCheckResult.Expired;
         }

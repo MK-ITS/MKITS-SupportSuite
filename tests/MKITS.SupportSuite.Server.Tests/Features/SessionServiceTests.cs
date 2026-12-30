@@ -134,10 +134,27 @@ public sealed class SessionServiceTests : IDisposable
         Assert.Equal(created.SessionId, Assert.Single(ended));
 
         await ExecuteSqlAsync("DROP TRIGGER disk_full");
+
+        // Not stored yet, but over: nobody gets in any more.
+        Assert.Equal(SessionStatus.Ended, (await _service.GetFactsAsync(created.SessionId))!.Status);
         await _service.StorePendingEndsAsync();
         await using var db = _database.CreateDbContext();
         Assert.Equal(SessionEndReasons.EndedBySupporter, (await db.Sessions.SingleAsync()).EndReason);
         Assert.Contains(await db.AuditEvents.ToListAsync(), a => a.EventType == AuditEventTypes.SessionEnded && a.ActorId == _supporter.ToString());
+    }
+
+    [Fact]
+    public async Task RevokedCode_ThatCouldNotBeStored_IsNotAccepted()
+    {
+        var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
+        await ExecuteSqlAsync("CREATE TRIGGER disk_full BEFORE UPDATE ON Sessions BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+        Assert.True(await _service.EndAsync(created.SessionId, _supporter, actorIsAdmin: false));
+        await ExecuteSqlAsync("DROP TRIGGER disk_full");
+
+        var redeemed = await _service.RedeemCodeAsync(created.Code, new AgentInfo("PC-1", Customer));
+
+        Assert.Null(redeemed.SessionId);
+        Assert.Equal(ErrorCodes.CodeUsed, redeemed.ErrorCode);
     }
 
     [Fact]
