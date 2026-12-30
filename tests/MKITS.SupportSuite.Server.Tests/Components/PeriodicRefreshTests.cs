@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
-using MKITS.SupportSuite.Server.Components.Shared;
+using MKITS.SupportSuite.Server.Components;
 
 namespace MKITS.SupportSuite.Server.Tests.Components;
 

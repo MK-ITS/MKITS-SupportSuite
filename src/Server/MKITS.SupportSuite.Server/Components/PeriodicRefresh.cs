@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
-namespace MKITS.SupportSuite.Server.Components.Shared;
+namespace MKITS.SupportSuite.Server.Components;
 
 /// <summary>
 /// Runs a page's reload on a fixed interval until the page is disposed, so lists of sessions and devices follow what
