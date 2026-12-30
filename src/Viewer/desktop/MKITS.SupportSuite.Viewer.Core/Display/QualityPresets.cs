@@ -20,11 +20,16 @@ public enum QualityPreset
 
 public static class QualityPresets
 {
+    /// <summary>Frames per second while nobody watches (window minimized), as the browser viewer's background tab.</summary>
+    public const uint BackgroundFps = 1;
+
     /// <summary>
     /// The <c>QualitySettings</c> for a preset. <paramref name="codecs"/> are the codecs this viewer decodes, most
-    /// preferred first; empty means JPEG only. Sending the settings again also asks the agent for a keyframe.
+    /// preferred first; empty means JPEG only. Sending the settings again also asks the agent for a keyframe. With
+    /// <paramref name="background"/> the frame rate drops to <see cref="BackgroundFps"/>: the customer's connection and
+    /// both computers need not carry a picture nobody looks at.
     /// </summary>
-    public static QualitySettings For(QualityPreset preset, IEnumerable<VideoCodec>? codecs = null)
+    public static QualitySettings For(QualityPreset preset, IEnumerable<VideoCodec>? codecs = null, bool background = false)
     {
         var settings = preset switch
         {
@@ -32,6 +37,11 @@ public static class QualityPresets
             QualityPreset.Best => new QualitySettings { MaxFps = 30, PreferQuality = true },
             _ => new QualitySettings { MaxFps = 15, PreferQuality = false },
         };
+        if (background)
+        {
+            settings.MaxFps = Math.Min(settings.MaxFps, BackgroundFps);
+        }
+
         if (codecs is not null)
         {
             settings.Codecs.AddRange(codecs);

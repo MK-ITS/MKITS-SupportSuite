@@ -2,7 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 import { describe, expect, it } from "vitest";
-import { buttonMask, contentBox, HeldInput, modifierBits, normalize, qualityFor, shownMonitor } from "../src/display";
+import { BACKGROUND_FPS, buttonMask, contentBox, effectiveQuality, HeldInput, modifierBits, normalize, qualityFor, shownMonitor } from "../src/display";
 
 describe("display helpers", () => {
   it("normalizes canvas coordinates to 0..65535 and clamps", () => {
@@ -37,6 +37,11 @@ describe("display helpers", () => {
     expect(qualityFor("balanced")).toEqual({ maxFps: 15, preferQuality: false });
     expect(qualityFor("best")).toEqual({ maxFps: 30, preferQuality: true });
     expect(qualityFor("<script>")).toEqual(qualityFor("balanced"));
+  });
+
+  it("asks for a frame a second while the tab is in the background, keeping the rest", () => {
+    expect(effectiveQuality(qualityFor("best"), true)).toEqual({ maxFps: BACKGROUND_FPS, preferQuality: true });
+    expect(effectiveQuality(qualityFor("best"), false)).toEqual(qualityFor("best"));
   });
 });
 

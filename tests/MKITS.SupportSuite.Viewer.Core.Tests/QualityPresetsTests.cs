@@ -22,6 +22,15 @@ public sealed class QualityPresetsTests
     }
 
     [Fact]
+    public void For_Background_DropsOnlyTheFrameRate()
+    {
+        var settings = QualityPresets.For(QualityPreset.Best, background: true);
+
+        Assert.Equal(QualityPresets.BackgroundFps, settings.MaxFps);
+        Assert.True(settings.PreferQuality);
+    }
+
+    [Fact]
     public void For_AnnouncesCodecsInOrder()
     {
         var settings = QualityPresets.For(QualityPreset.Balanced, [VideoCodec.H264, VideoCodec.Jpeg]);

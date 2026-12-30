@@ -513,7 +513,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         if (_streaming)
         {
             var preset = (QualityPreset)Math.Clamp(_quality.SelectedIndex, 0, (int)QualityPreset.Best);
-            Send(new SessionPayload { QualitySettings = QualityPresets.For(preset) });
+            Send(new SessionPayload { QualitySettings = QualityPresets.For(preset, background: WindowState == WindowState.Minimized) });
         }
     }
 
@@ -547,6 +547,10 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             }
 
             _fullscreen.IsChecked = state == WindowState.FullScreen;
+            if ((state == WindowState.Minimized) != (change.GetOldValue<WindowState>() == WindowState.Minimized))
+            {
+                SendQuality(); // minimized: a frame a second; restored: the full rate and a fresh keyframe
+            }
         }
     }
 
