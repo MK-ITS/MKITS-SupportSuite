@@ -14,6 +14,12 @@ public sealed class ScanCodesTests
     [InlineData("ArrowLeft", (ushort)0xE04B, true)]
     [InlineData("MetaLeft", (ushort)0xE05B, true)]
     [InlineData("IntlBackslash", (ushort)0x56, false)]
+    [InlineData("F13", (ushort)0x64, false)]
+    [InlineData("F24", (ushort)0x76, false)]
+    [InlineData("NumpadEqual", (ushort)0x59, false)]
+    [InlineData("NumpadComma", (ushort)0x7E, false)]
+    [InlineData("Convert", (ushort)0x79, false)]
+    [InlineData("OSLeft", (ushort)0xE05B, true)]
     public void FromCode_KnownKeys(string code, ushort expected, bool extended)
     {
         var scanCode = ScanCodes.FromCode(code);
