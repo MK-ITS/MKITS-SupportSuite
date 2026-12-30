@@ -28,7 +28,7 @@
 | DisplayName | string | shown to customers in consent dialogs |
 | Role | enum `User`, `Admin` | stored as Identity role |
 | UiCulture | string | `en` or `de`; null = browser language |
-| PasswordHash, SecurityStamp, TwoFactorEnabled, AuthenticatorKey, RecoveryCodes | Identity | authenticator key protected with Data Protection |
+| PasswordHash, SecurityStamp, TwoFactorEnabled, AuthenticatorKey, RecoveryCodes | Identity | authenticator key and recovery codes encrypted with Data Protection (`MkitsUserStore`), bound to the user |
 | IsDisabled | bool | disabled users cannot log in; active sessions are ended |
 | CreatedAt, LastLoginAt | DateTimeOffset | |
 

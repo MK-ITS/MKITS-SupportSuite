@@ -12,6 +12,13 @@ public static class CultureCookie
     public static bool IsSupported(string? culture) =>
         culture is not null && LocalizationSetup.SupportedCultures.Contains(culture, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Back to the browser's language (<c>Accept-Language</c>).</summary>
+    public static void Delete(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        context.Response.Cookies.Delete(CookieRequestCultureProvider.DefaultCookieName, new CookieOptions { Path = "/", Secure = context.Request.IsHttps });
+    }
+
     public static void Append(HttpContext context, string culture)
     {
         ArgumentNullException.ThrowIfNull(context);

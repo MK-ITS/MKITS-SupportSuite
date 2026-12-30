@@ -408,16 +408,109 @@ public sealed class AuthenticationFlowTests
     }
 
     [Fact]
-    public async Task Logout_WithoutAntiforgeryToken_IsRejected()
+    public async Task Logout_WithoutAntiforgeryToken_IsRejected_ButNotWhenAlreadyLoggedOut()
     {
         using var factory = new MkitsWebApplicationFactory();
         using var client = CreateClient(factory);
+        client.DefaultRequestHeaders.Accept.ParseAdd("text/html");
+        using (await CompleteSetupAsync(factory, client))
+        {
+        }
 
         using var content = new FormUrlEncodedContent(new Dictionary<string, string>());
-        using var response = await client.PostAsync(new Uri("/account/logout", UriKind.Relative), content);
+        using var loggedOut = await client.PostAsync(new Uri("/account/logout", UriKind.Relative), content);
+        using (await LoginAsync(client, AdminUser, AdminPassword))
+        {
+        }
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var again = new FormUrlEncodedContent(new Dictionary<string, string>());
+        using var loggedIn = await client.PostAsync(new Uri("/account/logout", UriKind.Relative), again);
+        using var stillLoggedIn = await client.GetAsync(new Uri("/account/manage", UriKind.Relative));
+
+        Assert.Equal("/", HtmlForms.RedirectTarget(loggedOut)); // e.g. logged out in another tab before
+        Assert.Equal(HttpStatusCode.BadRequest, loggedIn.StatusCode);
+        Assert.Contains("This page is out of date", await loggedIn.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, stillLoggedIn.StatusCode);
     }
+
+    [Fact]
+    public async Task Profile_BrowserLanguage_RemovesTheLanguageCookie_AndABlankNameIsRefused()
+    {
+        using var factory = new MkitsWebApplicationFactory();
+        using var client = CreateClient(factory);
+        using (await CompleteSetupAsync(factory, client))
+        {
+        }
+
+        using (await LoginAsync(client, AdminUser, AdminPassword))
+        {
+        }
+
+        using var german = await SaveProfileAsync(client, "Admin", "de");
+        using var germanPage = await client.GetAsync(new Uri(HtmlForms.RedirectTarget(german)!, UriKind.Relative));
+        using var browser = await SaveProfileAsync(client, "Admin", string.Empty);
+        using var browserPage = await client.GetAsync(new Uri(HtmlForms.RedirectTarget(browser)!, UriKind.Relative));
+        using var blank = await SaveProfileAsync(client, "  ", string.Empty);
+
+        Assert.Contains("<html lang=\"de\"", await germanPage.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Contains("<html lang=\"en\"", await browserPage.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, blank.StatusCode);
+        Assert.Contains("Please enter a display name.", await blank.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    private static Task<HttpResponseMessage> SaveProfileAsync(HttpClient client, string displayName, string culture) =>
+        HtmlForms.SubmitAsync(client, "/account/manage", "profile", new Dictionary<string, string>
+        {
+            ["Profile.DisplayName"] = displayName,
+            ["Profile.UiCulture"] = culture,
+        });
+
+    [Fact]
+    public async Task Login_RecoveryCodeTypedFromPaper_IsAccepted_Once()
+    {
+        using var factory = new MkitsWebApplicationFactory();
+        using var client = CreateClient(factory);
+        using (await CompleteSetupAsync(factory, client))
+        {
+        }
+
+        string code;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+            var admin = (await users.FindByNameAsync(AdminUser))!;
+            await users.ResetAuthenticatorKeyAsync(admin);
+            await users.SetTwoFactorEnabledAsync(admin, true);
+            code = (await users.GenerateNewTwoFactorRecoveryCodesAsync(admin, 1))!.Single();
+        }
+
+        var typed = " " + string.Concat(code.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant)) + " ";
+        using (await LoginAsync(client, AdminUser, AdminPassword))
+        {
+        }
+
+        using var accepted = await HtmlForms.SubmitAsync(client, "/account/login-recovery", "login-recovery", new Dictionary<string, string> { ["Input.Code"] = typed });
+
+        using var other = CreateClient(factory);
+        using (await LoginAsync(other, AdminUser, AdminPassword))
+        {
+        }
+
+        using var usedUp = await HtmlForms.SubmitAsync(other, "/account/login-recovery", "login-recovery", new Dictionary<string, string> { ["Input.Code"] = code });
+
+        Assert.Equal(HttpStatusCode.Redirect, accepted.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, usedUp.StatusCode);
+        Assert.Contains("Invalid recovery code.", await usedUp.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("ABCDE-FGHJK", "ABCDE-FGHJK")]
+    [InlineData(" abcde fghjk ", "ABCDE-FGHJK")]
+    [InlineData("abcde\u2013fghjk", "ABCDE-FGHJK")]
+    [InlineData("abc", "ABC")]
+    [InlineData(null, "")]
+    public void RecoveryCodes_Normalize_ReturnsTheIssuedForm(string? typed, string expected) =>
+        Assert.Equal(expected, RecoveryCodes.Normalize(typed));
 
     [Theory]
     [InlineData("/account/manage", "/account/manage")]

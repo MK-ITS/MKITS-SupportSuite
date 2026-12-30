@@ -5,6 +5,7 @@
 @inject SignInManager<MkitsUser> SignInManager
 @inject IAuditLog AuditLog
 @inject IpBanService IpBans
+@inject NavigationManager Navigation
 
 <PageTitle>@L["Manage_Title"]</PageTitle>
 
@@ -16,7 +17,7 @@
     <h2>@L["Manage_Profile"]</h2>
     <EditForm Model="Profile" method="post" OnSubmit="SaveProfileAsync" FormName="profile" class="form">
         <label for="displayname">@L["Field_DisplayName"]</label>
-        <InputText id="displayname" @bind-Value="Profile.DisplayName" autocomplete="name" required />
+        <InputText id="displayname" @bind-Value="Profile.DisplayName" autocomplete="name" maxlength="100" required />
 
         <label for="language">@L["Field_Language"]</label>
         <InputSelect id="language" @bind-Value="Profile.UiCulture">
@@ -60,9 +61,17 @@
     [SupplyParameterFromForm(FormName = "password")]
     private PasswordInput Password { get; set; } = default!;
 
+    [SupplyParameterFromQuery]
+    private bool Saved { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
         Password ??= new();
+        if (Saved && HttpMethods.IsGet(HttpContext.Request.Method))
+        {
+            _message = L["Manage_Saved"];
+        }
+
         _user = await UserManager.GetUserAsync(HttpContext.User);
 
         if (Profile is null || HttpMethods.IsGet(HttpContext.Request.Method))
@@ -73,8 +82,14 @@
 
     private async Task SaveProfileAsync()
     {
-        if (_user is null || string.IsNullOrWhiteSpace(Profile.DisplayName))
+        if (_user is null)
         {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(Profile.DisplayName))
+        {
+            _errors = [L["Manage_Error_DisplayName"]];
             return;
         }
 
@@ -91,8 +106,13 @@
         {
             CultureCookie.Append(HttpContext, _user.UiCulture);
         }
+        else
+        {
+            CultureCookie.Delete(HttpContext); // otherwise the last choice stayed in effect
+        }
 
-        _message = L["Manage_Saved"];
+        // Loaded again, so the page (and this message) appears in the language just chosen.
+        Navigation.NavigateTo("/account/manage?saved=true");
     }
 
     private async Task ChangePasswordAsync()

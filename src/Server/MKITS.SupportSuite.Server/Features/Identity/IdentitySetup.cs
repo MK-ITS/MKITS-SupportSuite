@@ -48,6 +48,7 @@ public static class IdentitySetup
             })
             .AddRoles<IdentityRole<Guid>>()
             .AddEntityFrameworkStores<MkitsDbContext>()
+            .AddUserStore<MkitsUserStore>() // encrypts the second factors
             .AddSignInManager<MkitsSignInManager>()
             .AddErrorDescriber<LocalizedIdentityErrorDescriber>()
             .AddDefaultTokenProviders()

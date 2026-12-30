@@ -56,7 +56,7 @@
 - **Accounts:** ASP.NET Core Identity on SQLite. Roles: `User`, `Admin` (`Guest` = unauthenticated, not stored).
 - **First run:** if no Admin exists, the server prints a one-time **setup token** to the log; `/setup` requires it to create the first Admin (prevents takeover of fresh installs).
 - **Admin recovery (ADR-0038):** an Admin who lost the password or the second factor is recovered with the command `recover-admin <user name>` on the server. There is no web route; the command needs a shell on the server, which is the same trust as the setup token. It sets a new password, removes the second factor and ends the account's other logins. It is audited as `user.recovered`, and all Admins get an e-mail.
-- **TOTP (RFC 6238):** 30-s steps, ±2 steps tolerance (ASP.NET Core Identity), every code accepted only once per user (`SingleUseAuthenticatorTokenProvider`, RFC 6238 §5.2), 10 single-use recovery codes (hashed). Mandatory for Admins; `Mkits:Security:RequireTwoFactorForUsers` makes it mandatory for Users (Supporter policy, checked against the database).
+- **TOTP (RFC 6238):** 30-s steps, ±2 steps tolerance (ASP.NET Core Identity), every code accepted only once per user (`SingleUseAuthenticatorTokenProvider`, RFC 6238 §5.2), 10 single-use recovery codes. Authenticator keys and recovery codes are encrypted in the database with Data Protection (`MkitsUserStore`): a copy of the database without `/data/keys` contains no usable second factor. Mandatory for Admins; `Mkits:Security:RequireTwoFactorForUsers` makes it mandatory for Users (Supporter policy, checked against the database).
 - **Failed attempts** of all kinds (password, TOTP, session code, enrollment token, viewer ticket, device signature) feed the IP ban service with a `kind` tag. For enrollment only *unknown* tokens count: a genuine token that has expired, been revoked or used up cannot be guessed (256 bit), so refusing it without counting gives an attacker nothing, while counting it would let a deployment that outlived its token ban a whole office (it is logged as a warning instead). Viewer tickets (256 bit) likewise: a used or expired ticket is refused without counting – a launch link opened twice or answered late must not ban a support team.
 
 ## 5. IP ban service
@@ -71,7 +71,7 @@
 
 | Key | Where | Rotation |
 |---|---|---|
-| Data Protection keys (cookies, antiforgery, tickets) | `/data/keys`, encrypted at rest with a certificate if configured | automatic (90 days) |
+| Data Protection keys (cookies, antiforgery, second factors) | `/data/keys`, not encrypted themselves – restrict access to the data volume and protect its backups | automatic (90 days) |
 | Device key pair | on the device | on re-enrollment |
 | Ephemeral session keys | memory only | per session / rekey |
 | Update signing key | **offline**, never on the server | manual, key id in signature |

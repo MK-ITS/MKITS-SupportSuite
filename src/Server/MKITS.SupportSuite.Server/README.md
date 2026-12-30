@@ -7,7 +7,7 @@ picture is in [docs/architecture.md](../../../docs/architecture.md#3-server-inte
 
 | Folder | Content |
 |---|---|
-| `Program.cs` | the pipeline in order: forwarded headers → IP bans → rate limits → security headers → auth → endpoints |
+| `Program.cs` | the pipeline in order: forwarded headers → IP bans → security headers, localization, error pages → rate limits → auth → endpoints |
 | `Features/Identity` | users, roles, login, TOTP 2FA, recovery codes, first-run setup token, policies `Supporter`/`Admin` |
 | `Features/IpBans` | failure counting per client network, automatic and manual bans, allow/deny lists |
 | `Features/Notifications` | admin e-mail notifications (outbox, SMTP) |
@@ -19,6 +19,7 @@ picture is in [docs/architecture.md](../../../docs/architecture.md#3-server-inte
 | `Infrastructure/Configuration` | `Mkits` options, data directory |
 | `Infrastructure/Data` | `MkitsDbContext`, migrations (see [development.md](../../../docs/development.md#database-migrations-ef-core)) |
 | `Infrastructure/Security` | security headers (CSP), in-app rate limits |
+| `Infrastructure/ErrorPages` | localized error pages for browsers (API clients get problem details as JSON) |
 | `Infrastructure/ReverseProxy` | trusted proxies for `X-Forwarded-*` |
 | `Infrastructure/Monitoring` | server metrics, Prometheus exporter, `/metrics` |
 | `Infrastructure/Health`, `Endpoints` | `/health`, `/version` |

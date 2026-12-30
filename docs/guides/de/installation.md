@@ -194,7 +194,7 @@ Datenbank-Migrationen laufen beim Start automatisch. Den Image-Tag wählen Sie i
 
 ## 10. Sicherung und Wiederherstellung
 
-Der gesamte Zustand liegt im Volume `mkits_mkits-data` (Datenbank, Schlüssel, Aufzeichnungen, Agent-Pakete). **Die Schlüssel werden zwingend benötigt** – ohne sie gehen Anmeldungen, Gerätevertrauen und Aufzeichnungen verloren.
+Der gesamte Zustand liegt im Volume `mkits_mkits-data` (Datenbank, Schlüssel, Aufzeichnungen, Agent-Pakete). **Die Schlüssel werden zwingend benötigt** – ohne sie gehen Anmeldungen, Zwei-Faktor-Anmeldung (Authenticator und Wiederherstellungscodes), Gerätevertrauen und Aufzeichnungen verloren.
 
 Sicherung (kurze Unterbrechung, konsistent) mit dem Skript aus dem Repository. Es hält den Server nur für die Kopie an und startet ihn in jedem Fall wieder, behält die neuesten 7 Archive (`KEEP`) und läuft nicht, wenn der Sicherungsordner weniger freien Platz hat, als das Volume enthält, oder wenn das Volume fehlt bzw. keine Datenbank enthält:
 

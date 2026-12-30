@@ -148,7 +148,7 @@
         var code = (Regenerate.Code ?? string.Empty).Replace(" ", string.Empty, StringComparison.Ordinal).Trim();
         var confirmed = code.Length > 0 && (code.Length <= 8
             ? await UserManager.VerifyTwoFactorTokenAsync(_user, UserManager.Options.Tokens.AuthenticatorTokenProvider, code)
-            : (await UserManager.RedeemTwoFactorRecoveryCodeAsync(_user, code)).Succeeded);
+            : (await UserManager.RedeemTwoFactorRecoveryCodeAsync(_user, RecoveryCodes.Normalize(code))).Succeeded);
         if (!confirmed)
         {
             // Like a failed login: counts towards the account lockout and the IP ban.

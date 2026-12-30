@@ -124,6 +124,16 @@
   <data name="IpBans_NoBans" xml:space="preserve"><value>Keine aktiven Sperren.</value></data>
   <data name="Blocked_Title" xml:space="preserve"><value>Zugriff gesperrt</value></data>
   <data name="Blocked_Text" xml:space="preserve"><value>Der Zugriff von Ihrer Adresse {0} ist gesperrt. Wenn Sie Zugriff brauchen, nennen Sie diese Adresse dem Administrator dieses Servers.</value></data>
+  <data name="ErrorPage_BadRequest_Title" xml:space="preserve"><value>Diese Seite ist nicht mehr aktuell</value></data>
+  <data name="ErrorPage_BadRequest_Text" xml:space="preserve"><value>Die Anfrage konnte nicht verarbeitet werden. Das passiert, wenn eine Seite lange geöffnet war oder Sie sich in einem anderen Tab an- oder abgemeldet haben. Bitte öffnen Sie die Seite erneut und wiederholen Sie den letzten Schritt.</value></data>
+  <data name="ErrorPage_NotFound_Title" xml:space="preserve"><value>Seite nicht gefunden</value></data>
+  <data name="ErrorPage_NotFound_Text" xml:space="preserve"><value>Diese Seite oder Datei gibt es nicht (mehr).</value></data>
+  <data name="ErrorPage_TooManyRequests_Title" xml:space="preserve"><value>Zu viele Versuche</value></data>
+  <data name="ErrorPage_TooManyRequests_Text" xml:space="preserve"><value>Von Ihrer Netzwerkadresse kamen zu viele Versuche. Bitte warten Sie eine Minute und versuchen Sie es erneut.</value></data>
+  <data name="ErrorPage_Other_Title" xml:space="preserve"><value>Das hat nicht geklappt</value></data>
+  <data name="ErrorPage_Other_Text" xml:space="preserve"><value>Ein unerwarteter Fehler ist aufgetreten. Bitte versuchen Sie es später erneut.</value></data>
+  <data name="ErrorPage_Home" xml:space="preserve"><value>Zurück zur Startseite</value></data>
+  <data name="Manage_Error_DisplayName" xml:space="preserve"><value>Bitte geben Sie einen Anzeigenamen ein.</value></data>
   <data name="IpBans_Search" xml:space="preserve"><value>Sperre suchen (IP-Adresse oder Text)</value></data>
   <data name="IpBans_Shown" xml:space="preserve"><value>{0} von {1} Sperren angezeigt, neueste zuerst – suchen Sie nach der Adresse, um eine bestimmte zu finden.</value></data>
   <data name="IpBans_NoMatch" xml:space="preserve"><value>Keine aktive Sperre passt.</value></data>
