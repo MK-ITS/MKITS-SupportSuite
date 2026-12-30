@@ -129,7 +129,8 @@ internal static class AgentUpdater
         // The new files are only moved aside until the copy is complete: with a full disk, a device with the new build is
         // better than one without a program.
         "rm -rf \"$install.failed\"",
-        "if mv \"$install\" \"$install.failed\" && cp -a \"$backup\" \"$install\"; then rm -rf \"$backup\" \"$install.failed\"",
+        "if [ -e \"$install\" ]; then mv \"$install\" \"$install.failed\"; fi", // a failed installation may have removed it
+        "if [ ! -e \"$install\" ] && cp -a \"$backup\" \"$install\"; then rm -rf \"$backup\" \"$install.failed\"",
         "elif [ -d \"$install.failed\" ]; then echo 'could not restore the previous version'; rm -rf \"$install\"; mv \"$install.failed\" \"$install\"; fi",
         $"\"$systemctl\" start {AgentPaths.ServiceName}",
         "exit 1");

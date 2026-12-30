@@ -326,6 +326,7 @@ public sealed class PermanentAgentTests : IDisposable
     [InlineData("connects", 0, "new", false)]
     [InlineData("silent", 1, "old", true)] // installed, but never connected: rolled back and skipped for a day
     [InlineData("aptbreaks", 1, "old", false)] // failed half-way: rolled back, tried again next time
+    [InlineData("aptremoves", 1, "old", false)] // failed after removing the old program
     [InlineData("aptfails", 1, "old", false, false)] // changed nothing (e.g. the dpkg lock was held): the running service is left alone
     public async Task AgentUpdater_InstallScript_RollsBackUnlessTheNewBuildConnects(
         string scenario, int exitCode, string version, bool recordedAsFailed, bool rolledBack = true)
@@ -344,6 +345,7 @@ public sealed class PermanentAgentTests : IDisposable
             await File.WriteAllTextAsync(apt, scenario switch
             {
                 "aptfails" => "#!/bin/sh\nexit 100\n",
+                "aptremoves" => $"#!/bin/sh\nmv '{root}/opt' '{root}/removed'\nexit 100\n",
                 "aptbreaks" => $"#!/bin/sh\necho half > '{root}/opt/version'\nexit 100\n",
                 "silent" => $"#!/bin/sh\necho new > '{root}/opt/version'\n",
                 _ => $"#!/bin/sh\necho new > '{root}/opt/version'\n(sleep 1; echo 42 > '{marker}') &\n",
@@ -381,6 +383,7 @@ public sealed class PermanentAgentTests : IDisposable
                     break;
                 }
 
+                Directory.CreateDirectory(Path.Combine(root, "opt"));
                 await File.WriteAllTextAsync(Path.Combine(root, "opt", "version"), "old");
                 File.Delete(Path.Combine(root, "systemctl.log"));
             }

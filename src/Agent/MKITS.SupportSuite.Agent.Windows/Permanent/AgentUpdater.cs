@@ -148,18 +148,20 @@ internal static class AgentUpdater
         return false;
     }
 
+    /// <summary>Returns only once the service has stopped (or cannot be asked to): while it runs, its EXE is locked.</summary>
     private static void StopService(ServiceController service)
     {
         try
         {
             service.Refresh();
-            if (service.Status != ServiceControllerStatus.Stopped)
+            if (service.Status is not (ServiceControllerStatus.Stopped or ServiceControllerStatus.StopPending))
             {
                 service.Stop();
-                service.WaitForStatus(ServiceControllerStatus.Stopped, ServiceTimeout);
             }
+
+            WaitWhileStopping(service);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ServiceProcess.TimeoutException)
+        catch (InvalidOperationException ex)
         {
             AgentLog.Write($"stopping the service for the rollback failed: {ex.Message}");
         }
