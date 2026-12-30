@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Diagnostics.CodeAnalysis;
 using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
@@ -21,8 +22,6 @@ public interface IEmailSender
 /// <summary>SMTP delivery via MailKit (supports STARTTLS and implicit TLS, unlike System.Net.Mail).</summary>
 public sealed class MailKitEmailSender(IOptionsMonitor<SmtpOptions> options) : IEmailSender
 {
-    /// <summary>MimeKit's defaults accept an address without a domain, which no mail server delivers.</summary>
-    private static readonly ParserOptions StrictAddresses = CreateStrictAddresses();
 
     public async Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
     {
@@ -35,12 +34,12 @@ public sealed class MailKitEmailSender(IOptionsMonitor<SmtpOptions> options) : I
         }
 
         // A clear reason instead of MimeKit's parser exception (shown to the Admin by the test mail, logged otherwise).
-        if (!MailboxAddress.TryParse(StrictAddresses, settings.From, out var from))
+        if (!TryParseDeliverable(settings.From, out var from))
         {
             throw new InvalidOperationException("Mkits:Smtp:From is not a valid e-mail address.");
         }
 
-        if (!MailboxAddress.TryParse(StrictAddresses, message.To, out var to))
+        if (!TryParseDeliverable(message.To, out var to))
         {
             throw new InvalidOperationException("The recipient is not a valid e-mail address.");
         }
@@ -69,10 +68,16 @@ public sealed class MailKitEmailSender(IOptionsMonitor<SmtpOptions> options) : I
         await client.DisconnectAsync(quit: true, cancellationToken).ConfigureAwait(false);
     }
 
-    private static ParserOptions CreateStrictAddresses()
+    /// <summary>A mailbox with a domain: MimeKit also accepts addresses without one, which no mail server delivers.</summary>
+    private static bool TryParseDeliverable(string? text, [NotNullWhen(true)] out MailboxAddress? address)
     {
-        var strict = ParserOptions.Default.Clone();
-        strict.AllowAddressesWithoutDomain = false;
-        return strict;
+        if (MailboxAddress.TryParse(text, out var parsed) && !string.IsNullOrEmpty(parsed.Domain))
+        {
+            address = parsed;
+            return true;
+        }
+
+        address = null;
+        return false;
     }
 }
