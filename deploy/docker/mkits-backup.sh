@@ -64,7 +64,12 @@ partial="$backup_dir/$name.partial"
 
 # The server is stopped only for the copy; it is started again whatever happens. sh (dash) does not run the EXIT trap when
 # a signal ends the script (Ctrl+C, a closed terminal, a shutdown): turned into a normal exit, or the server stays down.
-trap 'rm -f "$partial"; "$docker" compose start server' EXIT
+start_server_again() {
+  trap '' HUP INT TERM # a second Ctrl+C must not stop this
+  "$docker" compose start server || echo "the server could NOT be started: docker compose start server" >&2
+  rm -f "$partial" || true
+}
+trap start_server_again EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
