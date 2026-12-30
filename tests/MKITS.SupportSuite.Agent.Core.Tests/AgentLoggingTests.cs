@@ -199,6 +199,50 @@ public sealed class AgentLoggingTests
     }
 
     /// <summary>Fails like an unreachable server, then stops the agent (it would wait for the retry).</summary>
+    [Fact]
+    public async Task DeviceAgent_NetworkChanged_CutsTheReconnectWaitShort()
+    {
+        // Without the network notice the second attempt would come after the five-minute delay.
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var options = new DeviceAgentOptions
+        {
+            ServerUri = new Uri("https://support.example.test"),
+            EnrollmentToken = "token",
+            Machine = new MachineInfo { MachineName = "pc", OsName = "Test", OsVersion = "1" },
+            Platform = "linux",
+            MinReconnectDelay = TimeSpan.FromMinutes(5),
+        };
+        var connector = new CountingConnector();
+        await using var agent = new DeviceAgent(options, connector, new EmptyStore(), new SilentUi(), []);
+        var running = agent.RunAsync(stop.Token);
+
+        await connector.FirstAttempt.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        for (var i = 0; i < 200 && !connector.SecondAttempt.Task.IsCompleted; i++)
+        {
+            agent.NetworkChanged(); // the agent may not be waiting yet: say it again until it tried
+            await Task.Delay(20);
+        }
+
+        await connector.SecondAttempt.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await stop.CancelAsync();
+        Assert.Equal(DeviceAgentStopReason.Cancelled, await running);
+    }
+
+    private sealed class CountingConnector : IWebSocketConnector
+    {
+        private int _attempts;
+
+        public TaskCompletionSource FirstAttempt { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource SecondAttempt { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken)
+        {
+            (Interlocked.Increment(ref _attempts) == 1 ? FirstAttempt : SecondAttempt).TrySetResult();
+            throw new WebSocketException("Unable to connect to the remote server");
+        }
+    }
+
     private sealed class FailingConnector(CancellationTokenSource stop) : IWebSocketConnector
     {
         public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken)

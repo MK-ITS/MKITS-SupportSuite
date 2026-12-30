@@ -106,6 +106,7 @@ internal static class AgentService
                 options, new ClientWebSocketConnector(), store, bridge, [serviceDesktop, bridge, shells]);
             bridge.EndSessionRequested += (_, _) => _ = agent.EndSessionAsync();
             _ = AgentUpdater.RunAsync(server, agent, stopping.Token);
+            using var network = NetworkWatch.Subscribe(agent.NetworkChanged); // back online: reconnect now, not after up to a minute
 
             var result = await agent.RunAsync(stopping.Token).ConfigureAwait(false);
             if (result != DeviceAgentStopReason.Cancelled)

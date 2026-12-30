@@ -111,6 +111,7 @@ internal sealed class AgentService : ServiceBase
                 [streamer, new InputHandler(helper, helper), router]);
             bridge.EndSessionRequested += (_, _) => _ = agent.EndSessionAsync();
             _ = AgentUpdater.RunAsync(server, agent, cancellationToken);
+            using var network = NetworkWatch.Subscribe(agent.NetworkChanged); // back online: reconnect now, not after up to a minute
 
             var result = await agent.RunAsync(cancellationToken).ConfigureAwait(false);
             if (result != DeviceAgentStopReason.Cancelled)
