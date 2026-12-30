@@ -36,6 +36,19 @@ public sealed class QuestionFormTests
     }
 
     [Fact]
+    public async Task AskAsync_CanceledWhenTheWindowNeverRunsTheQuestion_IsNo()
+    {
+        // The window accepted the question and was closed before its message loop got to it.
+        using var gone = new CancellationTokenSource();
+        var asking = QuestionForm.AskAsync(_ => true, Create, owner: null, gone.Token);
+        Assert.False(asking.IsCompleted);
+
+        await gone.CancelAsync();
+
+        Assert.False(await asking.WaitAsync(Limit));
+    }
+
+    [Fact]
     public async Task AskAsync_QuestionCannotBeShown_ReportsTheError()
     {
         var asking = QuestionForm.AskAsync(Run, () => throw new InvalidOperationException("no desktop"), owner: null, CancellationToken.None);

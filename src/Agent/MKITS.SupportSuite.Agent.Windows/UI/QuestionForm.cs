@@ -68,12 +68,15 @@ internal class QuestionForm : Form
     /// <param name="create">Creates the question.</param>
     /// <param name="owner">The window it belongs to, or <c>null</c> (the window may be hidden).</param>
     /// <param name="cancellationToken">The answer does not matter any more.</param>
-    public static Task<bool> AskAsync(Func<Action, bool> onUi, Func<QuestionForm> create, IWin32Window? owner, CancellationToken cancellationToken)
+    public static async Task<bool> AskAsync(Func<Action, bool> onUi, Func<QuestionForm> create, IWin32Window? owner, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(onUi);
         ArgumentNullException.ThrowIfNull(create);
 
         var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Whatever happens to the window: canceled means answered. Closing the question below is only tidying up.
+        using var canceled = cancellationToken.Register(() => result.TrySetResult(false));
         var asked = onUi(() =>
         {
             try
@@ -106,6 +109,6 @@ internal class QuestionForm : Form
             result.TrySetResult(false);
         }
 
-        return result.Task;
+        return await result.Task.ConfigureAwait(false);
     }
 }

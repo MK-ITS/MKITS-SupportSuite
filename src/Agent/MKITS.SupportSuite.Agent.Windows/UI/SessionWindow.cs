@@ -151,6 +151,8 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
             return;
         }
 
+        // Any other reason (log-off, shutdown, end of the session) closes only this window: the session belongs to the
+        // service and goes on at the logon screen (ADR-0022), so no EndSession is sent here.
         base.OnFormClosing(e);
     }
 

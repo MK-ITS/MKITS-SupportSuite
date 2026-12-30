@@ -293,7 +293,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - The questions about an incoming file and a supporter's request close themselves when the supporter leaves. On Windows, a
   question that could not be shown no longer keeps the supporters' input paused, and a long file name is shown with its
   ending.
-- The client no longer holds up a shutdown or log-off (often the supporter's own restart).
+- The client no longer holds up a shutdown or log-off (often the supporter's own restart). On installed Linux agents, a
+  log-off no longer ends the session: it follows the logout, as on Windows.
 - Windows: if the session ends while the Windows prompt for administrator rights is open, the helper that starts afterwards
   is stopped at once.
 - The file name is parsed without a time limit, which could expire on a busy computer and crash the client at its start.

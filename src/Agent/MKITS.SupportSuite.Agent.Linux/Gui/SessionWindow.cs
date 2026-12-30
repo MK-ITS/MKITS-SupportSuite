@@ -335,7 +335,13 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
 
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (!_ended && _session is { } running && e.CloseReason == WindowCloseReason.OSShutdown)
+        if (_bridged && e.CloseReason == WindowCloseReason.OSShutdown)
+        {
+            // Only this user's window goes: the session of an installed agent belongs to the service and follows logouts and
+            // user switches (ADR-0025). Ending it here would throw the supporter out with every log-off.
+            _ended = true;
+        }
+        else if (!_ended && _session is { } running && e.CloseReason == WindowCloseReason.OSShutdown)
         {
             // The user logs off or shuts down (often the supporter's own restart): canceling the close would hold that up.
             _ended = true;
