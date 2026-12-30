@@ -122,6 +122,25 @@ public sealed class SessionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task End_BySupporter_WhenStoringFails_ClosesTheConnections_AndIsStoredLater()
+    {
+        var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
+        await _service.RedeemCodeAsync(created.Code, new AgentInfo("PC-1", Customer));
+        var ended = new List<Guid>();
+        _service.SessionEnded += (_, e) => ended.Add(e.SessionId);
+        await ExecuteSqlAsync("CREATE TRIGGER disk_full BEFORE UPDATE ON Sessions BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+
+        Assert.True(await _service.EndAsync(created.SessionId, _supporter, actorIsAdmin: false));
+        Assert.Equal(created.SessionId, Assert.Single(ended));
+
+        await ExecuteSqlAsync("DROP TRIGGER disk_full");
+        await _service.StorePendingEndsAsync();
+        await using var db = _database.CreateDbContext();
+        Assert.Equal(SessionEndReasons.EndedBySupporter, (await db.Sessions.SingleAsync()).EndReason);
+        Assert.Contains(await db.AuditEvents.ToListAsync(), a => a.EventType == AuditEventTypes.SessionEnded && a.ActorId == _supporter.ToString());
+    }
+
+    [Fact]
     public async Task RedeemCode_ThatFailsAfterUsingTheCode_EndsTheSession()
     {
         var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;

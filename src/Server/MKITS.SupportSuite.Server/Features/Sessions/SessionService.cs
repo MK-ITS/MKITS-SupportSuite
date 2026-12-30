@@ -307,7 +307,17 @@ public sealed class SessionService(
 
         var reason = session.Status == SessionStatus.WaitingForAgent ? SessionEndReasons.Revoked : SessionEndReasons.EndedBySupporter;
         MarkEnded(session, reason, timeProvider.GetUtcNow());
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (DatabaseErrors.IsDatabaseProblem(ex))
+        {
+            // Allowed and wanted: the connections close now, storing is repeated (Entity Framework logged the error).
+            _pendingEnds.Enqueue(new PendingEnd(session.Id, reason, session.BytesRelayed, AuditActorType.User, actorUserId.ToString()));
+            OnEnded(session);
+            return true;
+        }
 
         // Live connections are closed first: a failing audit entry must not keep a session running that is stored as ended.
         OnEnded(session);
