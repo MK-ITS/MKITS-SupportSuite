@@ -28,7 +28,15 @@ public sealed class MkitsSignInManager(
         return !user.IsDisabled && await base.CanSignInAsync(user).ConfigureAwait(false);
     }
 
-    /// <summary>Every login gets an id, so logging out can end exactly this one (<see cref="RevokedLogins"/>).</summary>
-    public override Task SignInWithClaimsAsync(MkitsUser user, AuthenticationProperties? authenticationProperties, IEnumerable<Claim> additionalClaims) =>
-        base.SignInWithClaimsAsync(user, authenticationProperties, additionalClaims.Append(RevokedLogins.NewLoginClaim()));
+    /// <summary>
+    /// Every login gets an id, so logging out can end exactly this one (<see cref="RevokedLogins"/>). A renewed cookie
+    /// (<see cref="SignInManager{TUser}.RefreshSignInAsync"/>, after a changed password) belongs to the same login.
+    /// </summary>
+    public override Task SignInWithClaimsAsync(MkitsUser user, AuthenticationProperties? authenticationProperties, IEnumerable<Claim> additionalClaims)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        var current = Context.User;
+        var login = UserManager.GetUserId(current) == user.Id.ToString() ? current.FindFirst(RevokedLogins.ClaimType) : null;
+        return base.SignInWithClaimsAsync(user, authenticationProperties, additionalClaims.Append(login?.Clone() ?? RevokedLogins.NewLoginClaim()));
+    }
 }

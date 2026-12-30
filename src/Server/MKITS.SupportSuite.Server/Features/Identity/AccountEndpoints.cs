@@ -30,11 +30,11 @@ public static class AccountEndpoints
                 }
 
                 var user = await userManager.GetUserAsync(context.User).ConfigureAwait(false);
-                revokedLogins.Revoke(context.User); // pages open in other tabs, and copies of the cookie
                 await signInManager.SignOutAsync().ConfigureAwait(false);
 
                 if (user is not null)
                 {
+                    await revokedLogins.RevokeAsync(context.User, user.Id).ConfigureAwait(false); // open tabs, copies of the cookie
                     await auditLog.WriteAsync(new AuditEntry(
                         AuditEventTypes.Logout, AuditActorType.User, ActorId: user.Id.ToString(),
                         Ip: context.Connection.RemoteIpAddress?.ToString())).ConfigureAwait(false);

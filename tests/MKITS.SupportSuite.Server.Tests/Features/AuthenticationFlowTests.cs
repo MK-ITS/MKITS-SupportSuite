@@ -453,6 +453,16 @@ public sealed class AuthenticationFlowTests
         thief.DefaultRequestHeaders.Add("Cookie", copied);
         using var before = await thief.GetAsync(new Uri("/account/manage", UriKind.Relative));
 
+        // Changing the password renews the cookie; it is still the same login.
+        using (await HtmlForms.SubmitAsync(client, "/account/manage", "password", new Dictionary<string, string>
+        {
+            ["Password.Current"] = AdminPassword,
+            ["Password.New"] = AdminPassword,
+            ["Password.Confirm"] = AdminPassword,
+        }))
+        {
+        }
+
         using var page = await client.GetAsync(new Uri("/account/manage", UriKind.Relative));
         using var form = new FormUrlEncodedContent(new Dictionary<string, string>
         {

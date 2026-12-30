@@ -84,10 +84,14 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
         var elsewhere = await PrincipalAsync(root);
         elsewhere.Identities.First().AddClaim(RevokedLogins.NewLoginClaim());
 
-        _factory.Services.GetRequiredService<RevokedLogins>().Revoke(here);
+        await _factory.Services.GetRequiredService<RevokedLogins>().RevokeAsync(here, root.Id);
+        var afterRestart = ActivatorUtilities.CreateInstance<RevokedLogins>(_factory.Services);
+        await afterRestart.LoadAsync();
 
         Assert.Equal(UserAccess.None, await reader.GetAsync(here));
         Assert.True((await reader.GetAsync(elsewhere)).IsSupporter);
+        Assert.True(afterRestart.IsRevoked(here));
+        Assert.False(afterRestart.IsRevoked(elsewhere));
     }
 
     private Task<ClaimsPrincipal> PrincipalAsync(MkitsUser user) =>
