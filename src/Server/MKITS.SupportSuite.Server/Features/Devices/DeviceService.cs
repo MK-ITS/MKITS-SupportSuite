@@ -348,9 +348,9 @@ public sealed partial class DeviceService(
             return new EnrollResult(null, default, ErrorCodes.AuthFailed);
         }
 
-        // One enrollment at a time (SQLite: the transaction starts with the write lock), and all or nothing: a use is only
+        // One enrollment at a time (Serializable = BEGIN IMMEDIATE: the write lock before the first read), and all or nothing: a use is only
         // counted if the device is stored – the agent may disconnect at any moment.
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken).ConfigureAwait(false);
 
         // The agent did not get the answer to its first attempt (the connection broke) and asks again with the same key.
         var repeatedSince = now - EnrollmentRepeat;

@@ -165,18 +165,33 @@ internal static class AgentUpdater
         }
     }
 
+    /// <summary>
+    /// The service may take longer to stop than the updater waited for it. It can only be started once it has stopped, and
+    /// nobody else would: the recovery actions do not cover a requested stop, so the device would stay offline until the
+    /// next reboot. This process has nothing else to do – it waits as long as that takes.
+    /// </summary>
+    private static void WaitWhileStopping(ServiceController service)
+    {
+        service.Refresh();
+        if (service.Status != ServiceControllerStatus.StopPending)
+        {
+            return;
+        }
+
+        AgentLog.Write("the service is still stopping – waiting before it is started again");
+        do
+        {
+            Thread.Sleep(TimeSpan.FromSeconds(2));
+            service.Refresh();
+        }
+        while (service.Status == ServiceControllerStatus.StopPending);
+    }
+
     private static bool TryStart(ServiceController service)
     {
         try
         {
-            service.Refresh();
-            if (service.Status == ServiceControllerStatus.StopPending)
-            {
-                // It took longer to stop than the updater waited. Started only once it has stopped: the recovery actions do
-                // not cover a requested stop, so the device would stay offline until the next reboot.
-                service.WaitForStatus(ServiceControllerStatus.Stopped, ServiceTimeout);
-            }
-
+            WaitWhileStopping(service);
             if (service.Status == ServiceControllerStatus.Stopped)
             {
                 service.Start();
