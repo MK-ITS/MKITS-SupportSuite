@@ -203,6 +203,7 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Sessions_Column_Owner" xml:space="preserve"><value>Supporter</value></data>
   <data name="Sessions_Action_Revoke" xml:space="preserve"><value>Code widerrufen</value></data>
   <data name="Sessions_Action_End" xml:space="preserve"><value>Sitzung beenden</value></data>
+  <data name="Sessions_Action_EndConfirm" xml:space="preserve"><value>Wirklich beenden?</value></data>
   <data name="Sessions_Error_TooManyCodes" xml:space="preserve"><value>Sie haben zu viele offene Sitzungscodes. Widerrufen Sie zuerst nicht benötigte Codes.</value></data>
   <data name="Sessions_Error_ServerBusy" xml:space="preserve"><value>Die serverweite Grenze offener Sitzungscodes ist erreicht. Bitte versuchen Sie es in einigen Minuten erneut.</value></data>
   <data name="Sessions_Status_WaitingForAgent" xml:space="preserve"><value>Wartet auf Kunden</value></data>
@@ -310,6 +311,7 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Viewer_FileDecline" xml:space="preserve"><value>Ablehnen</value></data>
   <data name="Viewer_FileDownload" xml:space="preserve"><value>{0} speichern</value></data>
   <data name="Viewer_FileFailed" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0}</value></data>
+  <data name="Viewer_EndConfirm" xml:space="preserve"><value>Wirklich beenden?</value></data>
   <data name="Viewer_FileFailedBecause" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0} – {1}</value></data>
   <data name="Viewer_FileReason_io" xml:space="preserve"><value>die Datei konnte nicht gelesen oder gespeichert werden (Datenträger voll, kein Zugriff?)</value></data>
   <data name="Viewer_FileReason_checksum" xml:space="preserve"><value>sie wurde unterwegs beschädigt, bitte erneut versuchen</value></data>

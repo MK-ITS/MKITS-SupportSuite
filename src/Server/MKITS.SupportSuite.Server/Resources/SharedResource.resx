@@ -203,6 +203,7 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Sessions_Column_Owner" xml:space="preserve"><value>Supporter</value></data>
   <data name="Sessions_Action_Revoke" xml:space="preserve"><value>Revoke code</value></data>
   <data name="Sessions_Action_End" xml:space="preserve"><value>End session</value></data>
+  <data name="Sessions_Action_EndConfirm" xml:space="preserve"><value>Really end?</value></data>
   <data name="Sessions_Error_TooManyCodes" xml:space="preserve"><value>You have too many open session codes. Revoke unused codes first.</value></data>
   <data name="Sessions_Error_ServerBusy" xml:space="preserve"><value>The server-wide limit of open session codes is reached. Please try again in a few minutes.</value></data>
   <data name="Sessions_Status_WaitingForAgent" xml:space="preserve"><value>Waiting for customer</value></data>
@@ -310,6 +311,7 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Viewer_FileDecline" xml:space="preserve"><value>Decline</value></data>
   <data name="Viewer_FileDownload" xml:space="preserve"><value>Save {0}</value></data>
   <data name="Viewer_FileFailed" xml:space="preserve"><value>File transfer failed: {0}</value></data>
+  <data name="Viewer_EndConfirm" xml:space="preserve"><value>Really end?</value></data>
   <data name="Viewer_FileFailedBecause" xml:space="preserve"><value>File transfer failed: {0} – {1}</value></data>
   <data name="Viewer_FileReason_io" xml:space="preserve"><value>the file could not be read or saved (disk full, no access?)</value></data>
   <data name="Viewer_FileReason_checksum" xml:space="preserve"><value>it was damaged on the way, please try again</value></data>

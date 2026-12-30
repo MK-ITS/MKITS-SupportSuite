@@ -7,6 +7,7 @@ import { SessionStatus } from "./gen/mkits/v0/frame_pb";
 import { type SessionPayload, SessionPayloadSchema, SpecialKeyKind } from "./gen/mkits/v0/session_pb";
 import { RemoteDisplay } from "./display";
 import { FileTransfers, MAX_RECEIVE_SIZE, fileFailureText } from "./files";
+import { confirmTwice } from "./confirm";
 import { formatSize, formatText } from "./text";
 import { VideoFrameAssembler } from "./frames";
 import { Reconnector, type TicketResult } from "./reconnect";
@@ -291,7 +292,7 @@ function start(): void {
     });
   }
 
-  element<HTMLButtonElement>("viewer-end").addEventListener("click", () => {
+  confirmTwice(element<HTMLButtonElement>("viewer-end"), t("Viewer_EndConfirm"), () => {
     root.dataset.status = "ENDED";
     session.end();
   });

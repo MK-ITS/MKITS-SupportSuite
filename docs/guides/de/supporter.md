@@ -21,8 +21,9 @@ Sie brauchen ein Benutzerkonto auf dem Server Ihrer Organisation (legt Ihr Admin
 5. **Vergleichen Sie den Sicherheitscode** in der oberen Leiste des Viewers mit dem im Fenster des Kunden – zumindest,
    wenn es um Sensibles geht. Sind beide gleich, ist die Verbindung zwischen Ihnen beiden Ende-zu-Ende verschlüsselt –
    nicht einmal der Server kann mitlesen. Weichen sie ab, beenden Sie die Sitzung.
-6. Wenn Sie fertig sind, klicken Sie auf **Sitzung beenden**. Auch der Kunde kann jederzeit beenden; das Programm
-   schließt sich dann und hinterlässt keine Installation.
+6. Wenn Sie fertig sind, klicken Sie auf **Sitzung beenden** und zur Bestätigung innerhalb von fünf Sekunden auf
+   **Wirklich beenden?** (ebenso in der Sitzungsliste). Auch der Kunde kann jederzeit beenden; das Programm schließt
+   sich dann und hinterlässt keine Installation.
 
 Mehrere Supporter können derselben Sitzung beitreten; der Kunde sieht alle, die verbunden sind.
 

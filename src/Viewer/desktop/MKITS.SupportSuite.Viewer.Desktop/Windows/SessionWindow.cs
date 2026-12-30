@@ -71,6 +71,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private readonly List<uint> _monitorIds = [];
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly HeldInput _held = new();
+    private readonly DispatcherTimer _endConfirm = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly WheelAccumulator _wheelX = new();
     private readonly WheelAccumulator _wheelY = new();
     private Bitmap? _frame;
@@ -144,7 +145,8 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
 
         _monitors.SelectionChanged += (_, _) => OnMonitorSelected();
         _quality.SelectionChanged += (_, _) => SendQuality();
-        _end.Click += async (_, _) => await _session.EndAsync(_closing.Token);
+        _end.Click += async (_, _) => await EndClickedAsync();
+        _endConfirm.Tick += (_, _) => DisarmEnd();
         _reopen.Click += async (_, _) => await ReopenAsync();
         send.Click += (_, _) => SendChat();
         _clipboardSend.Click += async (_, _) => await SendClipboardAsync();
@@ -287,6 +289,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             ? Ui.ForError(error)
             : Ui.Format("Viewer_StatusEnded", Ui.ForEndReason(result.EndReason ?? "ended"));
         _securityCode.IsVisible = false;
+        DisarmEnd();
         _end.IsEnabled = false;
         _fileSend.IsEnabled = false;
         _clipboardSend.IsEnabled = false;
@@ -488,6 +491,29 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     }
 
     // ------------------------------------------------------------------ input
+
+    /// <summary>
+    /// Ending a session ends it for the customer too, and an ad-hoc code cannot be used again: the first click asks
+    /// (the button shows "Really end?"), a second one within five seconds ends it – as in the browser viewer.
+    /// </summary>
+    private async Task EndClickedAsync()
+    {
+        if (!_endConfirm.IsEnabled)
+        {
+            _end.Content = Ui.Get("Viewer_EndConfirm");
+            _endConfirm.Start();
+            return;
+        }
+
+        DisarmEnd();
+        await _session.EndAsync(_closing.Token);
+    }
+
+    private void DisarmEnd()
+    {
+        _endConfirm.Stop();
+        _end.Content = Ui.Get("Viewer_End");
+    }
 
     private void SendPointer(PointerEventArgs e, int wheelX, int wheelY) => Send(PointerPayload(e, wheelX, wheelY));
 
