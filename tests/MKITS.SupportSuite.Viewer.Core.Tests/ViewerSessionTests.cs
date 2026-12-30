@@ -93,13 +93,16 @@ public sealed class ViewerSessionTests
         await session.DisposeAsync();
     }
 
-    [Fact]
-    public async Task EndAsync_WithoutAConfirmation_ReportsTheConnectionLost()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // the handshake hangs: the server would refuse an EndSession in the middle of it
+    public async Task EndAsync_WithoutAConfirmation_ReportsTheConnectionLost(bool authenticated)
     {
         // A dead connection nobody has noticed yet: "End session" did nothing for up to 90 seconds.
-        using var socket = new SilentSocket(
-            new Frame { HelloAck = new HelloAck() },
-            new Frame { AuthResult = new AuthResult { Ok = true, PeerId = "v1" } });
+        var ack = new Frame { HelloAck = new HelloAck() };
+        using var socket = authenticated
+            ? new SilentSocket(ack, new Frame { AuthResult = new AuthResult { Ok = true, PeerId = "v1" } })
+            : new SilentSocket(ack);
         await using var session = new ViewerSession(Link, new SilentConnector(socket), new NoEvents(), "linux");
         var run = session.RunAsync(CancellationToken.None);
         await socket.AllDelivered.WaitAsync(TimeSpan.FromSeconds(10));
@@ -109,6 +112,7 @@ public sealed class ViewerSessionTests
         var result = await run.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(ViewerErrors.ConnectionLost, result.ErrorCode);
         Assert.Null(result.EndReason);
+        Assert.Equal(authenticated, socket.Sent.Any(f => f.BodyCase == Frame.BodyOneofCase.EndSession));
     }
 
     private sealed class SilentConnector(WebSocket socket) : IWebSocketConnector
@@ -125,6 +129,8 @@ public sealed class ViewerSessionTests
 
         /// <summary>The viewer handled every frame and waits for the next one.</summary>
         public Task AllDelivered => _allDelivered.Task;
+
+        public System.Collections.Concurrent.ConcurrentQueue<Frame> Sent { get; } = new();
 
         public override WebSocketCloseStatus? CloseStatus => null;
 
@@ -144,7 +150,11 @@ public sealed class ViewerSessionTests
         {
         }
 
-        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) => Task.CompletedTask;
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
+        {
+            Sent.Enqueue(Frame.Parser.ParseFrom(buffer.AsSpan()));
+            return Task.CompletedTask;
+        }
 
         public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
         {

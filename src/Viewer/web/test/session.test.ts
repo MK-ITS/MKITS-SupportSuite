@@ -244,7 +244,7 @@ describe("ViewerSession", () => {
     }
   });
 
-  it("gives up a dead connection when it is asked to answer", () => {
+  it("gives up a dead connection when it is asked to answer", async () => {
     vi.useFakeTimers();
     try {
       for (const ask of [(s: ViewerSession) => s.probe(), (s: ViewerSession) => s.end()]) {
@@ -253,17 +253,19 @@ describe("ViewerSession", () => {
           let closed = 0;
           const session = new ViewerSession({ closed: () => closed++ }, () => socket);
           session.connect("wss://example.test/ws/viewer", "ticket", SESSION_ID);
-          session.probe(); // still connecting: nothing to ask
           socket.open();
-          socket.deliver({ body: { case: "helloAck", value: { heartbeatSeconds: 30 } } });
-          vi.advanceTimersByTime(1_000);
+          ask(session); // the server still waits for the ticket and would refuse any other frame
+          expect(socket.sent.map((f) => f.body.case)).toEqual(["hello"]);
+          socket.deliver({ body: { case: "authResult", value: { ok: true, peerId: "v1" } } });
+          await vi.advanceTimersByTimeAsync(1_000);
 
           ask(session);
-          vi.advanceTimersByTime(1_000);
+          expect(socket.sent.at(-1)?.body.case).toMatch(/^(ping|endSession)$/);
+          await vi.advanceTimersByTimeAsync(1_000);
           if (answers) {
             socket.deliver({ body: { case: "pong", value: { timestampMs: 1n } } });
           }
-          vi.advanceTimersByTime(PROBE_TIMEOUT_MS);
+          await vi.advanceTimersByTimeAsync(PROBE_TIMEOUT_MS);
 
           // The end needs its confirmation, not just any answer.
           const ending = socket.sent.some((f) => f.body.case === "endSession");

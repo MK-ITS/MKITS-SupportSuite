@@ -108,6 +108,8 @@ export class ViewerSession {
   private lastReceived = 0;
   private heard = false;
   private endRequested = false;
+  /** The server accepted the ticket: before that it expects `Hello` and `Authenticate` only, and refuses anything else. */
+  private authenticated = false;
   private watchdog: ReturnType<typeof setInterval> | null = null;
 
   get currentStatus(): SessionStatus {
@@ -131,6 +133,7 @@ export class ViewerSession {
 
     this.lastReceived = Date.now();
     this.heard = false;
+    this.authenticated = false;
     this.watchdog = setInterval(() => this.checkAlive(), WATCHDOG_INTERVAL_MS);
     socket.onopen = () => {
       this.sendFrame({ case: "hello", value: { protocolMajor: PROTOCOL_MAJOR, protocolMinor: PROTOCOL_MINOR, role: PeerRole.VIEWER, platform: "browser", productVersion: "web" } });
@@ -170,7 +173,7 @@ export class ViewerSession {
    */
   probe(): void {
     const socket = this.socket;
-    if (!socket || socket.readyState !== 1) {
+    if (!socket || !this.authenticated) {
       return; // still connecting (its own limit), or lost already
     }
     const asked = Date.now();
@@ -196,6 +199,7 @@ export class ViewerSession {
     this.socket = null;
     this.cipher = null;
     this.keyPair = null;
+    this.authenticated = false;
     this.events.closed?.();
   }
 
@@ -236,8 +240,8 @@ export class ViewerSession {
   /** Asks the server to end the session, if there is an open connection; one that does not confirm it is dead. */
   private sendEnd(): void {
     const socket = this.socket;
-    if (!socket || socket.readyState !== 1) {
-      return; // sent after the reconnect
+    if (!socket || !this.authenticated) {
+      return; // sent once a connection is authenticated
     }
     this.sendFrame({ case: "endSession", value: { sessionId: this.sessionId, reason: "ended_by_supporter" } });
     setTimeout(() => {
@@ -270,8 +274,11 @@ export class ViewerSession {
       case "authResult":
         if (!body.value.ok) {
           this.events.error?.("AUTH_FAILED");
-        } else if (this.endRequested) {
-          this.sendEnd(); // ended while the connection was lost
+          break;
+        }
+        this.authenticated = true;
+        if (this.endRequested) {
+          this.sendEnd(); // ended while the connection was lost or being made
         }
         break;
       case "sessionState":
@@ -337,26 +344,34 @@ export class ViewerSession {
     if (!own) {
       return;
     }
-    if (this.deviceKey && !(await verifyDeviceSignature(this.deviceKey, agentPublicKey, deviceSignature))) {
+    const signed = this.deviceKey === null || await verifyDeviceSignature(this.deviceKey, agentPublicKey, deviceSignature);
+    if (this.socket !== socket) {
+      return; // lost meanwhile: an error of the old connection must not stop the new one
+    }
+    if (!signed) {
       // Not the enrolled device (or a man in the middle): never talk to it.
       this.cipher = null;
       this.events.error?.("DEVICE_SIGNATURE_INVALID");
       return;
     }
-    let cipher: SessionCipher;
-    let code: string;
+    let keys: { cipher: SessionCipher; code: string } | null = null;
     try {
-      cipher = await establish(own, this.sessionId, agentPublicKey);
-      code = await computeSecurityCode(this.sessionId, agentPublicKey, own.publicKey);
+      keys = {
+        cipher: await establish(own, this.sessionId, agentPublicKey),
+        code: await computeSecurityCode(this.sessionId, agentPublicKey, own.publicKey),
+      };
     } catch {
-      this.events.error?.("KEY_EXCHANGE_FAILED");
-      return;
+      // reported below, unless the connection is gone
     }
     if (this.socket !== socket) {
       return; // lost meanwhile: with these keys the page would look connected
     }
-    this.cipher = cipher;
-    this.events.securityCode?.(code);
+    if (keys === null) {
+      this.events.error?.("KEY_EXCHANGE_FAILED");
+      return;
+    }
+    this.cipher = keys.cipher;
+    this.events.securityCode?.(keys.code);
   }
 
   private sendFrame(body: FrameBody): void {
