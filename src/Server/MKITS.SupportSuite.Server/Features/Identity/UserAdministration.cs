@@ -4,6 +4,7 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
 
@@ -97,8 +98,7 @@ public sealed class UserAdministration(
         var userManager = UsersOf(scope);
 
         // All or nothing: an account without a role could not be used, and its name would be taken for the next try.
-        await using var transaction = await scope.ServiceProvider.GetRequiredService<MkitsDbContext>()
-            .Database.BeginTransactionAsync().ConfigureAwait(false);
+        await using var transaction = await BeginAsync(scope).ConfigureAwait(false);
         var password = GeneratePassword();
         var created = await userManager.CreateAsync(user, password).ConfigureAwait(false);
         if (!created.Succeeded)
@@ -244,18 +244,25 @@ public sealed class UserAdministration(
             return AdminActionResult.Fail(ErrorNotFound);
         }
 
+        // All or nothing: never "done" while the old authenticator still works, never an error with 2FA already off.
+        await using var transaction = await BeginAsync(scope).ConfigureAwait(false);
         var result = await userManager.SetTwoFactorEnabledAsync(user, false).ConfigureAwait(false);
         if (result.Succeeded)
         {
             result = await userManager.ResetAuthenticatorKeyAsync(user).ConfigureAwait(false);
         }
 
-        if (!result.Succeeded)
+        if (result.Succeeded)
         {
-            return FromIdentity(result); // never "done" while the old authenticator still works
+            result = await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
         }
 
-        await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            return FromIdentity(result);
+        }
+
+        await transaction.CommitAsync().ConfigureAwait(false);
         await AuditAsync(AuditEventTypes.UserChanged, actorId, userId, ("twoFactor", "reset")).ConfigureAwait(false);
         return AdminActionResult.Ok();
     }
@@ -293,6 +300,10 @@ public sealed class UserAdministration(
     internal static string GeneratePassword() => RandomNumberGenerator.GetString(PasswordAlphabet, GeneratedPasswordLength);
 
     private static UserManager<MkitsUser> UsersOf(AsyncServiceScope scope) => scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+
+    /// <summary>A transaction for the scope's user manager; rolled back unless committed.</summary>
+    private static Task<IDbContextTransaction> BeginAsync(AsyncServiceScope scope) =>
+        scope.ServiceProvider.GetRequiredService<MkitsDbContext>().Database.BeginTransactionAsync();
 
     private static async Task<bool> IsLastActiveAdminAsync(UserManager<MkitsUser> userManager, MkitsUser user)
     {

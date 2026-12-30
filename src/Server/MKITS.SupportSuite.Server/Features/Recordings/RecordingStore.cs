@@ -76,7 +76,7 @@ public sealed class RecordingStore(
             }
 
             await CompleteAsync(sessionId, cancellationToken).ConfigureAwait(false);
-            _writers[sessionId] = await StartAsync(sessionId, data.Header.KeyId, cancellationToken).ConfigureAwait(false);
+            await StartAsync(sessionId, data.Header.KeyId, cancellationToken).ConfigureAwait(false);
             budget.Recordings++;
         }
         else if (data.Header is not null)
@@ -235,7 +235,11 @@ public sealed class RecordingStore(
         && header.AgentPublicKey.Length is > 0 and <= 200
         && header.Salt.Length == 32;
 
-    private async Task<Writer> StartAsync(Guid sessionId, string keyId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Creates file and row and makes the recording the one the session writes to. It counts as running before its row can
+    /// be seen, so an Admin or the retention can never delete it in between (<see cref="SizeWhileRunning"/>).
+    /// </summary>
+    private async Task StartAsync(Guid sessionId, string keyId, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
         var recording = new Recording
@@ -257,6 +261,7 @@ public sealed class RecordingStore(
 
         var path = PathOf(recording);
         var file = new FileStream(path, fileOptions);
+        _writers[sessionId] = new Writer(recording.Id, file);
         try
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -265,6 +270,7 @@ public sealed class RecordingStore(
         }
         catch
         {
+            _writers.TryRemove(sessionId, out _);
             await file.DisposeAsync().ConfigureAwait(false);
             DeleteUnlisted(path);
             throw;
@@ -273,7 +279,6 @@ public sealed class RecordingStore(
         await auditLog.WriteAsync(new AuditEntry(
             AuditEventTypes.RecordingStarted, AuditActorType.System, TargetType: "recording", TargetId: recording.Id.ToString(),
             Details: new Dictionary<string, string?> { ["session"] = sessionId.ToString(), ["key"] = keyId }), cancellationToken).ConfigureAwait(false);
-        return new Writer(recording.Id, file);
     }
 
     /// <summary>Removes the file of a recording that never got its row: nothing else would ever delete it.</summary>
