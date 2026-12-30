@@ -16,7 +16,8 @@
 @inject IOptions<MkitsOptions> MkitsOptions
 @inject ClientCatalog ClientCatalog
 
-<PageTitle>@L["Sessions_Title"]</PageTitle>
+@* "(1) Sessions" while a customer of this supporter is connected and waits for the viewer: seen in a background tab. *@
+<PageTitle>@(CustomersWaiting > 0 ? $"({CustomersWaiting}) " : string.Empty)@L["Sessions_Title"]</PageTitle>
 
 <section class="card wide">
     <h1>@L["Sessions_Title"]</h1>
@@ -138,6 +139,9 @@
 
 @code {
     private IReadOnlyList<SessionSummary> _sessions = [];
+
+    /// <summary>The supporter's own sessions whose customer is connected and waits for a viewer.</summary>
+    private int CustomersWaiting => _sessions.Count(s => s.Status == SessionStatus.WaitingForViewer && s.OwnerUserId == _userId);
     private CreatedSession? _created;
     private Guid _userId;
     private bool _isAdmin;
