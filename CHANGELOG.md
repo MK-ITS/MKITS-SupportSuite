@@ -85,6 +85,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   mistakes used to block the customer's whole network for seven days.
 - A restart or update ends the running sessions as *server restarted* – agents and viewers see it at once instead of
   trying to reconnect, recordings are finalized, and the server stops within seconds instead of being killed.
+- The portal tells a customer on a device without a support program (a Mac, an iPhone, an Android phone) to use a
+  Windows or Linux computer, instead of offering downloads that would not start there.
 - *Sessions*, *My devices* and the administrators' device list follow changes by themselves (every 5 and 10 seconds):
   the supporter who gave out a code sees the customer connect, an administrator sees a new device waiting for
   approval, without pressing *Refresh*.

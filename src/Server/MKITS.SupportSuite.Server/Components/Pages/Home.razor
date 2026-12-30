@@ -41,6 +41,11 @@
         }
         else
         {
+            @if (!_clients.Any(c => c.Package.Platform == _detected))
+            {
+                @* A Mac, an iPhone, or an Android phone without its client: the downloads below would not start there. *@
+                <StatusMessage Kind="info" Text="@L["Portal_Download_NotForThisDevice"]" />
+            }
             <div class="downloads">
                 @foreach (var client in _clients)
                 {
