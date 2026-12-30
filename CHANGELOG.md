@@ -176,6 +176,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - After a rejected session code the graphical client offers *Enter a new code*, the terminal client asks for one.
 - A key the supporter holds down repeats at the customer's own rate instead of twice as fast: the X server and Wayland
   applications repeat a held key themselves, so the viewer's repeats are no longer injected on top.
+- More keys reach the customer's computer on Windows and Linux: F13–F24, the number pad's `=` and `,`, the Japanese
+  conversion keys, and the Windows key from Firefox versions before 118 (`OSLeft`). Before, they were dropped.
 - In the terminal client, a request that timed out or was withdrawn says so; the customer's next answer goes to the
   next question, instead of being swallowed by the old one while the new one waited unseen.
 - An exception no handler caught on the UI thread is logged and the program goes on (also in the desktop viewer); one on

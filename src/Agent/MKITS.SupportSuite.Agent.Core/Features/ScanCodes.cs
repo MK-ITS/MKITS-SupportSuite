@@ -102,8 +102,25 @@ public static class ScanCodes
         ["IntlBackslash"] = 0x56,
         ["F11"] = 0x57,
         ["F12"] = 0x58,
+        ["NumpadEqual"] = 0x59,
+        ["F13"] = 0x64,
+        ["F14"] = 0x65,
+        ["F15"] = 0x66,
+        ["F16"] = 0x67,
+        ["F17"] = 0x68,
+        ["F18"] = 0x69,
+        ["F19"] = 0x6A,
+        ["F20"] = 0x6B,
+        ["F21"] = 0x6C,
+        ["F22"] = 0x6D,
+        ["F23"] = 0x6E,
+        ["KanaMode"] = 0x70,
         ["IntlRo"] = 0x73,
+        ["F24"] = 0x76,
+        ["Convert"] = 0x79,
+        ["NonConvert"] = 0x7B,
         ["IntlYen"] = 0x7D,
+        ["NumpadComma"] = 0x7E,
         ["NumpadEnter"] = 0xE01C,
         ["ControlRight"] = 0xE01D,
         ["NumpadDivide"] = 0xE035,
@@ -121,8 +138,13 @@ public static class ScanCodes
         ["Delete"] = 0xE053,
         ["MetaLeft"] = 0xE05B,
         ["MetaRight"] = 0xE05C,
+        ["OSLeft"] = 0xE05B, // Firefox before version 118 named the Windows / Command keys so
+        ["OSRight"] = 0xE05C,
         ["ContextMenu"] = 0xE05D,
     }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    /// <summary>Every W3C key code with a scan code (for tests of the platform maps).</summary>
+    public static IEnumerable<string> KnownCodes => Map.Keys;
 
     /// <summary>Scan code for a W3C key code, or <c>null</c> if the key is unknown (it is then ignored).</summary>
     public static ushort? FromCode(string? code) => code is not null && Map.TryGetValue(code, out var scanCode) ? scanCode : null;

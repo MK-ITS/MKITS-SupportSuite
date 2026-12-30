@@ -13,8 +13,25 @@ internal static class KeyCodes
 {
     private static readonly Dictionary<ushort, int> Different = new()
     {
+        [0x59] = 117,   // KEY_KPEQUAL
+        [0x64] = 183,   // KEY_F13
+        [0x65] = 184,   // KEY_F14
+        [0x66] = 185,   // KEY_F15
+        [0x67] = 186,   // KEY_F16
+        [0x68] = 187,   // KEY_F17
+        [0x69] = 188,   // KEY_F18
+        [0x6A] = 189,   // KEY_F19
+        [0x6B] = 190,   // KEY_F20
+        [0x6C] = 191,   // KEY_F21
+        [0x6D] = 192,   // KEY_F22
+        [0x6E] = 193,   // KEY_F23
+        [0x70] = 93,    // KEY_KATAKANAHIRAGANA (KanaMode)
         [0x73] = 89,    // KEY_RO (IntlRo)
+        [0x76] = 194,   // KEY_F24
+        [0x79] = 92,    // KEY_HENKAN (Convert)
+        [0x7B] = 94,    // KEY_MUHENKAN (NonConvert)
         [0x7D] = 124,   // KEY_YEN (IntlYen)
+        [0x7E] = 121,   // KEY_KPCOMMA
         [0xE01C] = 96,  // KEY_KPENTER
         [0xE01D] = 97,  // KEY_RIGHTCTRL
         [0xE035] = 98,  // KEY_KPSLASH
