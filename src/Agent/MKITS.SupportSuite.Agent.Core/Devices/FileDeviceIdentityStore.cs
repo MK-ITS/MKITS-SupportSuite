@@ -80,6 +80,7 @@ public sealed class FileDeviceIdentityStore(string path, Func<byte[], byte[]>? p
         using (var stream = new FileStream(temp, options))
         {
             stream.Write(json);
+            stream.Flush(flushToDisk: true); // before the rename: a power failure must not leave an empty identity
         }
 
         File.Move(temp, path, overwrite: true);

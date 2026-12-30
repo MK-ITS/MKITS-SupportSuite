@@ -42,6 +42,9 @@ public sealed class PermanentAgentTests : IDisposable
         Assert.Null(AgentInstaller.ParseInstallArguments(withoutToken, alreadyEnrolled: false));
         Assert.NotNull(AgentInstaller.ParseInstallArguments(withoutToken, alreadyEnrolled: true));
         Assert.Null(AgentInstaller.ParseInstallArguments(reenrollWithoutToken, alreadyEnrolled: true));
+
+        string[] forgottenToken = ["--install", "--server", "https://support.example.com", "--token", "--reenroll"];
+        Assert.Null(AgentInstaller.ParseInstallArguments(forgottenToken, alreadyEnrolled: true)); // not the token "--reenroll"
     }
 
     [Fact]
@@ -122,6 +125,39 @@ public sealed class PermanentAgentTests : IDisposable
     }
 
     [Fact]
+    public void ExecutableSwap_Restore_PutsTheReplacedProgramBack_ButNeverAnOlderLeftover()
+    {
+        var folder = Directory.CreateTempSubdirectory("mkits-swap-").FullName;
+        try
+        {
+            var installed = Path.Combine(folder, "MKITS-Agent.exe");
+            var backup = installed + ".previous";
+            var update = Path.Combine(folder, "update.exe");
+            File.WriteAllText(installed, "current");
+            File.WriteAllText(backup, "two versions ago"); // could not be deleted after an earlier update
+            File.WriteAllText(update, "new");
+
+            // The update failed before anything was replaced (the service did not stop in time).
+            new ExecutableSwap(installed, backup).Restore();
+            Assert.Equal("current", File.ReadAllText(installed));
+
+            var swap = new ExecutableSwap(installed, backup);
+            swap.Replace(update);
+            Assert.Equal("new", File.ReadAllText(installed));
+            swap.Restore();
+            Assert.Equal("current", File.ReadAllText(installed));
+
+            // The new program cannot be read: the installed one stays complete.
+            Assert.ThrowsAny<IOException>(() => new ExecutableSwap(installed, backup).Replace(Path.Combine(folder, "missing.exe")));
+            Assert.Equal("current", File.ReadAllText(installed));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void CopyExecutable_ReplacesTheInstalledProgram_AndLeavesNoStagedCopy()
     {
         var folder = Directory.CreateTempSubdirectory("mkits-install-").FullName;
@@ -145,6 +181,32 @@ public sealed class PermanentAgentTests : IDisposable
     }
 
     [Fact]
+    public async Task CopyExecutable_WaitsUntilTheEndingProcessReleasesTheProgram()
+    {
+        var folder = Directory.CreateTempSubdirectory("mkits-install-").FullName;
+        try
+        {
+            var source = Path.Combine(folder, "download.exe");
+            var target = Path.Combine(folder, "MKITS-Agent.exe");
+            File.WriteAllText(source, "new");
+            File.WriteAllText(target, "old");
+
+            var held = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var copying = Task.Run(() => AgentInstaller.CopyExecutable(source, target));
+            await Task.Delay(700);
+            Assert.False(copying.IsCompleted);
+            await held.DisposeAsync();
+            await copying.WaitAsync(TimeSpan.FromSeconds(15));
+
+            Assert.Equal("new", File.ReadAllText(target));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void CopyExecutable_ThatFails_KeepsTheInstalledProgram()
     {
         var folder = Directory.CreateTempSubdirectory("mkits-install-").FullName;
@@ -158,7 +220,7 @@ public sealed class PermanentAgentTests : IDisposable
             // The swap fails after the new copy is staged: the installed EXE is held open (a virus scanner, say).
             using (var held = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                var error = Record.Exception(() => AgentInstaller.CopyExecutable(source, target));
+                var error = Record.Exception(() => AgentInstaller.CopyExecutable(source, target, retryFor: TimeSpan.Zero));
                 Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString() ?? "no error");
             }
 

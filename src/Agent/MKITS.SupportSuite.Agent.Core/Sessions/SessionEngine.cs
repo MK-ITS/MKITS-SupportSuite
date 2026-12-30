@@ -23,7 +23,7 @@ namespace MKITS.SupportSuite.Agent.Core.Sessions;
 internal sealed class SessionEngine : ISessionContext, IDisposable
 {
     private readonly IAgentUserInterface _ui;
-    private readonly IReadOnlyList<ISessionChannelHandler> _handlers;
+    private readonly ChannelHandlers _handlers;
     private readonly string _serverHost;
     private readonly Func<byte[], byte[]>? _signEphemeralKey;
     private readonly Func<CancellationToken, EncodedFrame?>? _recordingStills;
@@ -63,7 +63,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         _timeProvider = timeProvider ?? TimeProvider.System;
         _log = logger ?? NullLogger.Instance;
         _ui = ui;
-        _handlers = handlers;
+        _handlers = new ChannelHandlers(handlers, _log);
         _serverHost = serverHost;
         _signEphemeralKey = signEphemeralKey;
     }
@@ -132,7 +132,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
                 {
                     _log.ViewerLeft(left.DisplayName);
                     _recorder?.RecordEvent("viewer_left", left.DisplayName);
-                    NotifyViewerGone(left.Id);
+                    _handlers.ViewerGone(left.Id);
                     left.Dispose();
                 }
 
@@ -158,6 +158,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     {
         ResetViewers();
         _consented.Clear();
+        _handlers.Reset();
         _sessionId = null;
         _operatorName = string.Empty;
         StopRecording();
@@ -241,7 +242,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
 
         foreach (var viewer in _viewers.Values)
         {
-            NotifyViewerGone(viewer.Id);
+            _handlers.ViewerGone(viewer.Id);
             viewer.Dispose();
         }
 
@@ -392,10 +393,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         _ui.OnSecurityCode(viewer.DisplayName, SessionCrypto.ComputeSecurityCode(sessionId, own.PublicKey, viewerKey));
         _log.ViewerReady(viewer.DisplayName);
 
-        foreach (var handler in _handlers)
-        {
-            await handler.OnViewerReadyAsync(this, viewer.Id, cancellationToken).ConfigureAwait(false);
-        }
+        await _handlers.ViewerReadyAsync(this, viewer.Id, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task OnSessionDataAsync(SessionData data, CancellationToken cancellationToken)
@@ -436,10 +434,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         }
 
         _recorder?.RecordIncoming(viewer.DisplayName, payload);
-        foreach (var handler in _handlers)
-        {
-            await handler.HandleAsync(this, viewer.Id, payload, cancellationToken).ConfigureAwait(false);
-        }
+        await _handlers.PayloadAsync(this, viewer.Id, payload, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -484,14 +479,6 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     }
 
     private void PublishSupporters() => _ui.OnSupportersChanged(_viewers.Values.Select(v => v.DisplayName).ToList());
-
-    private void NotifyViewerGone(string viewerId)
-    {
-        foreach (var handler in _handlers)
-        {
-            handler.OnViewerGone(viewerId);
-        }
-    }
 
     /// <summary>One connected supporter, its permissions and its end-to-end cipher.</summary>
     private sealed class ViewerState(string id, string displayName, ViewerPermissions permissions) : IDisposable

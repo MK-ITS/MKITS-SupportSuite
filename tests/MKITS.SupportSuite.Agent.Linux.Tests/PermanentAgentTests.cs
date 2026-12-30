@@ -325,8 +325,11 @@ public sealed class PermanentAgentTests : IDisposable
     [Theory]
     [InlineData("connects", 0, "new", false)]
     [InlineData("silent", 1, "old", true)] // installed, but never connected: rolled back and skipped for a day
-    [InlineData("aptfails", 1, "old", false)] // e.g. the dpkg lock was held: rolled back, tried again next time
-    public async Task AgentUpdater_InstallScript_RollsBackUnlessTheNewBuildConnects(string scenario, int exitCode, string version, bool recordedAsFailed)
+    [InlineData("aptbreaks", 1, "old", false)] // failed half-way: rolled back, tried again next time
+    [InlineData("aptremoves", 1, "old", false)] // failed after removing the old program
+    [InlineData("aptfails", 1, "old", false, false)] // changed nothing (e.g. the dpkg lock was held): the running service is left alone
+    public async Task AgentUpdater_InstallScript_RollsBackUnlessTheNewBuildConnects(
+        string scenario, int exitCode, string version, bool recordedAsFailed, bool rolledBack = true)
     {
         var root = Directory.CreateTempSubdirectory("mkits-update-").FullName;
         try
@@ -342,6 +345,8 @@ public sealed class PermanentAgentTests : IDisposable
             await File.WriteAllTextAsync(apt, scenario switch
             {
                 "aptfails" => "#!/bin/sh\nexit 100\n",
+                "aptremoves" => $"#!/bin/sh\nmv '{root}/opt' '{root}/removed'\nexit 100\n",
+                "aptbreaks" => $"#!/bin/sh\necho half > '{root}/opt/version'\nexit 100\n",
                 "silent" => $"#!/bin/sh\necho new > '{root}/opt/version'\n",
                 _ => $"#!/bin/sh\necho new > '{root}/opt/version'\n(sleep 1; echo 42 > '{marker}') &\n",
             });
@@ -378,6 +383,7 @@ public sealed class PermanentAgentTests : IDisposable
                     break;
                 }
 
+                Directory.CreateDirectory(Path.Combine(root, "opt"));
                 await File.WriteAllTextAsync(Path.Combine(root, "opt", "version"), "old");
                 File.Delete(Path.Combine(root, "systemctl.log"));
             }
@@ -386,7 +392,8 @@ public sealed class PermanentAgentTests : IDisposable
             Assert.Equal(version, (await File.ReadAllTextAsync(Path.Combine(root, "opt", "version"))).Trim());
             Assert.False(Directory.Exists(Path.Combine(root, "update", "previous"))); // the copy is gone either way
             Assert.Equal(recordedAsFailed, UpdateHealth.ShouldSkip(failed, 42, DateTimeOffset.UtcNow)); // also the date format
-            Assert.Equal(exitCode != 0, File.Exists(Path.Combine(root, "systemctl.log"))); // restarted only after a rollback
+            Assert.False(Directory.Exists(Path.Combine(root, "opt.failed")));
+            Assert.Equal(exitCode != 0 && rolledBack, File.Exists(Path.Combine(root, "systemctl.log"))); // restarted only after a rollback
         }
         finally
         {

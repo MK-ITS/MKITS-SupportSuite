@@ -65,7 +65,12 @@ internal sealed record AgentConfig(string ServerUri, string? ProtectedToken, str
     public void Save(string path)
     {
         var temp = path + ".tmp";
-        File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(this));
+        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            stream.Write(JsonSerializer.SerializeToUtf8Bytes(this));
+            stream.Flush(flushToDisk: true); // before the rename: a power failure must not leave an empty file
+        }
+
         File.Move(temp, path, overwrite: true);
     }
 }

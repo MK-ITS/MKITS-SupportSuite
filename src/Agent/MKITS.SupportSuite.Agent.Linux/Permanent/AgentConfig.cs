@@ -53,6 +53,7 @@ internal sealed record AgentConfig(string ServerUri, string? Token, string? LogL
         using (var stream = new FileStream(temp, options))
         {
             stream.Write(JsonSerializer.SerializeToUtf8Bytes(this));
+            stream.Flush(flushToDisk: true); // before the rename: a power failure must not leave an empty file
         }
 
         File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite); // an old temp file may have had other bits

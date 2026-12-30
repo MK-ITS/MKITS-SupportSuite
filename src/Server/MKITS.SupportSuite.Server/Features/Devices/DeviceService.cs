@@ -65,6 +65,9 @@ public sealed partial class DeviceService(
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
+    /// <summary>How long an enrollment repeated with the same key returns the device it already created.</summary>
+    internal static readonly TimeSpan EnrollmentRepeat = TimeSpan.FromDays(1);
+
     /// <summary>At most one "awaiting approval" e-mail per interval: a roll-out enrolls many devices at once.</summary>
     internal static readonly TimeSpan ApprovalNoticeInterval = TimeSpan.FromMinutes(10);
 
@@ -345,6 +348,21 @@ public sealed partial class DeviceService(
             return new EnrollResult(null, default, ErrorCodes.AuthFailed);
         }
 
+        // One enrollment at a time (Serializable = BEGIN IMMEDIATE: the write lock before the first read), and all or nothing: a use is only
+        // counted if the device is stored – the agent may disconnect at any moment.
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken).ConfigureAwait(false);
+
+        // The agent did not get the answer to its first attempt (the connection broke) and asks again with the same key.
+        var repeatedSince = now - EnrollmentRepeat;
+        var earlier = await db.Devices.AsNoTracking()
+            .Where(d => d.PublicKey == publicKey && d.GroupId == tokenEntity.GroupId && d.EnrolledAt > repeatedSince)
+            .Select(d => new { d.Id, d.Status })
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (earlier is not null)
+        {
+            return new EnrollResult(earlier.Id, earlier.Status, null);
+        }
+
         // Consume one use atomically (two agents racing for the last use: only one wins).
         var consumed = await db.EnrollmentTokens
             .Where(t => t.Id == tokenEntity.Id && t.Uses < t.MaxUses && t.RevokedAt == null && t.ExpiresAt > now)
@@ -382,6 +400,7 @@ public sealed partial class DeviceService(
         };
         db.Devices.Add(device);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         await auditLog.WriteAsync(new AuditEntry(
             AuditEventTypes.DeviceEnrolled, AuditActorType.Device, ActorId: device.Id.ToString(), Ip: device.LastIp,
