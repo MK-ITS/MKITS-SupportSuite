@@ -282,6 +282,12 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - A chat message the customer writes while no supporter is connected (before the first one joins, or while the
   connection is resumed; also in the ad-hoc clients) is delivered to the next supporter who connects, and the window says so – it used to vanish
   while the window showed it as sent.
+- Closing a terminal that is printing, or canceling a file transfer, on a slow line no longer disconnects everybody in the
+  session – and no longer takes an installed Windows agent offline until its service is restarted (in the ad-hoc clients
+  and the desktop viewer it ended or interrupted the connection).
+- *End session* on a connection that just broke is not lost any more: the agent drops the connection after 5 seconds without
+  a confirmation and refuses the session when the server resumes it. Before, the supporter was back after the reconnect.
+- A session window that hangs no longer blocks the device's connection; it is replaced after 10 seconds.
 
 ### Ad-hoc clients (Windows and Linux)
 

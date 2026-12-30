@@ -10,7 +10,7 @@ namespace MKITS.SupportSuite.Common.Transport;
 
 /// <summary>
 /// Sends and receives protocol frames over one WebSocket. Sending is serialized (WebSocket allows one
-/// concurrent send); receiving must happen on a single loop. With an <paramref name="idleTimeout"/>, a connection that
+/// concurrent send) and never cut off (<see cref="SendQueue"/>); receiving must happen on a single loop. With an <paramref name="idleTimeout"/>, a connection that
 /// delivers no frame for that long counts as lost: a dropped NAT mapping, a Wi-Fi switch or a sleeping router often
 /// leave a TCP connection that is dead without any error, for many minutes.
 /// </summary>
@@ -22,23 +22,18 @@ public sealed class FrameSocket(WebSocket socket, TimeSpan? idleTimeout = null) 
     /// </summary>
     public static readonly TimeSpan ClientIdleTimeout = TimeSpan.FromSeconds(90);
 
-    private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private readonly SendQueue _sends = new();
 
     public bool IsOpen => socket.State == WebSocketState.Open;
 
     public async Task SendAsync(Frame frame, CancellationToken cancellationToken)
     {
         var bytes = FrameCodec.Encode(frame);
-        await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await socket.SendAsync(bytes, WebSocketMessageType.Binary, endOfMessage: true, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            _sendLock.Release();
-        }
+        await _sends.RunAsync(() => SendCompletelyAsync(bytes), cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>Drops the connection at once; a running <see cref="ReceiveAsync"/> then reports it as lost.</summary>
+    public void Abort() => socket.Abort();
 
     /// <summary>
     /// Next frame, or <c>null</c> if the connection closed, delivered something undecodable or stayed silent longer
@@ -79,14 +74,29 @@ public sealed class FrameSocket(WebSocket socket, TimeSpan? idleTimeout = null) 
         {
             return null; // connection lost
         }
-        catch (OperationCanceledException) when (idle is not null && idle.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            socket.Abort(); // silent too long: lost, even if TCP has not noticed yet
+            // Silent too long: lost, even if TCP has not noticed yet. Or the connection was aborted, which a pending receive
+            // reports as canceled as well – for a caller who canceled nothing, that is a lost connection.
+            socket.Abort();
             return null;
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private async Task SendCompletelyAsync(byte[] bytes)
+    {
+        try
+        {
+            await socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Binary, endOfMessage: true, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex)
+        {
+            // Nobody can cancel this send: the connection was aborted during it, and callers expect that as an error.
+            throw new WebSocketException("The connection was aborted.", ex);
         }
     }
 
@@ -106,6 +116,6 @@ public sealed class FrameSocket(WebSocket socket, TimeSpan? idleTimeout = null) 
         }
 
         socket.Dispose();
-        _sendLock.Dispose();
+        _sends.Dispose();
     }
 }

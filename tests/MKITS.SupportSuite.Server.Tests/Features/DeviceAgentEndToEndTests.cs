@@ -195,6 +195,95 @@ public sealed class DeviceAgentEndToEndTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task UserEndsTheSession_OnADeadConnection_TheSupporterDoesNotComeBack()
+    {
+        // "End session" was sent once. On a connection that was dead without anybody noticing, it got lost; after the
+        // reconnect the server resumed the session and the supporter was back.
+        var groupId = (await Devices.CreateGroupAsync(_supporterId, "Customer C", null, DeviceConsentPolicy.Silent, false)).Id!.Value;
+        Assert.Null(await Devices.SetPermissionAsync(_supporterId, groupId, _supporterId, DevicePermissions.View));
+        var token = (await Devices.CreateTokenAsync(_supporterId, groupId, null, TimeSpan.FromDays(1), 1))!;
+        var ui = new RecordingUi(grant: true);
+        var connector = new DyingConnector(new TestServerConnector(_factory.Server));
+        await using var agent = new DeviceAgent(Options(token.Token), connector, new MemoryIdentityStore(), ui, []);
+        _ = agent.RunAsync(_stop.Token);
+        await ui.WaitForStatusAsync(AgentStatus.Idle);
+
+        var (sessionId, error) = await _factory.Services.GetRequiredService<DeviceSessionLauncher>().OpenAsync(_supporterId, isAdmin: false, agent.DeviceId!.Value);
+        Assert.Null(error);
+        await ui.WaitForStatusAsync(AgentStatus.WaitingForSupporter);
+        var ticket = await Sessions.IssueViewerTicketAsync(sessionId!.Value, _supporterId, userIsAdmin: false);
+        var (viewer, _) = await TestPeer.ConnectViewerAsync(_factory.Server, ticket!);
+        await using var viewerHandle = viewer;
+        await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Active);
+
+        connector.Latest!.Dead = true;
+        await agent.EndSessionAsync().WaitAsync(Timeout);
+
+        var ended = await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Ended);
+        Assert.Equal(SessionEndReasons.EndedByCustomer, ended.SessionState.EndReason);
+        Assert.Single(ui.Policies); // the resumed session was never shown, asked about or served
+        Assert.Null(agent.SessionId);
+    }
+
+    private sealed class DyingConnector(IWebSocketConnector inner) : IWebSocketConnector
+    {
+        public DyingSocket? Latest { get; private set; }
+
+        public async Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) =>
+            Latest = new DyingSocket(await inner.ConnectAsync(uri, cancellationToken));
+    }
+
+    /// <summary>Once <see cref="Dead"/>, nothing gets through in either direction, and nothing reports an error.</summary>
+    private sealed class DyingSocket(WebSocket inner) : WebSocket
+    {
+        private readonly CancellationTokenSource _aborted = new();
+        private volatile bool _dead;
+
+        public bool Dead
+        {
+            get => _dead;
+            set => _dead = value;
+        }
+
+        public override WebSocketCloseStatus? CloseStatus => inner.CloseStatus;
+
+        public override string? CloseStatusDescription => inner.CloseStatusDescription;
+
+        public override WebSocketState State => _aborted.IsCancellationRequested ? WebSocketState.Aborted : inner.State;
+
+        public override string? SubProtocol => inner.SubProtocol;
+
+        public override void Abort()
+        {
+            _aborted.Cancel();
+            inner.Abort();
+        }
+
+        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
+            inner.CloseAsync(closeStatus, statusDescription, cancellationToken);
+
+        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
+            inner.CloseOutputAsync(closeStatus, statusDescription, cancellationToken);
+
+        public override void Dispose() => inner.Dispose();
+
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) =>
+            _dead ? Task.CompletedTask : inner.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
+
+        public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
+        {
+            using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _aborted.Token);
+            var result = await inner.ReceiveAsync(buffer, either.Token);
+            if (_dead)
+            {
+                await Task.Delay(System.Threading.Timeout.Infinite, either.Token);
+            }
+
+            return result;
+        }
+    }
+
+    [Fact]
     public async Task StoredIdentity_IsUsed_WithoutToken()
     {
         var groupId = (await Devices.CreateGroupAsync(_supporterId, "Customer B", null, DeviceConsentPolicy.Silent, false)).Id!.Value;

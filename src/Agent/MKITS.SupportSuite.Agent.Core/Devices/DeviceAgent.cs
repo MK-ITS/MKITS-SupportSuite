@@ -47,6 +47,12 @@ public sealed class DeviceAgent : IAsyncDisposable
     private SessionEngine? _engine;
     private DeviceIdentity? _identity;
     private volatile FrameSocket? _socket;
+
+    /// <summary>The session the user ended, until the server confirmed it.</summary>
+    private volatile EndRequest? _endRequest;
+
+    /// <summary>The server resumed the session of <see cref="_endRequest"/> on this connection: its frames are ignored.</summary>
+    private bool _refusing;
     private readonly Lock _retryGate = new();
     private CancellationTokenSource? _retryWait;
 
@@ -160,20 +166,40 @@ public sealed class DeviceAgent : IAsyncDisposable
     }
 
     /// <summary>The end user ended the current session (the "End session" button is always available).</summary>
+    /// <remarks>
+    /// A server resumes the session of a device that lost its connection, so sending the wish once is not enough: on a dead
+    /// connection it gets lost, and the supporter would be back after the reconnect. It is remembered until the server
+    /// confirmed the end, and the session is refused if it is resumed before. Without a confirmation within
+    /// <see cref="AgentSession.EndTimeout"/>, this connection is dropped – and the supporter with it.
+    /// </remarks>
     public async Task EndSessionAsync()
     {
-        if (_socket is { } socket && _engine?.SessionId is { } sessionId)
+        if (_socket is not { } socket || _engine?.SessionId is not { } sessionId)
         {
-            try
-            {
-                await socket.SendAsync(new Frame { EndSession = new EndSession { SessionId = sessionId, Reason = "ended_by_customer" } }, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException)
-            {
-                // the session ends with the connection anyway
-            }
+            return;
+        }
+
+        if (_endRequest is not { } request || request.SessionId != sessionId)
+        {
+            _endRequest = request = new EndRequest(sessionId);
+        }
+
+        using var limit = new CancellationTokenSource(AgentSession.EndTimeout, _timeProvider);
+        try
+        {
+            await socket.SendAsync(EndFrame(sessionId), limit.Token).ConfigureAwait(false);
+            await request.Confirmed.Task.WaitAsync(limit.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException
+            or InvalidOperationException or OperationCanceledException)
+        {
+            _log.EndNotConfirmed();
+            socket.Abort(); // harmless if it was replaced already
         }
     }
+
+    private static Frame EndFrame(string sessionId) =>
+        new() { EndSession = new EndSession { SessionId = sessionId, Reason = "ended_by_customer" } };
 
     public async ValueTask DisposeAsync()
     {
@@ -427,6 +453,7 @@ public sealed class DeviceAgent : IAsyncDisposable
         var socket = _socket!;
         var engine = _engine!;
         string? lastError = null;
+        _refusing = false;
         while (!cancellationToken.IsCancellationRequested)
         {
             var frame = await socket.ReceiveAsync(cancellationToken).ConfigureAwait(false);
@@ -439,12 +466,18 @@ public sealed class DeviceAgent : IAsyncDisposable
             // not an exception that stops the service.
             try
             {
+                if (await RefuseEndedSessionAsync(socket, frame, cancellationToken).ConfigureAwait(false))
+                {
+                    continue;
+                }
+
                 string? ended = null;
                 if (await engine.HandleAsync(frame, cancellationToken, reason => ended = reason).ConfigureAwait(false))
                 {
                     if (ended is not null)
                     {
                         engine.EndSession();
+                        ConfirmEnd();
                         _ui.OnStatusChanged(AgentStatus.Idle, ended);
                     }
 
@@ -472,5 +505,59 @@ public sealed class DeviceAgent : IAsyncDisposable
         }
 
         return lastError;
+    }
+
+    /// <summary>
+    /// Handles the frames of a session the user has ended while its end was not confirmed yet: when the server resumes it
+    /// after a reconnect, the end is sent again, and nothing of it reaches the engine – no window, no consent question, no
+    /// key exchange, no input. Returns <c>true</c> if the frame was handled here.
+    /// </summary>
+    private async Task<bool> RefuseEndedSessionAsync(FrameSocket socket, Frame frame, CancellationToken cancellationToken)
+    {
+        if (_endRequest is not { } request)
+        {
+            return false;
+        }
+
+        switch (frame.BodyCase)
+        {
+            case Frame.BodyOneofCase.SessionAssigned:
+                _refusing = string.Equals(frame.SessionAssigned.SessionId, request.SessionId, StringComparison.OrdinalIgnoreCase);
+                if (_refusing)
+                {
+                    _log.EndedSessionRefused(request.SessionId);
+                    await socket.SendAsync(EndFrame(request.SessionId), cancellationToken).ConfigureAwait(false);
+                    return true;
+                }
+
+                ConfirmEnd(); // the server has a new session: the old one is over
+                return false;
+            case Frame.BodyOneofCase.SessionState when _refusing:
+                if (frame.SessionState.Status == SessionStatus.Ended)
+                {
+                    _refusing = false;
+                    ConfirmEnd();
+                }
+
+                return true;
+            case Frame.BodyOneofCase.ViewerJoined or Frame.BodyOneofCase.ViewerLeft or Frame.BodyOneofCase.ConsentRequest
+                or Frame.BodyOneofCase.KeyExchange or Frame.BodyOneofCase.SessionData:
+                return _refusing;
+            default:
+                return false;
+        }
+    }
+
+    private void ConfirmEnd()
+    {
+        _endRequest?.Confirmed.TrySetResult();
+        _endRequest = null;
+    }
+
+    private sealed class EndRequest(string sessionId)
+    {
+        public string SessionId { get; } = sessionId;
+
+        public TaskCompletionSource Confirmed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }

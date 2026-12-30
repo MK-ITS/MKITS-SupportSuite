@@ -120,8 +120,9 @@ internal sealed class AgentService : ServiceBase
                 StopForGood();
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
+            // Also a cancellation nobody asked for: without a restart the service would go on "running", but offline.
             AgentLog.Write($"agent failed: {ex.GetType().Name}: {ex.Message}");
             ExitCode = 1;
             Stop(); // non-zero exit code: the recovery actions (failureflag) restart the service

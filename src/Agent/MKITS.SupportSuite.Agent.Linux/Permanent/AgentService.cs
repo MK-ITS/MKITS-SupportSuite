@@ -118,7 +118,7 @@ internal static class AgentService
             AgentLog.Write("service stopped");
             return 0;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
         {
             AgentLog.Write($"agent failed: {ex.GetType().Name}: {ex.Message}");
             return 1; // systemd restarts the service (Restart=on-failure)
