@@ -10,7 +10,7 @@ namespace MKITS.SupportSuite.Common.Transport;
 
 /// <summary>
 /// Sends and receives protocol frames over one WebSocket. Sending is serialized (WebSocket allows one
-/// concurrent send) and never cut off (<see cref="SendQueue"/>); receiving must happen on a single loop. With an <paramref name="idleTimeout"/>, a connection that
+/// concurrent send) and never cut off (<see cref="SendGate"/>); receiving must happen on a single loop. With an <paramref name="idleTimeout"/>, a connection that
 /// delivers no frame for that long counts as lost: a dropped NAT mapping, a Wi-Fi switch or a sleeping router often
 /// leave a TCP connection that is dead without any error, for many minutes.
 /// </summary>
@@ -22,7 +22,7 @@ public sealed class FrameSocket(WebSocket socket, TimeSpan? idleTimeout = null) 
     /// </summary>
     public static readonly TimeSpan ClientIdleTimeout = TimeSpan.FromSeconds(90);
 
-    private readonly SendQueue _sends = new();
+    private readonly SendGate _sends = new();
 
     public bool IsOpen => socket.State == WebSocketState.Open;
 

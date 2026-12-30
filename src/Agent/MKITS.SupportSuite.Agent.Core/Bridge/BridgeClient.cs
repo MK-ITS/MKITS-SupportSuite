@@ -24,7 +24,7 @@ public sealed class BridgeClient(
     : ISessionContext, IDisposable
 {
     private readonly ConcurrentDictionary<int, CancellationTokenSource> _consentQuestions = new();
-    private readonly SendQueue _writes = new();
+    private readonly SendGate _writes = new();
     private readonly ChannelHandlers _handlers = new(handlers, log ?? NullLogger.Instance);
     private readonly ConcurrentDictionary<string, string> _readyViewers = new(StringComparer.Ordinal); // id → server's name
     private int _capturingStill; // 1 while a still is being captured

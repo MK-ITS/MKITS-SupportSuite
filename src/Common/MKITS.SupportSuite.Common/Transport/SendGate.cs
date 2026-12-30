@@ -9,7 +9,7 @@ namespace MKITS.SupportSuite.Common.Transport;
 /// on a pipe, and on a WebSocket it aborts the connection – closing one terminal, or canceling one file, then
 /// disconnected everybody.
 /// </summary>
-public sealed class SendQueue : IDisposable
+public sealed class SendGate : IDisposable
 {
     private readonly SemaphoreSlim _turn = new(1, 1);
 
