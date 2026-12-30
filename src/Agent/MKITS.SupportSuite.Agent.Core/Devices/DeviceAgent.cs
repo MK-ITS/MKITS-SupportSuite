@@ -47,6 +47,8 @@ public sealed class DeviceAgent : IAsyncDisposable
     private SessionEngine? _engine;
     private DeviceIdentity? _identity;
     private volatile FrameSocket? _socket;
+    private readonly Lock _retryGate = new();
+    private CancellationTokenSource? _retryWait;
 
     public DeviceAgent(
         DeviceAgentOptions options,
@@ -145,7 +147,7 @@ public sealed class DeviceAgent : IAsyncDisposable
                         break;
                 }
 
-                await Task.Delay(RetryDelay.Jitter(delay), _timeProvider, cancellationToken).ConfigureAwait(false);
+                await WaitBeforeRetryAsync(delay, cancellationToken).ConfigureAwait(false);
                 delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, _options.MaxReconnectDelay.Ticks));
             }
         }
@@ -212,8 +214,47 @@ public sealed class DeviceAgent : IAsyncDisposable
                 return null;
             }
 
-            await Task.Delay(RetryDelay.Jitter(delay), _timeProvider, cancellationToken).ConfigureAwait(false);
+            await WaitBeforeRetryAsync(delay, cancellationToken).ConfigureAwait(false);
             delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, _options.MaxReconnectDelay.Ticks));
+        }
+    }
+
+    /// <summary>
+    /// The computer's network changed (an address came or went: Wi-Fi joined, cable plugged in, VPN up, woken from
+    /// sleep). A reconnect waiting out its delay – up to <see cref="DeviceAgentOptions.MaxReconnectDelay"/> – tries at
+    /// once, so the device is online for the supporter again within seconds. Only that wait is cut short: waits for an
+    /// approval or after a refusal are not, and a connected agent is not touched.
+    /// </summary>
+    public void NetworkChanged()
+    {
+        lock (_retryGate)
+        {
+            _retryWait?.Cancel();
+        }
+    }
+
+    private async Task WaitBeforeRetryAsync(TimeSpan delay, CancellationToken cancellationToken)
+    {
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lock (_retryGate)
+        {
+            _retryWait = wait;
+        }
+
+        try
+        {
+            await Task.Delay(RetryDelay.Jitter(delay), _timeProvider, wait.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            _log.NetworkChanged(); // try now
+        }
+        finally
+        {
+            lock (_retryGate)
+            {
+                _retryWait = null;
+            }
         }
     }
 

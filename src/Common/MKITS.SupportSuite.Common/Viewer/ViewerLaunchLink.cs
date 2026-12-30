@@ -28,14 +28,34 @@ public sealed class ViewerLaunchLink
     internal const int MaxDeviceKeyLength = 512;
     internal const int MaxNameLength = 100;
 
-    private ViewerLaunchLink(Uri server, Guid sessionId, string ticket, byte[]? deviceKey, string supporterName)
+    /// <summary>Longest time left a link may carry: the server's maximum session duration is at most seven days.</summary>
+    internal static readonly TimeSpan MaxEndsIn = TimeSpan.FromDays(7);
+
+    /// <summary>Longest session label (window title).</summary>
+    internal const int MaxLabelLength = 60;
+
+    private ViewerLaunchLink(Uri server, Guid sessionId, string ticket, byte[]? deviceKey, string supporterName, TimeSpan? endsIn, string label)
     {
         Server = server;
         SessionId = sessionId;
         Ticket = ticket;
         DeviceKey = deviceKey;
         SupporterName = supporterName;
+        EndsIn = endsIn;
+        Label = label;
     }
+
+    /// <summary>
+    /// What tells this session's window apart from others: the customer label or the computer's name (empty if none).
+    /// Shown as text only; it may come from the customer's side.
+    /// </summary>
+    public string Label { get; }
+
+    /// <summary>
+    /// How long the session had left, when the link was made, until the server ends it for its maximum duration
+    /// (whole seconds; <c>null</c> from older servers). Relative, so the supporter's clock does not matter.
+    /// </summary>
+    public TimeSpan? EndsIn { get; }
 
     /// <summary>The server's origin (<c>https://host[:port]</c>, no path).</summary>
     public Uri Server { get; }
@@ -114,7 +134,8 @@ public sealed class ViewerLaunchLink
     /// only its origin is used. Throws <see cref="ArgumentException"/> for values the viewer would reject.
     /// </summary>
     /// <remarks><paramref name="supporterName"/> is shortened and stripped of control characters, never rejected.</remarks>
-    public static ViewerLaunchLink Create(Uri server, Guid sessionId, string ticket, byte[]? deviceKey = null, string? supporterName = null)
+    public static ViewerLaunchLink Create(
+        Uri server, Guid sessionId, string ticket, byte[]? deviceKey = null, string? supporterName = null, TimeSpan? endsIn = null, string? label = null)
     {
         ArgumentNullException.ThrowIfNull(server);
         ArgumentNullException.ThrowIfNull(ticket);
@@ -140,13 +161,14 @@ public sealed class ViewerLaunchLink
             throw new ArgumentException("The device key is not an ECDSA P-256 SubjectPublicKeyInfo.", nameof(deviceKey));
         }
 
-        var name = new string((supporterName ?? string.Empty).Where(c => !char.IsControl(c)).Take(MaxNameLength).ToArray());
-        if (name.Length > 0 && char.IsHighSurrogate(name[^1]))
+        var name = Clean(supporterName, MaxNameLength);
+
+        if (endsIn is { } left)
         {
-            name = name[..^1]; // never cut a character in half
+            endsIn = TimeSpan.FromSeconds(Math.Clamp(Math.Floor(left.TotalSeconds), 0, MaxEndsIn.TotalSeconds));
         }
 
-        return new ViewerLaunchLink(origin, sessionId, ticket, deviceKey?.ToArray(), name);
+        return new ViewerLaunchLink(origin, sessionId, ticket, deviceKey?.ToArray(), name, endsIn, Clean(label, MaxLabelLength).Trim());
     }
 
     /// <summary>Parses and validates a link; <c>false</c> for anything that is not exactly a well-formed launch link.</summary>
@@ -202,7 +224,31 @@ public sealed class ViewerLaunchLink
             return false;
         }
 
-        result = new ViewerLaunchLink(server, sessionId, ticket, deviceKey, name);
+        TimeSpan? endsIn = null;
+        if (query.TryGetValue("endsin", out var endsInText))
+        {
+            // Digits only, at most seven days in seconds; anything else makes the link malformed.
+            if (endsInText.Length is 0 or > 7 || !endsInText.All(char.IsAsciiDigit))
+            {
+                return false;
+            }
+
+            var seconds = int.Parse(endsInText, NumberStyles.None, CultureInfo.InvariantCulture);
+            if (seconds > MaxEndsIn.TotalSeconds)
+            {
+                return false;
+            }
+
+            endsIn = TimeSpan.FromSeconds(seconds);
+        }
+
+        var label = query.TryGetValue("label", out var labelText) ? labelText : string.Empty;
+        if (label.Length > MaxLabelLength || label.Any(char.IsControl))
+        {
+            return false;
+        }
+
+        result = new ViewerLaunchLink(server, sessionId, ticket, deviceKey, name, endsIn, label);
         return true;
     }
 
@@ -222,7 +268,24 @@ public sealed class ViewerLaunchLink
             link.Append(CultureInfo.InvariantCulture, $"&name={Uri.EscapeDataString(SupporterName)}");
         }
 
+        if (EndsIn is { } endsIn)
+        {
+            link.Append(CultureInfo.InvariantCulture, $"&endsin={(long)endsIn.TotalSeconds}");
+        }
+
+        if (Label.Length > 0)
+        {
+            link.Append(CultureInfo.InvariantCulture, $"&label={Uri.EscapeDataString(Label)}");
+        }
+
         return link.ToString();
+    }
+
+    /// <summary>Drops control characters and shortens, never cutting a character in half.</summary>
+    private static string Clean(string? text, int maxLength)
+    {
+        var cleaned = new string((text ?? string.Empty).Where(c => !char.IsControl(c)).Take(maxLength).ToArray());
+        return cleaned.Length > 0 && char.IsHighSurrogate(cleaned[^1]) ? cleaned[..^1] : cleaned;
     }
 
     /// <summary>https origin, or http for loopback hosts only (development); <c>null</c> otherwise.</summary>

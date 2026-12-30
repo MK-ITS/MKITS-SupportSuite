@@ -70,6 +70,18 @@ export function qualityFor(preset: string): { maxFps: number; preferQuality: boo
   }
 }
 
+/** Frames per second while the viewer's tab is in the background: enough to see the screen change on return. */
+export const BACKGROUND_FPS = 1;
+
+/**
+ * The settings to ask for: while the tab is hidden nobody watches, so the customer's connection (often the slower one)
+ * and both computers need not carry the full frame rate. Back in front, the full settings go out again – which also
+ * brings a fresh keyframe.
+ */
+export function effectiveQuality(quality: { maxFps: number; preferQuality: boolean }, background: boolean): { maxFps: number; preferQuality: boolean } {
+  return background ? { ...quality, maxFps: Math.min(quality.maxFps, BACKGROUND_FPS) } : quality;
+}
+
 /**
  * Keys and mouse buttons the viewer reported as pressed. When the canvas loses focus (Alt+Tab, a click on the toolbar,
  * another browser tab) their release never reaches the canvas, so the remote computer would keep them pressed – a stuck
@@ -127,6 +139,7 @@ export class RemoteDisplay {
   private h264Unusable = false;
   private started = false;
   private quality = qualityFor("balanced");
+  private background = document.hidden; // a tab opened in the background starts slow
   private readonly held = new HeldInput();
   private readonly wheelX = new WheelAccumulator();
   private readonly wheelY = new WheelAccumulator();
@@ -224,7 +237,8 @@ export class RemoteDisplay {
 
   /** Re-sending the settings also asks the agent for a keyframe. */
   private sendQuality(): void {
-    this.send(create(SessionPayloadSchema, { body: { case: "qualitySettings", value: { ...this.quality, codecs: this.codecs } } }));
+    const quality = effectiveQuality(this.quality, this.background);
+    this.send(create(SessionPayloadSchema, { body: { case: "qualitySettings", value: { ...quality, codecs: this.codecs } } }));
   }
 
   private drawDecoded(decoded: { close(): void }): void {
@@ -321,6 +335,12 @@ export class RemoteDisplay {
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         this.releaseHeld(true);
+      }
+      if (this.background !== document.hidden) {
+        this.background = document.hidden;
+        if (this.started) {
+          this.sendQuality();
+        }
       }
     });
     canvas.addEventListener("pointercancel", () => this.releaseHeld(false));

@@ -35,6 +35,9 @@ public static class ViewerPage
     /// </summary>
     public const string TicketPath = "/sessions/{sessionId:guid}/ticket";
 
+    /// <summary>Longest session label in the tab title.</summary>
+    private const int MaxLabelLength = 60;
+
     /// <summary>
     /// The default policy plus <c>style-src 'unsafe-inline'</c>: the terminal (xterm.js) creates &lt;style&gt; elements
     /// at runtime. Scripts stay strictly same-origin, so this does not allow script injection.
@@ -47,8 +50,8 @@ public static class ViewerPage
     internal static readonly string[] TextKeys =
     [
         "Viewer_Connecting", "Viewer_Closed", "Viewer_Reconnecting", "Viewer_SecurityCode", "Viewer_Monitor", "Viewer_Primary", "Viewer_ChatYou",
-        "Viewer_ClipboardDenied", "Viewer_ClipboardTooLarge", "Viewer_ClipboardEmpty", "Viewer_NotConnected",
-        "Viewer_FileOffered", "Viewer_FileAccept", "Viewer_FileDecline", "Viewer_FileDownload", "Viewer_FileFailed", "Viewer_EndConfirm",
+        "Viewer_ClipboardDenied", "Viewer_ClipboardCopied", "Viewer_ClipboardTooLarge", "Viewer_ClipboardEmpty", "Viewer_NotConnected",
+        "Viewer_FileOffered", "Viewer_FileAccept", "Viewer_FileDecline", "Viewer_FileDownload", "Viewer_FileFailed", "Viewer_EndConfirm", "Viewer_FileTooMany", "Viewer_EndsSoon", "Viewer_FolderNotSent",
         "Viewer_FileFailedBecause", "Viewer_FileReason_io", "Viewer_FileReason_checksum", "Viewer_FileReason_invalid_chunk",
         "Viewer_FileReason_timeout", "Viewer_FileReason_connection", "Viewer_FileReason_cancelled",
         "Viewer_FileOffering", "Viewer_FileSent", "Viewer_FileNotSent", "Viewer_FileTooLarge", "Viewer_FileBusy",
@@ -82,7 +85,9 @@ public static class ViewerPage
         SessionService sessions,
         DeviceService devices,
         IAuthorizationService authorization,
-        IStringLocalizer<SharedResource> localizer)
+        IStringLocalizer<SharedResource> localizer,
+        IOptionsMonitor<Features.Sessions.SessionOptions> sessionOptions,
+        TimeProvider clock)
     {
         if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
         {
@@ -97,12 +102,16 @@ public static class ViewerPage
         }
 
         var displayName = await sessions.GetActiveUserDisplayNameAsync(userId, context.RequestAborted).ConfigureAwait(false) ?? string.Empty;
-        var deviceKey = await GetDeviceKeyAsync(sessionId, sessions, devices, context.RequestAborted).ConfigureAwait(false);
+        var facts = await sessions.GetFactsAsync(sessionId, context.RequestAborted).ConfigureAwait(false);
+        var deviceKey = facts?.DeviceId is { } deviceId
+            ? await devices.GetPublicKeyAsync(deviceId, context.RequestAborted).ConfigureAwait(false)
+            : null;
 
         // The page carries a one-time ticket: never cache it.
         context.Response.Headers.CacheControl = "no-store";
         context.Items[Infrastructure.Security.SecurityHeadersMiddleware.PolicyOverrideKey] = ContentSecurityPolicy;
-        return Results.Content(Render(sessionId, ticket, displayName, localizer, deviceKey), "text/html; charset=utf-8");
+        var endsIn = facts?.CreatedAt is { } created ? EndsIn(created, sessionOptions.CurrentValue.MaxDuration, clock.GetUtcNow()) : (TimeSpan?)null;
+        return Results.Content(Render(sessionId, ticket, displayName, localizer, deviceKey, SessionLabel(facts), endsIn), "text/html; charset=utf-8");
     }
 
     private static async Task<IResult> IssueTicketAsync(
@@ -136,7 +145,9 @@ public static class ViewerPage
         SessionService sessions,
         DeviceService devices,
         IAuthorizationService authorization,
-        IOptions<MkitsOptions> options)
+        IOptions<MkitsOptions> options,
+        IOptionsMonitor<Features.Sessions.SessionOptions> sessionOptions,
+        TimeProvider clock)
     {
         if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
         {
@@ -156,34 +167,75 @@ public static class ViewerPage
             return Results.Redirect("/sessions");
         }
 
-        var deviceKey = await GetDeviceKeyAsync(sessionId, sessions, devices, context.RequestAborted).ConfigureAwait(false);
+        var facts = await sessions.GetFactsAsync(sessionId, context.RequestAborted).ConfigureAwait(false);
+        var deviceKey = facts?.DeviceId is { } deviceId
+            ? await devices.GetPublicKeyAsync(deviceId, context.RequestAborted).ConfigureAwait(false)
+            : null;
         var displayName = await sessions.GetActiveUserDisplayNameAsync(userId, context.RequestAborted).ConfigureAwait(false);
-        var link = ViewerLaunchLink.Create(server, sessionId, ticket, deviceKey, displayName);
+        var endsIn = facts?.CreatedAt is { } created ? EndsIn(created, sessionOptions.CurrentValue.MaxDuration, clock.GetUtcNow()) : (TimeSpan?)null;
+        var link = ViewerLaunchLink.Create(server, sessionId, ticket, deviceKey, displayName, endsIn, SessionLabel(facts));
 
         // The redirect carries a one-time ticket: never cache it.
         context.Response.Headers.CacheControl = "no-store";
         return Results.Redirect(link.ToString());
     }
 
-    /// <summary>Permanent devices: the viewer verifies the agent's key exchange against the enrolled device key.</summary>
-    private static async Task<byte[]?> GetDeviceKeyAsync(Guid sessionId, SessionService sessions, DeviceService devices, CancellationToken cancellationToken)
+    /// <summary>
+    /// What tells this session's tab apart from the others: the customer label the supporter typed, else the computer's
+    /// name. Clipped; the computer's name comes from the customer's side and is encoded like everything else.
+    /// </summary>
+    internal static string? SessionLabel(SessionFacts? facts)
     {
-        var facts = await sessions.GetFactsAsync(sessionId, cancellationToken).ConfigureAwait(false);
-        return facts?.DeviceId is { } deviceId
-            ? await devices.GetPublicKeyAsync(deviceId, cancellationToken).ConfigureAwait(false)
-            : null;
+        var label = (string.IsNullOrWhiteSpace(facts?.CustomerLabel) ? facts?.AgentMachineName : facts!.CustomerLabel)?.Trim();
+        if (string.IsNullOrEmpty(label))
+        {
+            return null;
+        }
+
+        if (label.Length <= MaxLabelLength)
+        {
+            return label;
+        }
+
+        // One place for the ellipsis, so browser and desktop title (launch link: 60 at most) are the same.
+        var cut = MaxLabelLength - 1;
+        if (char.IsHighSurrogate(label[cut - 1]))
+        {
+            cut--; // never split a character
+        }
+
+        return label[..cut] + "…";
     }
 
-    internal static string Render(Guid sessionId, string ticket, string displayName, IStringLocalizer localizer, byte[]? deviceKey = null)
+    /// <summary>
+    /// How long the session has left until the server ends it for its maximum duration (<c>Mkits:Sessions:MaxDuration</c>,
+    /// counted from its creation). Relative, so the supporter's clock does not matter; the viewer warns before the end.
+    /// </summary>
+    internal static TimeSpan EndsIn(DateTimeOffset createdAt, TimeSpan maxDuration, DateTimeOffset now)
+    {
+        var left = createdAt + maxDuration - now;
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+    }
+
+    internal static string Render(
+        Guid sessionId, string ticket, string displayName, IStringLocalizer localizer, byte[]? deviceKey = null, string? sessionLabel = null, TimeSpan? endsIn = null)
     {
         var html = HtmlEncoder.Default;
         string T(string key) => html.Encode(localizer[key].Value);
+
+        // Several sessions in several tabs: the label comes first, so it stays visible in a narrow tab.
+        var title = sessionLabel is null ? T("Viewer_Title") : html.Encode(sessionLabel) + " – " + T("Viewer_Title");
 
         // System.Text.Json escapes <, >, & and quotes by default, so the block cannot break out of its <script> element.
         var texts = JsonSerializer.Serialize(TextKeys.ToDictionary(k => k, k => localizer[k].Value));
 
         // Base64 contains only [A-Za-z0-9+/=] – safe inside a quoted attribute.
         var deviceKeyAttribute = deviceKey is null ? string.Empty : $" data-device-key=\"{Convert.ToBase64String(deviceKey)}\"";
+
+        // Digits only – safe inside a quoted attribute.
+        var endsInAttribute = endsIn is { } left
+            ? string.Create(CultureInfo.InvariantCulture, $" data-ends-in-ms=\"{(long)left.TotalMilliseconds}\"")
+            : string.Empty;
 
         var page = new StringBuilder();
         page.Append(CultureInfo.InvariantCulture, $"""
@@ -193,12 +245,12 @@ public static class ViewerPage
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <meta name="referrer" content="no-referrer">
-            <title>{T("Viewer_Title")}</title>
+            <title>{title}</title>
             <link rel="stylesheet" href="/css/app.css">
             <link rel="stylesheet" href="/viewer/viewer.css">
             </head>
             <body class="viewer-page">
-            <div id="viewer" data-session-id="{html.Encode(sessionId.ToString())}" data-ticket="{html.Encode(ticket)}" data-ws="/ws/viewer" data-supporter="{html.Encode(displayName)}"{deviceKeyAttribute}>
+            <div id="viewer" data-session-id="{html.Encode(sessionId.ToString())}" data-ticket="{html.Encode(ticket)}" data-ws="/ws/viewer" data-supporter="{html.Encode(displayName)}"{deviceKeyAttribute}{endsInAttribute}>
               <header class="viewer-toolbar">
                 <a href="/sessions">{T("Viewer_Back")}</a>
                 <span id="viewer-status" role="status" aria-live="polite"></span>
@@ -210,9 +262,11 @@ public static class ViewerPage
                   <option value="best">{T("Viewer_Quality_Best")}</option>
                 </select>
                 <button type="button" class="secondary" id="viewer-actual-size" aria-pressed="false" title="{T("Viewer_ActualSizeHint")}">{T("Viewer_ActualSize")}</button>
-                <button type="button" class="secondary" data-special="CTRL_ALT_DEL">Ctrl+Alt+Del</button>
-                <button type="button" class="secondary" data-special="WIN">Win</button>
-                <button type="button" class="secondary" data-special="ALT_TAB">Alt+Tab</button>
+                <button type="button" class="secondary" id="viewer-fullscreen" aria-pressed="false" title="{T("Viewer_FullscreenHint")}">{T("Viewer_Fullscreen")}</button>
+                <button type="button" class="secondary" data-special="CTRL_ALT_DEL">{T("Viewer_Key_CtrlAltDel")}</button>
+                <button type="button" class="secondary" data-special="WIN">{T("Viewer_Key_Win")}</button>
+                <button type="button" class="secondary" data-special="ALT_TAB">{T("Viewer_Key_AltTab")}</button>
+                <button type="button" class="secondary" data-special="PRINT_SCREEN">{T("Viewer_Key_PrintScreen")}</button>
                 <button type="button" class="secondary" id="viewer-clipboard-send">{T("Viewer_ClipboardSend")}</button>
                 <button type="button" class="secondary" id="viewer-clipboard-copy" hidden>{T("Viewer_ClipboardCopy")}</button>
                 <button type="button" class="secondary" id="viewer-file-send">{T("Viewer_FileSend")}</button>
@@ -227,7 +281,7 @@ public static class ViewerPage
                   <section id="viewer-terminals" class="viewer-terminals" aria-label="{T("Viewer_Terminal")}" hidden></section>
                 </div>
                 <aside class="viewer-chat" aria-label="{T("Viewer_Chat")}">
-                  <ol id="viewer-chat-log"></ol>
+                  <ol id="viewer-chat-log" aria-live="polite"></ol>
                   <form id="viewer-chat-form" autocomplete="off">
                     <input id="viewer-chat-input" maxlength="4000" aria-label="{T("Viewer_Chat")}">
                     <button type="submit">{T("Viewer_ChatSend")}</button>

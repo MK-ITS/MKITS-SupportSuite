@@ -39,7 +39,9 @@ Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Se
   <data name="Viewer_ChatSend" xml:space="preserve"><value>Senden</value></data>
   <data name="Viewer_ChatYou" xml:space="preserve"><value>Sie</value></data>
   <data name="Viewer_End" xml:space="preserve"><value>Sitzung beenden</value></data>
+  <data name="Viewer_Fullscreen" xml:space="preserve"><value>Vollbild</value></data>
   <data name="Viewer_EndConfirm" xml:space="preserve"><value>Wirklich beenden?</value></data>
+  <data name="Viewer_EndsSoon" xml:space="preserve"><value>Diese Sitzung endet in {0} Min. – so lange darf eine Sitzung auf diesem Server höchstens dauern. Um danach weiterzuarbeiten, starten Sie eine neue Sitzung.</value></data>
   <data name="Viewer_Reopen" xml:space="preserve"><value>Erneut öffnen</value></data>
   <data name="Viewer_ReopenFailed" xml:space="preserve"><value>Der Browser konnte nicht geöffnet werden. Öffnen Sie diese Adresse im Browser: {0}</value></data>
   <data name="Viewer_Status_WAITING_FOR_AGENT" xml:space="preserve"><value>Warte darauf, dass der Kunde den Client startet …</value></data>
@@ -81,6 +83,8 @@ Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Se
   <data name="Viewer_ClipboardTooLarge" xml:space="preserve"><value>Die Zwischenablage ist zu groß zum Senden.</value></data>
   <data name="Viewer_NotConnected" xml:space="preserve"><value>Noch nicht mit dem Computer des Kunden verbunden – versuchen Sie es erneut, sobald die Verbindung steht.</value></data>
   <data name="Viewer_ClipboardEmpty" xml:space="preserve"><value>Ihre Zwischenablage enthält keinen Text – kopieren Sie zuerst Text.</value></data>
+  <data name="Viewer_ClipboardBusy" xml:space="preserve"><value>Ein anderes Programm verwendet gerade Ihre Zwischenablage – versuchen Sie es gleich noch einmal.</value></data>
+  <data name="Viewer_ClipboardCopied" xml:space="preserve"><value>Die Zwischenablage des Kunden ist jetzt in Ihrer.</value></data>
   <data name="Viewer_FileSend" xml:space="preserve"><value>Datei senden</value></data>
   <data name="Viewer_FileConfirm_Title" xml:space="preserve"><value>Eingehende Datei</value></data>
   <data name="Viewer_FileConfirm_Text" xml:space="preserve"><value>Der Kunde sendet „{0}“ ({1}). In {2} speichern?</value></data>
@@ -90,6 +94,8 @@ Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Se
   <data name="Viewer_FileTooLarge" xml:space="preserve"><value>Der Kunde wollte „{0}“ ({1}) senden: zu groß (bis {2}).</value></data>
   <data name="Viewer_FileBusy" xml:space="preserve"><value>Der Kunde wollte „{0}“ ({1}) senden: abgelehnt, es werden gerade andere Dateien empfangen. Lassen Sie sie danach erneut senden.</value></data>
   <data name="Viewer_FileFailed" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0}</value></data>
+  <data name="Viewer_FileTooMany" xml:space="preserve"><value>Nur die ersten {0} Dateien wurden angeboten; ziehen Sie die übrigen danach erneut hierher.</value></data>
+  <data name="Viewer_FolderNotSent" xml:space="preserve"><value>Ordner können nicht gesendet werden – packen Sie sie zuerst in eine ZIP-Datei.</value></data>
   <data name="Viewer_FileFailedBecause" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0} – {1}</value></data>
   <data name="Viewer_FileReason_io" xml:space="preserve"><value>die Datei konnte nicht gelesen oder gespeichert werden (Datenträger voll, kein Zugriff?)</value></data>
   <data name="Viewer_FileReason_checksum" xml:space="preserve"><value>sie wurde unterwegs beschädigt, bitte erneut versuchen</value></data>

@@ -5,10 +5,12 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -39,6 +41,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
 {
     private const int MaxChatLines = 500;
     private const int MaxClipboardLength = 1024 * 1024; // as the agent
+    private const int MaxDroppedFiles = 10; // each one waits for the customer's answer
     private readonly VideoFrameAssembler _frames = new(); // used by the receive loop only
     private static readonly TimeSpan MoveInterval = TimeSpan.FromMilliseconds(16); // at most ~60 moves per second
 
@@ -67,6 +70,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private readonly Button _clipboardSend = new() { Content = Ui.Get("Viewer_ClipboardSend") };
     private readonly Button _clipboardCopy = new() { Content = Ui.Get("Viewer_ClipboardCopy"), IsVisible = false };
     private readonly Button _fileSend = new() { Content = Ui.Get("Viewer_FileSend") };
+    private readonly ToggleButton _fullscreen = new() { Content = Ui.Get("Viewer_Fullscreen") };
     private readonly TextBlock _fileProgress = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly List<uint> _monitorIds = [];
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -74,6 +78,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private readonly DispatcherTimer _endConfirm = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly WheelAccumulator _wheelX = new();
     private readonly WheelAccumulator _wheelY = new();
+    private readonly string _baseTitle;
     private Bitmap? _frame;
     private uint _monitorId;
     private bool _streaming;
@@ -82,6 +87,8 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private bool _moveScheduled;
     private TimeSpan _lastMove;
     private int _disposed;
+    private WindowState _windowedState = WindowState.Normal;
+    private int _unread;
     private string? _remoteClipboard;
 
     public SessionWindow(ViewerLaunchLink link)
@@ -90,7 +97,16 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         _session = new ViewerSession(link, new ClientWebSocketConnector(), this, OperatingSystem.IsWindows() ? "windows" : "linux");
         _files = new FileTransfers(_session.SendAsync, this);
 
-        Title = Ui.Format("Viewer_Title", link.ServerDisplayName);
+        // Several sessions in several windows: the label (customer note or computer name) comes first.
+        _baseTitle = link.Label.Length > 0
+            ? link.Label + " – " + Ui.Format("Viewer_Title", link.ServerDisplayName)
+            : Ui.Format("Viewer_Title", link.ServerDisplayName);
+        Title = _baseTitle;
+        Activated += (_, _) =>
+        {
+            _unread = 0;
+            Title = _baseTitle;
+        };
         Width = 1280;
         Height = 800;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -109,6 +125,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         toolbar.Children.Add(_securityCode);
         toolbar.Children.Add(_monitors);
         toolbar.Children.Add(_quality);
+        toolbar.Children.Add(_fullscreen);
         toolbar.Children.Add(SpecialKeyButton(Ui.Get("Viewer_Key_CtrlAltDel"), SpecialKeyKind.CtrlAltDel));
         toolbar.Children.Add(SpecialKeyButton(Ui.Get("Viewer_Key_Win"), SpecialKeyKind.Win));
         toolbar.Children.Add(SpecialKeyButton(Ui.Get("Viewer_Key_AltTab"), SpecialKeyKind.AltTab));
@@ -147,6 +164,23 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         _quality.SelectionChanged += (_, _) => SendQuality();
         _end.Click += async (_, _) => await EndClickedAsync();
         _endConfirm.Tick += (_, _) => DisarmEnd();
+        ScheduleEndWarnings(link.EndsIn);
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, (_, e) =>
+            e.DragEffects = e.DataTransfer.Formats.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None);
+        AddHandler(DragDrop.DropEvent, async (_, e) => await DropFilesAsync(e));
+        _fullscreen.IsCheckedChanged += (_, _) =>
+        {
+            // Only a click changes the window: when OnPropertyChanged syncs the button (minimized from full screen), the
+            // state already is what the button says, and restoring here would undo the minimizing.
+            var full = _fullscreen.IsChecked == true;
+            if (full != (WindowState == WindowState.FullScreen))
+            {
+                WindowState = full ? WindowState.FullScreen : _windowedState;
+            }
+
+            _stage.Focus();
+        };
         _reopen.Click += async (_, _) => await ReopenAsync();
         send.Click += (_, _) => SendChat();
         _clipboardSend.Click += async (_, _) => await SendClipboardAsync();
@@ -245,7 +279,11 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
                 break;
             case SessionPayload.BodyOneofCase.ChatMessage:
                 var message = payload.ChatMessage;
-                Dispatcher.UIThread.Post(() => AddChatLine(Truncate(message.Author, 100), Truncate(message.Text, 4000)));
+                Dispatcher.UIThread.Post(() =>
+                {
+                    AddChatLine(Truncate(message.Author, 100), Truncate(message.Text, 4000));
+                    NoteUnread();
+                });
                 break;
             case SessionPayload.BodyOneofCase.ClipboardText:
                 var text = payload.ClipboardText.Text;
@@ -486,11 +524,46 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         if (_streaming)
         {
             var preset = (QualityPreset)Math.Clamp(_quality.SelectedIndex, 0, (int)QualityPreset.Best);
-            Send(new SessionPayload { QualitySettings = QualityPresets.For(preset) });
+            Send(new SessionPayload { QualitySettings = QualityPresets.For(preset, background: WindowState == WindowState.Minimized) });
         }
     }
 
     // ------------------------------------------------------------------ input
+
+    /// <summary>
+    /// Counts chat messages and offered files that arrive while the window is in the background in its title
+    /// ("(2) MKITS Viewer – …", shown in the taskbar), until the window is activated again – as the browser viewer's tab.
+    /// </summary>
+    private void NoteUnread()
+    {
+        if (IsActive)
+        {
+            return;
+        }
+
+        _unread++;
+        Title = "(" + _unread.ToString(CultureInfo.CurrentCulture) + ") " + _baseTitle;
+    }
+
+    /// <summary>Keeps the full screen button in step when the window leaves full screen another way (the window manager).</summary>
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == WindowStateProperty)
+        {
+            var state = change.GetNewValue<WindowState>();
+            if (state != WindowState.FullScreen)
+            {
+                _windowedState = state == WindowState.Minimized ? _windowedState : state;
+            }
+
+            _fullscreen.IsChecked = state == WindowState.FullScreen;
+            if ((state == WindowState.Minimized) != (change.GetOldValue<WindowState>() == WindowState.Minimized))
+            {
+                SendQuality(); // minimized: a frame a second; restored: the full rate and a fresh keyframe
+            }
+        }
+    }
 
     /// <summary>
     /// Ending a session ends it for the customer too, and an ad-hoc code cannot be used again: the first click asks
@@ -617,7 +690,11 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private Button SpecialKeyButton(string label, SpecialKeyKind kind)
     {
         var button = new Button { Content = label };
-        button.Click += (_, _) => Send(new SessionPayload { SpecialKey = new SpecialKey { Kind = kind } });
+        button.Click += (_, _) =>
+        {
+            Send(new SessionPayload { SpecialKey = new SpecialKey { Kind = kind } });
+            _stage.Focus(); // left on the button, the next Enter or Space would press it again
+        };
         return button;
     }
 
@@ -673,7 +750,17 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             return;
         }
 
-        var text = await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard);
+        string? text;
+        try
+        {
+            text = await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard);
+        }
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException)
+        {
+            AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_ClipboardBusy")); // another program holds the clipboard open
+            return;
+        }
+
         if (string.IsNullOrEmpty(text))
         {
             AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_ClipboardEmpty")); // used to send nothing without a word
@@ -707,9 +794,20 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
 
     private async Task CopyRemoteClipboardAsync()
     {
-        if (Clipboard is { } clipboard && _remoteClipboard is { } text)
+        if (Clipboard is not { } clipboard || _remoteClipboard is not { } text)
+        {
+            return;
+        }
+
+        try
         {
             await clipboard.SetTextAsync(text);
+            AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_ClipboardCopied")); // nothing on screen showed that it worked
+        }
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException)
+        {
+            // Windows: another program holds the clipboard open (OpenClipboard fails) – say so instead of nothing.
+            AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_ClipboardBusy"));
         }
     }
 
@@ -720,6 +818,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken) =>
         Dispatcher.UIThread.InvokeAsync(async () =>
         {
+            NoteUnread(); // the customer offers a file and waits for the answer
             var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var dialog = new MessageWindow(
                 Ui.Get("Viewer_FileConfirm_Title"), Ui.Format("Viewer_FileConfirm_Text", fileName, FormatSize(size), DownloadDirectory),
@@ -765,6 +864,73 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             return; // nothing chosen, or the connection went while the file was chosen
         }
 
+        await SendPathAsync(path);
+    }
+
+    /// <summary>
+    /// The server ends a session at its maximum duration; the window says so 15, 5 and 1 minutes before (the time left
+    /// comes with the launch link; older servers send none), instead of only when it is over.
+    /// </summary>
+    private void ScheduleEndWarnings(TimeSpan? endsIn)
+    {
+        if (endsIn is not { } left)
+        {
+            return;
+        }
+
+        foreach (var (after, minutes) in EndWarnings.For(left))
+        {
+            DispatcherTimer.RunOnce(
+                () =>
+                {
+                    if (Volatile.Read(ref _disposed) == 0 && _end.IsEnabled)
+                    {
+                        AddChatLine(Ui.Get("App_Title"), Ui.Format("Viewer_EndsSoon", minutes));
+                        NoteUnread();
+                    }
+                },
+                after < TimeSpan.FromMilliseconds(1) ? TimeSpan.FromMilliseconds(1) : after);
+        }
+    }
+
+    /// <summary>Files dragged onto the window are offered to the customer one after the other, as in the browser viewer.</summary>
+    private async Task DropFilesAsync(DragEventArgs e)
+    {
+        if (e.DataTransfer.TryGetFiles() is not { } items)
+        {
+            return;
+        }
+
+        if (items.OfType<IStorageFolder>().Any())
+        {
+            AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_FolderNotSent")); // instead of dropping them without a word
+        }
+
+        var paths = items.OfType<IStorageFile>().Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
+        if (paths.Count == 0 || !IsConnected())
+        {
+            return;
+        }
+
+        if (paths.Count > MaxDroppedFiles)
+        {
+            // Said first: the files are offered one after the other, each waiting for the customer.
+            AddChatLine(Ui.Get("App_Title"), Ui.Format("Viewer_FileTooMany", MaxDroppedFiles));
+        }
+
+        foreach (var path in paths.Take(MaxDroppedFiles))
+        {
+            if (Volatile.Read(ref _disposed) != 0 || !_session.IsReady)
+            {
+                break; // the connection went: the rest is not offered
+            }
+
+            await SendPathAsync(path);
+        }
+    }
+
+    private async Task SendPathAsync(string path)
+    {
         var name = Path.GetFileName(path);
         AddChatLine(Ui.Get("Viewer_ChatYou"), Ui.Format("Viewer_FileOffering", name));
         bool sent;

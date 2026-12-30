@@ -8,7 +8,10 @@ import { type SessionPayload, SessionPayloadSchema, SpecialKeyKind } from "./gen
 import { RemoteDisplay } from "./display";
 import { FileTransfers, MAX_RECEIVE_SIZE, fileFailureText } from "./files";
 import { confirmTwice } from "./confirm";
+import { endWarnings } from "./ending";
+import { Fullscreen } from "./fullscreen";
 import { formatSize, formatText } from "./text";
+import { UnreadTitle } from "./unread";
 import { VideoFrameAssembler } from "./frames";
 import { Reconnector, type TicketResult } from "./reconnect";
 import { RemoteTerminals } from "./terminal";
@@ -19,6 +22,9 @@ import { payloadFits, type SocketLike, ViewerSession } from "./session";
  * Entry point of the viewer page (/sessions/{id}/view). The server renders the ticket, the session id and all
  * localized texts into the page; no inline script is needed (strict CSP).
  */
+
+/** Files offered from one drop at most; each one waits for the customer's answer. */
+const MAX_DROPPED_FILES = 10;
 
 type Texts = Record<string, string>;
 
@@ -108,7 +114,11 @@ function start(): void {
     (url, protocol) => new WebSocket(url, protocol) as unknown as SocketLike,
   );
 
-  const display = new RemoteDisplay(element<HTMLCanvasElement>("viewer-canvas"), (payload) => void session.send(payload));
+  const canvas = element<HTMLCanvasElement>("viewer-canvas");
+  const display = new RemoteDisplay(canvas, (payload) => void session.send(payload));
+  // After a toolbar button the keyboard belongs to the remote screen again: left on the button, the next Enter or Space
+  // would press it once more (another Ctrl+Alt+Del) instead of reaching the customer's computer.
+  const backToScreen = () => canvas.focus({ preventScroll: true });
 
   // Browsers keep Ctrl+W, F5 and Back for themselves even while the remote screen has the focus: meant for the
   // customer's computer, they closed or reloaded this page and dropped the session at once. While connected, the
@@ -141,8 +151,10 @@ function start(): void {
   });
 
   const progressItems = new Map<string, HTMLLIElement>();
+  const unread = new UnreadTitle();
   const files = new FileTransfers((payload) => session.send(payload), {
     confirm: (name, size, withdrawn) => new Promise<boolean>((resolve) => {
+      unread.note(); // the customer offers a file and waits for the answer
       const item = document.createElement("li");
       item.className = "file-offer";
       item.append(document.createTextNode(formatText(t("Viewer_FileOffered"), name, formatSize(size)) + " "));
@@ -225,6 +237,7 @@ function start(): void {
       }
       case "chatMessage":
         addChat(payload.body.value.author, payload.body.value.text);
+        unread.note();
         break;
       case "fileOffer":
       case "fileChunk":
@@ -281,13 +294,17 @@ function start(): void {
     const actual = !stage.classList.contains("actual-size");
     applyScale(actual);
     writeSetting("mkits.viewer.actualSize", String(actual));
+    backToScreen();
   });
+
+  new Fullscreen(root, element<HTMLButtonElement>("viewer-fullscreen"), backToScreen).attach();
 
   for (const button of root.querySelectorAll<HTMLButtonElement>("button[data-special]")) {
     button.addEventListener("click", () => {
       const kind = SpecialKeyKind[button.dataset.special as keyof typeof SpecialKeyKind];
       if (kind !== undefined) {
         void session.send(create(SessionPayloadSchema, { body: { case: "specialKey", value: { kind } } }));
+        backToScreen();
       }
     });
   }
@@ -327,6 +344,7 @@ function start(): void {
     if (lastRemoteClipboard !== null) {
       try {
         await navigator.clipboard.writeText(lastRemoteClipboard);
+        addChat("✓", t("Viewer_ClipboardCopied")); // nothing on screen showed that it worked
       } catch {
         addChat("⚠", t("Viewer_ClipboardDenied"));
       }
@@ -339,15 +357,71 @@ function start(): void {
       fileInput.click();
     }
   });
+  const sendFile = async (file: File) => {
+    addChat(t("Viewer_ChatYou"), formatText(t("Viewer_FileOffering"), file.name));
+    const sent = await files.upload(file);
+    addChat(t("Viewer_ChatYou"), formatText(t(sent ? "Viewer_FileSent" : "Viewer_FileNotSent"), file.name));
+  };
   fileInput.addEventListener("change", async () => {
     const file = fileInput.files?.[0];
     fileInput.value = "";
     if (!file || !ready()) {
       return; // the connection went while the file was chosen
     }
-    addChat(t("Viewer_ChatYou"), formatText(t("Viewer_FileOffering"), file.name));
-    const sent = await files.upload(file);
-    addChat(t("Viewer_ChatYou"), formatText(t(sent ? "Viewer_FileSent" : "Viewer_FileNotSent"), file.name));
+    await sendFile(file);
+  });
+
+  // Files dragged onto the viewer are offered to the customer, one after the other. Without this the browser opened a
+  // dropped file in place of the viewer – leaving the session.
+  const carriesFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") === true;
+  root.addEventListener("dragover", (e) => {
+    if (carriesFiles(e)) {
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = "copy";
+      root.classList.add("drop-target");
+    } else if (e.dataTransfer && !(e.target instanceof HTMLInputElement)) {
+      // A link or text dropped outside the chat field would make the browser leave the viewer for it.
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "none";
+    }
+  });
+  root.addEventListener("dragleave", (e) => {
+    if (e.relatedTarget === null || !root.contains(e.relatedTarget as Node)) {
+      root.classList.remove("drop-target");
+    }
+  });
+  root.addEventListener("drop", async (e) => {
+    root.classList.remove("drop-target");
+    if (!carriesFiles(e)) {
+      if (!(e.target instanceof HTMLInputElement)) {
+        e.preventDefault(); // a link or text dropped anywhere but the chat field must not open in place of the viewer
+      }
+      return;
+    }
+    e.preventDefault();
+    // Folders arrive as files that cannot be read; tell the supporter instead of reporting each as a failed transfer.
+    const items = [...(e.dataTransfer?.items ?? [])].filter((item) => item.kind === "file");
+    const folders = items.filter((item) => item.webkitGetAsEntry?.()?.isDirectory === true).length;
+    const dropped = items.flatMap((item) => {
+      const file = item.webkitGetAsEntry?.()?.isDirectory === true ? null : item.getAsFile();
+      return file ? [file] : [];
+    });
+    if (folders > 0) {
+      addChat("⚠", t("Viewer_FolderNotSent"));
+    }
+    if (dropped.length === 0 || !ready()) {
+      return;
+    }
+    if (dropped.length > MAX_DROPPED_FILES) {
+      // Said first: the files are offered one after the other, each waiting for the customer.
+      addChat("⚠", formatText(t("Viewer_FileTooMany"), String(MAX_DROPPED_FILES)));
+    }
+    for (const file of dropped.slice(0, MAX_DROPPED_FILES)) {
+      if (!ready()) {
+        break; // the connection went: the rest is not offered
+      }
+      await sendFile(file);
+    }
   });
 
   chatForm.addEventListener("submit", (e) => {
@@ -388,6 +462,19 @@ function start(): void {
       setStatus(t("Viewer_Closed"));
     },
   );
+  window.addEventListener("online", () => reconnector?.nudge());
+
+  // The server ends a session at its maximum duration; say so before, not only when it is over.
+  if (root.dataset.endsInMs !== undefined) {
+    for (const warning of endWarnings(Number(root.dataset.endsInMs))) {
+      setTimeout(() => {
+        if (root.dataset.status !== "ENDED" && root.dataset.status !== "CLOSED") {
+          addChat("⚠", formatText(t("Viewer_EndsSoon"), String(warning.minutes)));
+          unread.note();
+        }
+      }, warning.atMs);
+    }
+  }
   session.connect(wsUrl.toString(), root.dataset.ticket ?? "", sessionId, deviceKey);
 }
 

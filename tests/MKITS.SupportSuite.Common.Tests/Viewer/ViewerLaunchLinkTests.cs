@@ -59,6 +59,45 @@ public sealed class ViewerLaunchLinkTests
     }
 
     [Fact]
+    public void EndsIn_IsCarriedInWholeSeconds_AndOptional()
+    {
+        var link = ViewerLaunchLink.Create(new Uri("https://a.example"), SessionId, Ticket, endsIn: TimeSpan.FromSeconds(5400.7)).ToString();
+
+        Assert.EndsWith("&endsin=5400", link, StringComparison.Ordinal);
+        Assert.True(ViewerLaunchLink.TryParse(link, out var parsed));
+        Assert.Equal(TimeSpan.FromSeconds(5400), parsed.EndsIn);
+
+        Assert.True(ViewerLaunchLink.TryParse(ViewerLaunchLink.Create(new Uri("https://a.example"), SessionId, Ticket).ToString(), out var older));
+        Assert.Null(older.EndsIn); // links of older servers
+        Assert.Equal(TimeSpan.FromDays(7), ViewerLaunchLink.Create(new Uri("https://a.example"), SessionId, Ticket, endsIn: TimeSpan.FromDays(30)).EndsIn);
+    }
+
+    [Fact]
+    public void Label_IsCarried_Cleaned_AndLimited()
+    {
+        var link = ViewerLaunchLink.Create(new Uri("https://a.example"), SessionId, Ticket, label: " Ms Smith\t& Co ").ToString();
+
+        Assert.EndsWith("&label=Ms%20Smith%26%20Co", link, StringComparison.Ordinal);
+        Assert.True(ViewerLaunchLink.TryParse(link, out var parsed));
+        Assert.Equal("Ms Smith& Co", parsed.Label);
+        Assert.Equal(60, ViewerLaunchLink.Create(new Uri("https://a.example"), SessionId, Ticket, label: new string('x', 80)).Label.Length);
+        Assert.False(ViewerLaunchLink.TryParse(ViewerLaunchLink.Create(new Uri("https://a.example"), SessionId, Ticket).ToString() + "&label=a%0Ab", out _));
+    }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("1e3")]
+    [InlineData("")]
+    [InlineData("604801")]
+    [InlineData("99999999")]
+    public void TryParse_RejectsAMalformedTimeLeft(string endsIn)
+    {
+        var link = ViewerLaunchLink.Create(new Uri("https://a.example"), SessionId, Ticket).ToString() + "&endsin=" + endsIn;
+
+        Assert.False(ViewerLaunchLink.TryParse(link, out _));
+    }
+
+    [Fact]
     public void Parse_TrailingSlashAndUpperCaseScheme_AreAccepted()
     {
         Assert.True(ViewerLaunchLink.TryParse($"MKITS-VIEWER://open/?server=https%3A%2F%2Fa.example&session={SessionId}&ticket={Ticket}", out _));

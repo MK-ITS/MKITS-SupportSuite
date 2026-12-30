@@ -275,10 +275,17 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Viewer_Quality_Best" xml:space="preserve"><value>Beste Qualität</value></data>
   <data name="Viewer_ActualSize" xml:space="preserve"><value>1:1</value></data>
   <data name="Viewer_ActualSizeHint" xml:space="preserve"><value>Bildschirm in Originalgröße zeigen (scrollen statt skalieren)</value></data>
+  <data name="Viewer_Fullscreen" xml:space="preserve"><value>Vollbild</value></data>
+  <data name="Viewer_FullscreenHint" xml:space="preserve"><value>Vollbild. In Chrome und Edge gehen Tastenkürzel wie Alt+Tab, die Windows-Taste und Strg+W dann an den Computer des Kunden; zum Verlassen Esc gedrückt halten.</value></data>
+  <data name="Viewer_Key_CtrlAltDel" xml:space="preserve"><value>Strg+Alt+Entf</value></data>
+  <data name="Viewer_Key_Win" xml:space="preserve"><value>Win</value></data>
+  <data name="Viewer_Key_AltTab" xml:space="preserve"><value>Alt+Tab</value></data>
+  <data name="Viewer_Key_PrintScreen" xml:space="preserve"><value>Druck</value></data>
   <data name="Viewer_Primary" xml:space="preserve"><value>Hauptmonitor</value></data>
   <data name="Viewer_ClipboardSend" xml:space="preserve"><value>Zwischenablage senden</value></data>
   <data name="Viewer_ClipboardCopy" xml:space="preserve"><value>Zwischenablage des Kunden kopieren</value></data>
   <data name="Viewer_ClipboardDenied" xml:space="preserve"><value>Der Browser hat den Zugriff auf die Zwischenablage verweigert.</value></data>
+  <data name="Viewer_ClipboardCopied" xml:space="preserve"><value>Die Zwischenablage des Kunden ist jetzt in Ihrer.</value></data>
   <data name="Viewer_ClipboardTooLarge" xml:space="preserve"><value>Die Zwischenablage ist zu groß zum Senden.</value></data>
   <data name="Viewer_ClipboardEmpty" xml:space="preserve"><value>Ihre Zwischenablage enthält keinen Text – kopieren Sie zuerst Text.</value></data>
   <data name="Viewer_NotConnected" xml:space="preserve"><value>Noch nicht mit dem Computer des Kunden verbunden – versuchen Sie es erneut, sobald die Verbindung steht.</value></data>
@@ -311,7 +318,10 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Viewer_FileDecline" xml:space="preserve"><value>Ablehnen</value></data>
   <data name="Viewer_FileDownload" xml:space="preserve"><value>{0} speichern</value></data>
   <data name="Viewer_FileFailed" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0}</value></data>
+  <data name="Viewer_FileTooMany" xml:space="preserve"><value>Nur die ersten {0} Dateien wurden angeboten; ziehen Sie die übrigen danach erneut hierher.</value></data>
+  <data name="Viewer_FolderNotSent" xml:space="preserve"><value>Ordner können nicht gesendet werden – packen Sie sie zuerst in eine ZIP-Datei.</value></data>
   <data name="Viewer_EndConfirm" xml:space="preserve"><value>Wirklich beenden?</value></data>
+  <data name="Viewer_EndsSoon" xml:space="preserve"><value>Diese Sitzung endet in {0} Min. – so lange darf eine Sitzung auf diesem Server höchstens dauern. Um danach weiterzuarbeiten, starten Sie eine neue Sitzung.</value></data>
   <data name="Viewer_FileFailedBecause" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0} – {1}</value></data>
   <data name="Viewer_FileReason_io" xml:space="preserve"><value>die Datei konnte nicht gelesen oder gespeichert werden (Datenträger voll, kein Zugriff?)</value></data>
   <data name="Viewer_FileReason_checksum" xml:space="preserve"><value>sie wurde unterwegs beschädigt, bitte erneut versuchen</value></data>

@@ -16,6 +16,21 @@ describe("Reconnector", () => {
     return { reconnector, connected, fetchTicket, gaveUp: () => gaveUp };
   }
 
+  it("tries at once when the network is back instead of sitting out the wait", async () => {
+    const { reconnector, connected, fetchTicket } = setup(["retry", { ticket: "t1" }]);
+
+    reconnector.nudge(); // nothing waiting: nothing happens
+    expect(fetchTicket).not.toHaveBeenCalled();
+
+    reconnector.lost();
+    await vi.advanceTimersByTimeAsync(RECONNECT_DELAYS_MS[0]!); // first attempt fails, the next waits longer
+    expect(fetchTicket).toHaveBeenCalledTimes(1);
+
+    reconnector.nudge();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(connected).toEqual(["t1"]);
+  });
+
   it("connects with a fresh ticket after the first wait", async () => {
     const { reconnector, connected, fetchTicket } = setup([{ ticket: "t1" }]);
 

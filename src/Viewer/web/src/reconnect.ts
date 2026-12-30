@@ -44,6 +44,19 @@ export class Reconnector {
     }, delay);
   }
 
+  /**
+   * The network is back (the browser's `online` event, e.g. after waking up or joining Wi-Fi): try now instead of
+   * sitting out the rest of a wait of up to 15 seconds. Nothing happens unless an attempt is waiting.
+   */
+  nudge(): void {
+    if (this.stopped || this.timer === null) {
+      return;
+    }
+    clearTimeout(this.timer);
+    this.timer = null;
+    void this.tryOnce();
+  }
+
   /** The server answered on the new connection: the next loss starts with the shortest wait again. */
   connected(): void {
     this.attempt = 0;

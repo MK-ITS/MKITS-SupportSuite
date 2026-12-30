@@ -39,7 +39,9 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_ChatSend" xml:space="preserve"><value>Send</value></data>
   <data name="Viewer_ChatYou" xml:space="preserve"><value>You</value></data>
   <data name="Viewer_End" xml:space="preserve"><value>End session</value></data>
+  <data name="Viewer_Fullscreen" xml:space="preserve"><value>Full screen</value></data>
   <data name="Viewer_EndConfirm" xml:space="preserve"><value>Really end?</value></data>
+  <data name="Viewer_EndsSoon" xml:space="preserve"><value>This session ends in {0} min – the longest a session may last on this server. To go on afterwards, start a new session.</value></data>
   <data name="Viewer_Reopen" xml:space="preserve"><value>Open again</value></data>
   <data name="Viewer_ReopenFailed" xml:space="preserve"><value>The browser could not be opened. Open this address in your browser: {0}</value></data>
   <data name="Viewer_Status_WAITING_FOR_AGENT" xml:space="preserve"><value>Waiting for the customer to start the client …</value></data>
@@ -81,6 +83,8 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_ClipboardTooLarge" xml:space="preserve"><value>The clipboard is too large to send.</value></data>
   <data name="Viewer_NotConnected" xml:space="preserve"><value>Not connected to the customer’s computer yet – try again once the connection is up.</value></data>
   <data name="Viewer_ClipboardEmpty" xml:space="preserve"><value>Your clipboard holds no text – copy some text first.</value></data>
+  <data name="Viewer_ClipboardBusy" xml:space="preserve"><value>Another program is using your clipboard – try again in a moment.</value></data>
+  <data name="Viewer_ClipboardCopied" xml:space="preserve"><value>The customer's clipboard is now in yours.</value></data>
   <data name="Viewer_FileSend" xml:space="preserve"><value>Send file</value></data>
   <data name="Viewer_FileConfirm_Title" xml:space="preserve"><value>Incoming file</value></data>
   <data name="Viewer_FileConfirm_Text" xml:space="preserve"><value>The customer sends “{0}” ({1}). Save it in {2}?</value></data>
@@ -90,6 +94,8 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_FileTooLarge" xml:space="preserve"><value>The customer wanted to send “{0}” ({1}): too large (up to {2}).</value></data>
   <data name="Viewer_FileBusy" xml:space="preserve"><value>The customer wanted to send “{0}” ({1}): declined, other files are being received. Ask for it again once they are done.</value></data>
   <data name="Viewer_FileFailed" xml:space="preserve"><value>File transfer failed: {0}</value></data>
+  <data name="Viewer_FileTooMany" xml:space="preserve"><value>Only the first {0} files were offered; drop the others again afterwards.</value></data>
+  <data name="Viewer_FolderNotSent" xml:space="preserve"><value>Folders cannot be sent – pack them into a ZIP file first.</value></data>
   <data name="Viewer_FileFailedBecause" xml:space="preserve"><value>File transfer failed: {0} – {1}</value></data>
   <data name="Viewer_FileReason_io" xml:space="preserve"><value>the file could not be read or saved (disk full, no access?)</value></data>
   <data name="Viewer_FileReason_checksum" xml:space="preserve"><value>it was damaged on the way, please try again</value></data>
