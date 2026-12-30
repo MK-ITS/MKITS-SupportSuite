@@ -88,9 +88,12 @@ public static class IdentitySetup
             options.AccessDeniedPath = "/account/access-denied";
             options.Events.OnValidatePrincipal = async context =>
             {
-                if (context.HttpContext.RequestServices.GetRequiredService<RevokedLogins>().IsRevoked(context.Principal))
+                // A copy of the cookie of a login that was logged out – or a cookie from before logins had an id, whose
+                // copies could not be ended: log in once more.
+                if (context.Principal?.FindFirst(RevokedLogins.ClaimType) is null
+                    || context.HttpContext.RequestServices.GetRequiredService<RevokedLogins>().IsRevoked(context.Principal))
                 {
-                    context.RejectPrincipal(); // a copy of the cookie of a login that was logged out
+                    context.RejectPrincipal();
                     return;
                 }
 

@@ -34,7 +34,7 @@ public sealed partial class RevokedLogins(IDbContextFactory<MkitsDbContext> dbFa
 
     public static Claim NewLoginClaim() => new(ClaimType, Guid.NewGuid().ToString("N"));
 
-    /// <summary>A login without an id (from before this check existed) counts as valid.</summary>
+    /// <summary>Whether the login was logged out. Cookies without a login id are refused by the cookie validation.</summary>
     public bool IsRevoked(ClaimsPrincipal? principal) => principal?.FindFirstValue(ClaimType) is { } login && _revoked.ContainsKey(login);
 
     /// <summary>Reads the stored ids. Call at startup.</summary>
