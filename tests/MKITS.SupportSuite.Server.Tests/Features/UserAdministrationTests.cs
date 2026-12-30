@@ -4,6 +4,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using MKITS.SupportSuite.Server.Features.Identity;
+using MKITS.SupportSuite.Server.Infrastructure.Data;
 
 namespace MKITS.SupportSuite.Server.Tests.Features;
 
@@ -115,7 +116,7 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
 
         Assert.True((await _admin.SetDisabledAsync(_adminId, anna.Id, true)).Succeeded);
 
-        var reloaded = (await _users.FindByIdAsync(anna.Id.ToString()))!;
+        var reloaded = await ReloadAsync(anna.Id);
         Assert.True(reloaded.IsDisabled);
         Assert.False(await signIn.CanSignInAsync(reloaded));
     }
@@ -128,7 +129,7 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
         var result = await _admin.ResetPasswordAsync(_adminId, anna.Id);
 
         Assert.True(result.Succeeded);
-        Assert.True(await _users.CheckPasswordAsync((await _users.FindByIdAsync(anna.Id.ToString()))!, result.Secret!));
+        Assert.True(await _users.CheckPasswordAsync(await ReloadAsync(anna.Id), result.Secret!));
     }
 
     [Fact]
@@ -140,6 +141,50 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
 
         Assert.Contains(list, u => u.UserName == "root" && u.Role == Roles.Admin);
         Assert.Contains(list, u => u.UserName == "bob" && u.Role == Roles.User && !u.IsDisabled);
+    }
+
+    [Fact]
+    public async Task OpenAdminPages_SeeWhatOtherAdminsChanged_OneAdminStays()
+    {
+        // Unlike above, both pages have been open (and used) for a while: each has loaded both Admins already.
+        var other = await CreateUserAsync("longopen", Roles.Admin);
+        await using var pageA = _factory.Services.CreateAsyncScope();
+        await using var pageB = _factory.Services.CreateAsyncScope();
+        foreach (var page in new[] { pageA, pageB })
+        {
+            var users = page.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+            Assert.Equal(2, (await users.GetUsersInRoleAsync(Roles.Admin)).Count);
+        }
+
+        var first = await pageA.ServiceProvider.GetRequiredService<UserAdministration>().SetDisabledAsync(_adminId, other.Id, true);
+        var second = await pageB.ServiceProvider.GetRequiredService<UserAdministration>().SetDisabledAsync(other.Id, _adminId, true);
+
+        Assert.True(first.Succeeded);
+        Assert.Equal(new[] { UserAdministration.ErrorLastAdmin }, second.Errors);
+    }
+
+    [Fact]
+    public async Task ResetTwoFactor_UserChangedSinceThePageLoadedThem_IsReallyReset()
+    {
+        var anna = await CreateUserAsync("anna4", Roles.User);
+        Assert.True((await _users.SetTwoFactorEnabledAsync(anna, true)).Succeeded);
+        await using var page = _factory.Services.CreateAsyncScope();
+        var pageUsers = page.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+        Assert.NotNull(await pageUsers.FindByIdAsync(anna.Id.ToString())); // loaded by the open page …
+        anna.LastLoginAt = DateTimeOffset.UtcNow;
+        Assert.True((await _users.UpdateAsync(anna)).Succeeded); // … then the user signs in
+
+        var result = await page.ServiceProvider.GetRequiredService<UserAdministration>().ResetTwoFactorAsync(_adminId, anna.Id);
+
+        Assert.True(result.Succeeded, string.Join(", ", result.Errors));
+        Assert.False((await ReloadAsync(anna.Id)).TwoFactorEnabled);
+    }
+
+    /// <summary>The user as stored now; this test's own scope would return the copy it already loaded.</summary>
+    private async Task<MkitsUser> ReloadAsync(Guid id)
+    {
+        _scope.ServiceProvider.GetRequiredService<MkitsDbContext>().ChangeTracker.Clear();
+        return (await _users.FindByIdAsync(id.ToString()))!;
     }
 
     private async Task<MkitsUser> CreateUserAsync(string name, string role)

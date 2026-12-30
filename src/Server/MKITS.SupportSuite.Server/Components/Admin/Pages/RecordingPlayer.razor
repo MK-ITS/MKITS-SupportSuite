@@ -64,6 +64,7 @@
     private long _positionMs;
     private long _durationMs;
     private CancellationTokenSource? _player;
+    private readonly CancellationTokenSource _leaving = new(); // decrypting gigabytes ends with the page
 
     [Parameter]
     public Guid Id { get; set; }
@@ -77,13 +78,18 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (!RendererInfo.IsInteractive)
+        {
+            return; // prerendering: the interactive page follows – one look is decrypted and audited once, not twice
+        }
+
         var user = (await AuthenticationState).User;
         if (!user.IsInRole(Roles.Admin) || !Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId))
         {
             return; // the AuthorizeView shows nothing; nothing is decrypted or audited
         }
 
-        _timeline = await Library.ReadTimelineAsync(Id, actorId, Connection.RemoteIp?.ToString());
+        _timeline = await Library.ReadTimelineAsync(Id, actorId, Connection.RemoteIp?.ToString(), _leaving.Token);
         _durationMs = _timeline is { Count: > 0 } ? _timeline.Max(i => i.OffsetMs) : 0;
         _loaded = true;
     }
@@ -98,6 +104,11 @@
         _player = null;
         if (_playing)
         {
+            if (_positionMs >= _durationMs)
+            {
+                _positionMs = 0; // at the end: play it again
+            }
+
             _player = new CancellationTokenSource();
             _ = PlayAsync(_player.Token);
         }
@@ -139,5 +150,7 @@
     {
         _player?.Cancel();
         _player?.Dispose();
+        _leaving.Cancel();
+        _leaving.Dispose();
     }
 }

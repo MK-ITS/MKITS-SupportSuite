@@ -224,7 +224,15 @@ internal sealed class SessionRecorder : IAsyncDisposable
         {
             do
             {
-                CaptureStill(_stop.Token);
+                try
+                {
+                    CaptureStill(_stop.Token);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // A failing capture (display mode change, secure desktop) must not end the images for the rest of the
+                    // session; try again next time, as the live stream does.
+                }
             }
             while (await timer.WaitForNextTickAsync(_stop.Token).ConfigureAwait(false));
         }

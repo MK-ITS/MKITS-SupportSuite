@@ -435,10 +435,11 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Recordings_None" xml:space="preserve"><value>Keine Aufzeichnungen.</value></data>
   <data name="Recordings_Column_Started" xml:space="preserve"><value>Beginn</value></data>
   <data name="Recordings_Column_Session" xml:space="preserve"><value>Sitzung</value></data>
+  <data name="Recordings_Column_Supporter" xml:space="preserve"><value>Supporter</value></data>
   <data name="Recordings_Column_Size" xml:space="preserve"><value>Größe</value></data>
   <data name="Recordings_Column_Expires" xml:space="preserve"><value>Gelöscht am</value></data>
   <data name="Recordings_Running" xml:space="preserve"><value>läuft</value></data>
-  <data name="Recordings_Truncated" xml:space="preserve"><value>Größenlimit erreicht</value></data>
+  <data name="Recordings_Truncated" xml:space="preserve"><value>unvollständig</value></data>
   <data name="Recordings_Action_Play" xml:space="preserve"><value>Abspielen</value></data>
   <data name="Recordings_Action_Delete" xml:space="preserve"><value>Löschen</value></data>
   <data name="Recordings_Action_ConfirmDelete" xml:space="preserve"><value>Wirklich löschen</value></data>
@@ -461,7 +462,8 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Player_Event_shell_opened" xml:space="preserve"><value>{0} hat ein Terminal geöffnet</value></data>
   <data name="Player_Event_admin_shell_opened" xml:space="preserve"><value>{0} hat ein Admin-Terminal geöffnet</value></data>
   <data name="Player_Event_ended" xml:space="preserve"><value>Sitzung beendet</value></data>
-  <data name="Recordings_DeleteFailed" xml:space="preserve"><value>Die Aufzeichnung konnte nicht gelöscht werden (ihre Datei ist in Benutzung oder fehlt). Bitte später erneut versuchen.</value></data>
+  <data name="Recordings_DeleteFailed" xml:space="preserve"><value>Die Aufzeichnung konnte nicht gelöscht werden (ihre Datei ist in Benutzung). Bitte später erneut versuchen.</value></data>
+  <data name="Recordings_DeleteRunning" xml:space="preserve"><value>Diese Sitzung wird noch aufgezeichnet. Beenden Sie zuerst die Sitzung und löschen Sie die Aufzeichnung danach.</value></data>
   <data name="Groups_Field_Recording" xml:space="preserve"><value>Aufzeichnung</value></data>
   <data name="Groups_Recording_Off" xml:space="preserve"><value>Aus</value></data>
   <data name="Groups_Recording_Optional" xml:space="preserve"><value>Optional (Supporter entscheidet)</value></data>
