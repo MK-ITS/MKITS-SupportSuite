@@ -247,8 +247,17 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends xvfb libxtst6 libxrandr2 libjpeg-turbo-progs \
             dbus pipewire wireplumber gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-ugly gstreamer1.0-tools
 
+      # --blame names the test that was running if the test host crashes (seen twice on this runner, never elsewhere).
       - name: Test
-        run: dotnet test tests/MKITS.SupportSuite.Agent.Linux.Tests -c Release
+        run: dotnet test tests/MKITS.SupportSuite.Agent.Linux.Tests -c Release --blame --results-directory artifacts/arm64-tests
+
+      - name: Upload the crash sequence
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arm64-test-sequence
+          path: artifacts/arm64-tests
+          retention-days: 7
 
   linux-client:
     name: Linux client (AppImage, ${{ matrix.arch }})
