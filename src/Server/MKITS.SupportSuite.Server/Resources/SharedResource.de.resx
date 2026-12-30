@@ -285,6 +285,9 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Viewer_ClipboardSend" xml:space="preserve"><value>Zwischenablage senden</value></data>
   <data name="Viewer_ClipboardCopy" xml:space="preserve"><value>Zwischenablage des Kunden kopieren</value></data>
   <data name="Viewer_ClipboardDenied" xml:space="preserve"><value>Der Browser hat den Zugriff auf die Zwischenablage verweigert.</value></data>
+  <data name="Viewer_ClipboardType" xml:space="preserve"><value>Zwischenablage tippen</value></data>
+  <data name="Viewer_ClipboardTypeHint" xml:space="preserve"><value>Tippt den Text Ihrer Zwischenablage Zeichen für Zeichen auf dem entfernten Computer – für Anmeldebildschirme und Administratorabfragen, in die man nicht einfügen kann.</value></data>
+  <data name="Viewer_TypeTooLong" xml:space="preserve"><value>Es können höchstens {0} Zeichen auf einmal getippt werden.</value></data>
   <data name="Viewer_ClipboardCopied" xml:space="preserve"><value>Die Zwischenablage des Kunden ist jetzt in Ihrer.</value></data>
   <data name="Viewer_ClipboardTooLarge" xml:space="preserve"><value>Die Zwischenablage ist zu groß zum Senden.</value></data>
   <data name="Viewer_ClipboardEmpty" xml:space="preserve"><value>Ihre Zwischenablage enthält keinen Text – kopieren Sie zuerst Text.</value></data>

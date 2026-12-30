@@ -21,3 +21,14 @@ export function formatSize(bytes: number): string {
   }
   return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
 }
+
+/** Most characters typed in one go: the agents type at most 4096 (InputHandler.MaxTextLength). */
+export const MAX_TYPED_TEXT = 4096;
+
+/**
+ * The clipboard text to type on the remote computer: line ends as `\n`, without the line break a copied password or
+ * line often ends with – typed, it would press Enter and submit a half-filled form.
+ */
+export function typeableText(text: string): string {
+  return text.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
+}

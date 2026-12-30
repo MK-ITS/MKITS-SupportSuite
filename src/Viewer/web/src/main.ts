@@ -10,7 +10,7 @@ import { FileTransfers, MAX_RECEIVE_SIZE, fileFailureText } from "./files";
 import { confirmTwice } from "./confirm";
 import { endWarnings } from "./ending";
 import { Fullscreen } from "./fullscreen";
-import { formatSize, formatText } from "./text";
+import { formatSize, formatText, MAX_TYPED_TEXT, typeableText } from "./text";
 import { UnreadTitle } from "./unread";
 import { VideoFrameAssembler } from "./frames";
 import { Reconnector, type TicketResult } from "./reconnect";
@@ -338,6 +338,33 @@ function start(): void {
     } catch {
       addChat("⚠", t("Viewer_ClipboardDenied"));
     }
+  });
+
+  // Login screens, UAC and other secure prompts take no pasted text: type it key by key instead (text mode).
+  element<HTMLButtonElement>("viewer-clipboard-type").addEventListener("click", async () => {
+    if (!ready()) {
+      return;
+    }
+    let text: string;
+    try {
+      text = typeableText(await navigator.clipboard.readText()); // may wait for the browser's permission question
+    } catch {
+      addChat("⚠", t("Viewer_ClipboardDenied"));
+      return;
+    }
+    if (!text) {
+      addChat("⚠", t("Viewer_ClipboardEmpty"));
+      return;
+    }
+    if (text.length > MAX_TYPED_TEXT) {
+      addChat("⚠", formatText(t("Viewer_TypeTooLong"), String(MAX_TYPED_TEXT)));
+      return;
+    }
+    if (!ready()) {
+      return; // the connection went while the browser asked
+    }
+    void session.send(create(SessionPayloadSchema, { body: { case: "keyEvent", value: { code: "", key: text, down: true, modifiers: 0, textMode: true } } }));
+    backToScreen();
   });
 
   remoteClipboard.addEventListener("click", async () => {

@@ -172,6 +172,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - After a toolbar button (special keys, 1:1, full screen) the keyboard goes back to the remote screen: the next Enter
   or Space no longer pressed the button again (another Ctrl+Alt+Del).
 - The browser viewer reconnects as soon as the network is back instead of after a wait of up to 15 seconds.
+- **Type clipboard** in both viewers types your clipboard text key by key on the remote computer – for login screens,
+  UAC and other prompts that take no pasted text (up to 4096 characters; a trailing line break is left out so it does
+  not submit the form). On Windows customers, line breaks and tabs are typed as the Enter and Tab keys.
 - A clipboard held open by another program (Windows) is reported in the desktop viewer instead of failing silently;
   copying the customer's clipboard confirms that it worked.
 

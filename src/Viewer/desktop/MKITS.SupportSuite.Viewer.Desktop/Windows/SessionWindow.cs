@@ -69,6 +69,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private readonly Button _reopen = new() { Content = Ui.Get("Viewer_Reopen"), IsVisible = false };
     private readonly Button _clipboardSend = new() { Content = Ui.Get("Viewer_ClipboardSend") };
     private readonly Button _clipboardCopy = new() { Content = Ui.Get("Viewer_ClipboardCopy"), IsVisible = false };
+    private readonly Button _clipboardType = new() { Content = Ui.Get("Viewer_ClipboardType") };
     private readonly Button _fileSend = new() { Content = Ui.Get("Viewer_FileSend") };
     private readonly ToggleButton _fullscreen = new() { Content = Ui.Get("Viewer_Fullscreen") };
     private readonly TextBlock _fileProgress = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -131,6 +132,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         toolbar.Children.Add(SpecialKeyButton(Ui.Get("Viewer_Key_AltTab"), SpecialKeyKind.AltTab));
         toolbar.Children.Add(SpecialKeyButton(Ui.Get("Viewer_Key_PrintScreen"), SpecialKeyKind.PrintScreen));
         toolbar.Children.Add(_clipboardSend);
+        toolbar.Children.Add(_clipboardType);
         toolbar.Children.Add(_clipboardCopy);
         toolbar.Children.Add(_fileSend);
         toolbar.Children.Add(_end);
@@ -184,6 +186,8 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         _reopen.Click += async (_, _) => await ReopenAsync();
         send.Click += (_, _) => SendChat();
         _clipboardSend.Click += async (_, _) => await SendClipboardAsync();
+        _clipboardType.Click += async (_, _) => await TypeClipboardAsync();
+        ToolTip.SetTip(_clipboardType, Ui.Get("Viewer_ClipboardTypeHint"));
         _clipboardCopy.Click += async (_, _) => await CopyRemoteClipboardAsync();
         _fileSend.Click += async (_, _) => await SendFileAsync();
         _chatInput.KeyDown += (_, e) =>
@@ -790,6 +794,49 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             _clipboardCopy.IsVisible = true;
             AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_ClipboardReceived"));
         }
+    }
+
+    /// <summary>
+    /// Types the clipboard text key by key on the remote computer: login screens, UAC and other secure prompts take no
+    /// pasted text.
+    /// </summary>
+    private async Task TypeClipboardAsync()
+    {
+        if (Clipboard is not { } clipboard || !IsConnected())
+        {
+            return;
+        }
+
+        string text;
+        try
+        {
+            text = TypedText.Prepare(await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard) ?? string.Empty);
+        }
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException)
+        {
+            AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_ClipboardBusy"));
+            return;
+        }
+
+        if (text.Length == 0)
+        {
+            AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_ClipboardEmpty"));
+            return;
+        }
+
+        if (text.Length > TypedText.MaxLength)
+        {
+            AddChatLine(Ui.Get("App_Title"), Ui.Format("Viewer_TypeTooLong", TypedText.MaxLength));
+            return;
+        }
+
+        if (!IsConnected())
+        {
+            return; // the connection went while the clipboard was read
+        }
+
+        Send(new SessionPayload { KeyEvent = new KeyEvent { Key = text, Down = true, TextMode = true } });
+        _stage.Focus();
     }
 
     private async Task CopyRemoteClipboardAsync()
