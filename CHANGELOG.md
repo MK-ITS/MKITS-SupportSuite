@@ -64,7 +64,7 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - Windows agent update: an update that fails early (disk full, the service does not stop in time) can no longer replace the
   installed program with an incomplete or older copy, and the service is started again in every case.
 - Linux agent update: waits up to five minutes for the package manager, leaves the running service alone when nothing was
-  installed, and never ends without a program folder.
+  installed, and goes back to the previous version without needing free space.
 - Enrollment survives a connection that breaks at the wrong moment: a token for one device is not used up without a
   device any more.
 - One failing function (clipboard, input, …) no longer ends the session, or restarts the installed agent.

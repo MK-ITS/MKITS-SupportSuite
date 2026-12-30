@@ -126,12 +126,11 @@ internal static class AgentUpdater
         "fi",
         $"\"$systemctl\" stop {AgentPaths.ServiceName}",
 
-        // The new files are only moved aside until the copy is complete: with a full disk, a device with the new build is
-        // better than one without a program.
+        // Only renames: they need no space, so a full disk (perhaps the reason for the failure) cannot leave half a program.
         "rm -rf \"$install.failed\"",
         "if [ -e \"$install\" ]; then mv \"$install\" \"$install.failed\"; fi", // a failed installation may have removed it
-        "if [ ! -e \"$install\" ] && cp -a \"$backup\" \"$install\"; then rm -rf \"$backup\" \"$install.failed\"",
-        "elif [ -d \"$install.failed\" ]; then echo 'could not restore the previous version'; rm -rf \"$install\"; mv \"$install.failed\" \"$install\"; fi",
+        "if [ ! -e \"$install\" ] && mv \"$backup\" \"$install\"; then rm -rf \"$install.failed\"",
+        "else echo 'could not restore the previous version'; [ -e \"$install\" ] || mv \"$install.failed\" \"$install\"; fi",
         $"\"$systemctl\" start {AgentPaths.ServiceName}",
         "exit 1");
 

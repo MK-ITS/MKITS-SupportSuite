@@ -28,8 +28,11 @@ internal static class AgentPaths
 
     public const string StagedUpdate = UpdateDirectory + "/mkits-agent.deb";
 
-    /// <summary>Copy of <see cref="InstallDirectory"/> while an update is checked (ADR-0036).</summary>
-    public const string UpdateBackup = UpdateDirectory + "/previous";
+    /// <summary>
+    /// Copy of <see cref="InstallDirectory"/> while an update is checked (ADR-0036). Next to it, on the same file system:
+    /// going back is a rename, which needs no space and is never half done.
+    /// </summary>
+    public const string UpdateBackup = InstallDirectory + ".previous";
 
     /// <summary>Written by a new build once it has connected (update health check, ADR-0036).</summary>
     public const string UpdateConnectedMarker = UpdateDirectory + "/connected";
