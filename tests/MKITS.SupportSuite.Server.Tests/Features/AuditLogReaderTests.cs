@@ -2,7 +2,10 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Globalization;
+using System.Reflection;
 using MKITS.SupportSuite.Server.Features.Audit;
+using MKITS.SupportSuite.Server.Features.Devices;
+using MKITS.SupportSuite.Server.Features.Identity;
 using MKITS.SupportSuite.Server.Tests.TestSupport;
 
 namespace MKITS.SupportSuite.Server.Tests.Features;
@@ -45,6 +48,43 @@ public sealed class AuditLogReaderTests : IDisposable
         Assert.Equal(1, (await _reader.QueryAsync(new AuditQuery(Text: "198.51.100.1"))).TotalCount);
         Assert.Equal(1, (await _reader.QueryAsync(new AuditQuery(Text: "203.0.113.0/24"))).TotalCount);
         Assert.Equal(1, (await _reader.QueryAsync(new AuditQuery(Text: "wrong_password"))).TotalCount);
+    }
+
+    [Fact]
+    public async Task Query_TextSearch_FindsEntriesByTheNamesThePageShows()
+    {
+        var user = new MkitsUser { Id = Guid.CreateVersion7(), UserName = "sam", NormalizedUserName = "SAM", Email = "sam@example.test", DisplayName = "Sam" };
+        var group = new DeviceGroup { Id = Guid.CreateVersion7(), Name = "Bakery" };
+        await using (var db = _database.CreateDbContext())
+        {
+            db.Users.Add(user);
+            db.DeviceGroups.Add(group);
+            await db.SaveChangesAsync();
+        }
+
+        await SeedAsync();
+        await _auditLog.WriteAsync(new AuditEntry(AuditEventTypes.RecordingViewed, AuditActorType.User, ActorId: user.Id.ToString()));
+        await _auditLog.WriteAsync(new AuditEntry(AuditEventTypes.GroupChanged, AuditActorType.User, TargetType: "group", TargetId: group.Id.ToString()));
+
+        var byUser = await _reader.QueryAsync(new AuditQuery(Text: "SAM"));
+        var byGroup = await _reader.QueryAsync(new AuditQuery(Text: "baker"));
+        var names = await _reader.NamesAsync();
+
+        Assert.Equal(AuditEventTypes.RecordingViewed, Assert.Single(byUser.Items).EventType);
+        Assert.Equal(AuditEventTypes.GroupChanged, Assert.Single(byGroup.Items).EventType);
+        Assert.Equal("sam", names[user.Id.ToString()]);
+        Assert.Equal("Bakery", names[group.Id.ToString()]);
+    }
+
+    [Fact]
+    public void Areas_CoverEveryEventType()
+    {
+        var used = typeof(AuditEventTypes).GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.IsLiteral)
+            .Select(f => ((string)f.GetRawConstantValue()!).Split('.')[0])
+            .Distinct(StringComparer.Ordinal);
+
+        Assert.Equal(used.Order(StringComparer.Ordinal), AuditEventTypes.Areas.Order(StringComparer.Ordinal));
     }
 
     [Fact]
