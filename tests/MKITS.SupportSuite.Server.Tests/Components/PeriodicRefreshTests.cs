@@ -25,7 +25,7 @@ public sealed class PeriodicRefreshTests
         refresh.Start();
         refresh.Start(); // a second start does not run a second loop
 
-        await reachedThree.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await reachedThree.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public sealed class PeriodicRefreshTests
         refresh.Dispose();
         var afterDispose = Volatile.Read(ref calls);
 
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await Task.Delay(100);
 
         Assert.InRange(Volatile.Read(ref calls), afterDispose, afterDispose + 1); // at most a tick already under way
     }
