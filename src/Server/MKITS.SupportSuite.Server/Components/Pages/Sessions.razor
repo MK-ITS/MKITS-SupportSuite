@@ -2,6 +2,7 @@
 @page "/sessions"
 @rendermode InteractiveServer
 @attribute [Authorize(Policy = Policies.Supporter)]
+@implements IDisposable
 @using System.Security.Claims
 @using Microsoft.Extensions.Options
 @using MKITS.SupportSuite.Common.Sessions
@@ -112,7 +113,7 @@
                                 }
                                 else
                                 {
-                                    <button type="button" class="secondary" @onclick="() => _confirmEnd = session.Id">@L["Sessions_Action_End"]</button>
+                                    <button type="button" class="secondary" @onclick="() => ArmEnd(session.Id)">@L["Sessions_Action_End"]</button>
                                 }
                             }
                         </td>
@@ -176,12 +177,57 @@
         await ReloadAsync();
     }
 
+    /// <summary>How long <i>Really end?</i> waits for the confirming click, as in the viewers.</summary>
+    private static readonly TimeSpan ConfirmWindow = TimeSpan.FromSeconds(5);
+
     /// <summary>The running session whose <i>End session</i> was clicked once and waits for the confirming click.</summary>
     private Guid? _confirmEnd;
+    private CancellationTokenSource? _confirmTimeout;
+
+    private void ArmEnd(Guid sessionId)
+    {
+        CancelConfirm();
+        _confirmEnd = sessionId;
+        var timeout = new CancellationTokenSource();
+        _confirmTimeout = timeout;
+        _ = DisarmLaterAsync(sessionId, timeout.Token);
+    }
+
+    /// <summary>Without the second click in time the button goes back to <i>End session</i>; a much later click must not end it.</summary>
+    private async Task DisarmLaterAsync(Guid sessionId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(ConfirmWindow, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // confirmed, another session armed, or the page closed
+        }
+
+        await InvokeAsync(() =>
+        {
+            if (_confirmEnd == sessionId)
+            {
+                _confirmEnd = null;
+                StateHasChanged();
+            }
+        });
+    }
+
+    private void CancelConfirm()
+    {
+        _confirmEnd = null;
+        _confirmTimeout?.Cancel();
+        _confirmTimeout?.Dispose();
+        _confirmTimeout = null;
+    }
+
+    public void Dispose() => CancelConfirm();
 
     private async Task EndAsync(Guid sessionId)
     {
-        _confirmEnd = null;
+        CancelConfirm();
         await SessionService.EndAsync(sessionId, _userId, _isAdmin);
         if (_created?.SessionId == sessionId)
         {
