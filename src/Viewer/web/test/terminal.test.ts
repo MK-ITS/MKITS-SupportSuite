@@ -56,7 +56,7 @@ vi.mock("@xterm/addon-fit", () => ({
   },
 }));
 
-const { RemoteTerminals, SHELL_ACK_STEP } = await import("../src/terminal");
+const { RemoteTerminals, SHELL_ACK_STEP, SHELL_INPUT_CHUNK, splitInput } = await import("../src/terminal");
 
 describe("RemoteTerminals", () => {
   let sent: SessionPayload[];
@@ -84,6 +84,28 @@ describe("RemoteTerminals", () => {
     terminals[0]!.dataHandler!("dir\r");
     const data = sent[1];
     expect(data?.body.case === "shellData" && new TextDecoder().decode(data.body.value.data)).toBe("dir\r");
+  });
+
+  it("sends a large paste in pieces the agent accepts, in order", () => {
+    const remote = create_();
+    remote.open();
+    const paste = "äx".repeat(SHELL_INPUT_CHUNK * 2); // 4 pieces; "ä" takes two bytes in UTF-8
+
+    terminals[0]!.dataHandler!(paste);
+
+    const pieces = sent.flatMap((p) => (p.body.case === "shellData" ? [p.body.value.data] : []));
+    expect(pieces).toHaveLength(4);
+    expect(Math.max(...pieces.map((p) => p.length))).toBeLessThanOrEqual(64 * 1024);
+    expect(pieces.map((p) => new TextDecoder().decode(p)).join("")).toBe(paste);
+  });
+
+  it("splits input without tearing surrogate pairs apart", () => {
+    expect(splitInput("")).toEqual([]);
+    expect(splitInput("abc", 2)).toEqual(["ab", "c"]);
+    expect(splitInput("a😀b", 2)).toEqual(["a", "😀", "b"]);
+    expect(() => splitInput("abc", 0)).toThrow(RangeError);
+    expect(() => splitInput("abc", 1.5)).toThrow(RangeError);
+    expect(splitInput("😀😀", 1)).toEqual(["\ud83d", "\ude00", "\ud83d", "\ude00"]); // a piece of one unit cannot hold a pair
   });
 
   it("writes output, shows the exit code once, and the refusal text for -1", () => {

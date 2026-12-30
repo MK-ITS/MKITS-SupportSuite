@@ -21,6 +21,32 @@ interface OpenShell {
 export const SHELL_ACK_STEP = 64 * 1024;
 
 /**
+ * Most UTF-16 code units of terminal input per `ShellData`: at most 48 KiB in UTF-8, below the agents' 64 KiB limit
+ * per message (`ShellHandler.MaxInputSize`). A larger paste used to go out as one message that the agent dropped
+ * without a word.
+ */
+export const SHELL_INPUT_CHUNK = 16 * 1024;
+
+/** Splits terminal input into pieces of at most `max` code units, never between the two halves of a surrogate pair. */
+export function splitInput(data: string, max = SHELL_INPUT_CHUNK): string[] {
+  if (!Number.isInteger(max) || max < 1) {
+    throw new RangeError("splitInput: max must be a positive integer"); // 0 would never advance
+  }
+  const pieces: string[] = [];
+  let start = 0;
+  while (start < data.length) {
+    let end = Math.min(start + max, data.length);
+    const last = data.charCodeAt(end - 1);
+    if (end < data.length && end - start > 1 && last >= 0xd800 && last <= 0xdbff) {
+      end--; // a high surrogate goes with its low half into the next piece
+    }
+    pieces.push(data.slice(start, end));
+    start = end;
+  }
+  return pieces;
+}
+
+/**
  * Remote shells in xterm.js (docs/protocol.md §5, channel SHELL). The agent decides which program runs; the viewer
  * only asks for the default shell. Output is written as bytes (UTF-8 with VT sequences), input is sent as typed.
  */
@@ -75,7 +101,11 @@ export class RemoteTerminals {
     terminal.loadAddon(fit);
     terminal.open(host);
     fit.fit();
-    terminal.onData((data) => this.send(create(SessionPayloadSchema, { body: { case: "shellData", value: { shellId, data: this.encoder.encode(data) } } })));
+    terminal.onData((data) => {
+      for (const piece of splitInput(data)) {
+        this.send(create(SessionPayloadSchema, { body: { case: "shellData", value: { shellId, data: this.encoder.encode(piece) } } }));
+      }
+    });
     terminal.focus();
 
     const shell: OpenShell = { terminal, fit, panel, exited: false, elevated, processed: 0, acknowledged: 0 };

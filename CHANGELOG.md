@@ -149,6 +149,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   touchpad event counted as a full wheel notch, so a short swipe scrolled dozens of lines. Mouse wheels scroll as before.
 - The mouse's back and forward buttons over the remote screen go only to the customer's computer; in Chrome and Edge they
   also navigated the browser viewer away from the session.
+- Text of more than about 16,000 characters pasted into a terminal reaches the shell: it went out as one message above
+  the agent's 64 KiB limit and was dropped without a word. It is now sent in pieces.
 
 ### Windows client and agent
 
