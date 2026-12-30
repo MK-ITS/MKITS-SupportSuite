@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using MKITS.SupportSuite.Server.Features.Identity;
@@ -44,6 +45,37 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
         Assert.True(await _users.CheckPasswordAsync(anna, result.Secret!));
         Assert.True(await _users.IsInRoleAsync(anna, Roles.User));
     }
+
+    [Theory]
+    [InlineData("disabled")]
+    [InlineData("demoted")]
+    [InlineData("password")]
+    public async Task UserAccess_OfAnOpenPage_EndsWhenTheAccountChanges(string change)
+    {
+        var reader = _factory.Services.GetRequiredService<UserAccessReader>();
+        Assert.True((await _admin.CreateAsync(_adminId, "anna", "anna@example.test", "Anna", Roles.Admin, null)).Succeeded);
+        var anna = (await _users.FindByNameAsync("anna"))!;
+        var withoutTwoFactor = await reader.GetAsync(await PrincipalAsync(anna));
+        await _users.SetTwoFactorEnabledAsync(anna, true);
+        var principal = await PrincipalAsync(anna); // as in the page's circuit from now on
+
+        var before = await reader.GetAsync(principal);
+        var result = change switch
+        {
+            "disabled" => await _admin.SetDisabledAsync(_adminId, anna.Id, true),
+            "demoted" => await _admin.SetRoleAsync(_adminId, anna.Id, Roles.User),
+            _ => await _admin.ResetPasswordAsync(_adminId, anna.Id),
+        };
+
+        Assert.Equal(new UserAccess(anna.Id, IsSupporter: true, IsAdmin: false), withoutTwoFactor); // Admins need 2FA
+        Assert.Equal(new UserAccess(anna.Id, IsSupporter: true, IsAdmin: true), before);
+        Assert.True(result.Succeeded);
+        Assert.Equal(UserAccess.None, await reader.GetAsync(principal));
+        Assert.Equal(UserAccess.None, await reader.GetAsync(new ClaimsPrincipal(new ClaimsIdentity())));
+    }
+
+    private Task<ClaimsPrincipal> PrincipalAsync(MkitsUser user) =>
+        _scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<MkitsUser>>().CreateAsync(user);
 
     [Fact]
     public async Task Create_DuplicateUserName_FailsWithMessage()

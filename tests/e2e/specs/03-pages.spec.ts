@@ -2,7 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 import { expect, test } from "@playwright/test";
-import { signInAsAdmin } from "./support";
+import { openInteractive, signInAsAdmin, submitFormOf } from "./support";
 
 test("pages need a login, and every response carries the security headers", async ({ page }) => {
   const response = await page.goto("/sessions");
@@ -33,4 +33,19 @@ test("the admin pages open", async ({ page }) => {
     await expect(page.locator("h1").first(), path).toBeVisible();
     await expect(page.getByRole("alert"), path).toHaveCount(0);
   }
+});
+
+test("an admin cannot ban the address they are working from", async ({ page }) => {
+  test.setTimeout(90_000); // up to one wait for a fresh TOTP step
+  await signInAsAdmin(page);
+  await openInteractive(page, "/admin/ip-bans");
+
+  await page.locator("#ban-network").fill("127.0.0.1");
+  await submitFormOf(page, "ban-network");
+  await expect(page.getByRole("alert")).toContainText("address you are working from");
+
+  await page.locator("#ban-network").fill("198.51.100.77/24"); // an address inside the network stands for the network
+  await submitFormOf(page, "ban-network");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.locator("td", { hasText: "198.51.100.0/24" })).toBeVisible();
 });

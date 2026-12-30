@@ -102,6 +102,7 @@ public static class IdentitySetup
         services.AddSingleton<SetupTokenService>();
         services.AddScoped<LoginCompletion>();
         services.AddScoped<UserAdministration>();
+        services.AddSingleton<UserAccessReader>();
         services.AddScoped<AdminRecovery>();
         services.AddScoped<StepUpState>();
         services.AddSingleton<AccessChanges>();

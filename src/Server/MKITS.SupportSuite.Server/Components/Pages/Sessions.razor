@@ -12,13 +12,19 @@
 @using MKITS.SupportSuite.Server.Infrastructure.Configuration
 @inject SessionService SessionService
 @inject IOptionsMonitor<RecordingOptions> RecordingOptions
-@inject IAuthorizationService AuthorizationService
+@inject UserAccessReader Access
 @inject IOptions<MkitsOptions> MkitsOptions
 @inject ClientCatalog ClientCatalog
 
 @* "(1) Sessions" while a customer of this supporter is connected and waits for the viewer: seen in a background tab. *@
 <PageTitle>@(CustomersWaiting > 0 ? "(" + CustomersWaiting.ToString(CultureInfo.CurrentCulture) + ") " : string.Empty)@L["Sessions_Title"]</PageTitle>
 
+@if (_access is { IsSupporter: false })
+{
+<AccessLost />
+}
+else
+{
 <section class="card wide">
     <h1>@L["Sessions_Title"]</h1>
     <p>@L["Sessions_Intro"]</p>
@@ -53,7 +59,7 @@
     <h2>@L["Sessions_List"]</h2>
     <div class="toolbar">
         <label><input type="checkbox" @bind="_includeEnded" @bind:after="ReloadAsync" /> @L["Sessions_ShowEnded"]</label>
-        @if (_isAdmin)
+        @if (IsAdmin)
         {
             <label><input type="checkbox" @bind="_showAll" @bind:after="ReloadAsync" /> @L["Sessions_ShowAll"]</label>
         }
@@ -99,7 +105,7 @@
                             <td>@session.OwnerDisplayName</td>
                         }
                         <td>
-                            @if (session.Status != SessionStatus.Ended && (session.OwnerUserId == _userId || _isAdmin))
+                            @if (session.Status != SessionStatus.Ended && (session.OwnerUserId == UserId || IsAdmin))
                             {
                                 <a class="button" href="/sessions/@session.Id/view" target="_blank" rel="noopener">@L["Sessions_Action_Open"]</a>
                                 <a class="button secondary" href="/sessions/@session.Id/app" title="@L["Sessions_Action_OpenInAppHint"]">@L["Sessions_Action_OpenInApp"]</a>
@@ -136,15 +142,18 @@
         </p>
     }
 </section>
+}
 
 @code {
     private IReadOnlyList<SessionSummary> _sessions = [];
 
     /// <summary>The supporter's own sessions whose customer is connected and waits for a viewer.</summary>
-    private int CustomersWaiting => _sessions.Count(s => s.Status == SessionStatus.WaitingForViewer && s.OwnerUserId == _userId);
+    private int CustomersWaiting => _sessions.Count(s => s.Status == SessionStatus.WaitingForViewer && s.OwnerUserId == UserId);
     private CreatedSession? _created;
-    private Guid _userId;
-    private bool _isAdmin;
+    private ClaimsPrincipal _principal = new();
+
+    /// <summary>What the user may do now; read again before every reload and action.</summary>
+    private UserAccess? _access;
     private bool _includeEnded;
     private bool _showAll;
     private string? _error;
@@ -154,13 +163,15 @@
     [CascadingParameter]
     private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
 
+    private Guid UserId => _access?.UserId ?? Guid.Empty;
+
+    private bool IsAdmin => _access?.IsAdmin == true;
+
     private string PortalUrl => MkitsOptions.Value.PublicBaseUrl.TrimEnd('/');
 
     protected override async Task OnInitializedAsync()
     {
-        var user = (await AuthenticationState).User;
-        _ = Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out _userId);
-        _isAdmin = (await AuthorizationService.AuthorizeAsync(user, Policies.Admin)).Succeeded;
+        _principal = (await AuthenticationState).User;
         _viewers = ClientCatalog.GetAvailableViewers();
         await ReloadAsync();
     }
@@ -177,9 +188,28 @@
         }
     }
 
+    /// <summary>Whether the user may still use this page; if not, it shows nothing of the sessions any more.</summary>
+    private async Task<bool> CheckAccessAsync()
+    {
+        _access = await Access.GetAsync(_principal);
+        if (_access.IsSupporter)
+        {
+            return true;
+        }
+
+        _sessions = [];
+        _created = null;
+        return false;
+    }
+
     private async Task CreateAsync()
     {
-        var result = await SessionService.CreateAdHocAsync(_userId, _input.Label, _input.Record);
+        if (!await CheckAccessAsync())
+        {
+            return;
+        }
+
+        var result = await SessionService.CreateAdHocAsync(UserId, _input.Label, _input.Record);
         if (result.Session is null)
         {
             _created = null;
@@ -256,7 +286,12 @@
     private async Task EndAsync(Guid sessionId)
     {
         CancelConfirm();
-        await SessionService.EndAsync(sessionId, _userId, _isAdmin);
+        if (!await CheckAccessAsync())
+        {
+            return;
+        }
+
+        await SessionService.EndAsync(sessionId, UserId, IsAdmin);
         if (_created?.SessionId == sessionId)
         {
             _created = null;
@@ -267,7 +302,10 @@
 
     private async Task ReloadAsync()
     {
-        _sessions = await SessionService.ListAsync(_isAdmin && _showAll ? null : _userId, _includeEnded);
+        if (await CheckAccessAsync())
+        {
+            _sessions = await SessionService.ListAsync(IsAdmin && _showAll ? null : UserId, _includeEnded);
+        }
     }
 
     private static string Format(DateTimeOffset value) => value.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);

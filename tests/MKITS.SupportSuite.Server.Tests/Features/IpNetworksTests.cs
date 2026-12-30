@@ -25,6 +25,11 @@ public sealed class IpNetworksTests
     [InlineData("10.0.0.0/8", "10.0.0.0/8")]
     [InlineData("198.51.100.4", "198.51.100.4/32")]
     [InlineData("2001:db8::1", "2001:db8::1/128")]
+    [InlineData("192.0.2.77/24", "192.0.2.0/24")] // an address inside the network
+    [InlineData("2001:db8:1:2:aaaa::1/64", "2001:db8:1:2::/64")]
+    [InlineData("::ffff:192.0.2.7", "192.0.2.7/32")]
+    [InlineData("::ffff:192.0.2.0/120", "192.0.2.0/24")]
+    [InlineData("0.0.0.0/0", "0.0.0.0/0")]
     public void TryParseNetwork_AcceptsCidrAndPlainAddresses(string value, string expected)
     {
         Assert.True(IpNetworks.TryParseNetwork(value, out var network));
@@ -35,6 +40,13 @@ public sealed class IpNetworksTests
     [InlineData("")]
     [InlineData("not-an-ip")]
     [InlineData("10.0.0.0/33")]
+    [InlineData("10.0.0.0/-1")]
+    [InlineData("10.0.0.0/")]
+    [InlineData("10")] // IPAddress.TryParse: 0.0.0.10
+    [InlineData("192.168.1")] // 192.168.0.1
+    [InlineData("192.168.1/24")]
+    [InlineData("010.0.0.1")] // octal: 8.0.0.1
+    [InlineData("fe80::1%3")]
     public void TryParseNetwork_RejectsInvalid(string value)
     {
         Assert.False(IpNetworks.TryParseNetwork(value, out _));

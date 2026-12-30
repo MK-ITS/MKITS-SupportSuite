@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
-using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server;
 using Microsoft.AspNetCore.Identity;
@@ -28,19 +27,6 @@ public sealed class IdentityRevalidatingAuthenticationStateProvider(
 
         await using var scope = scopeFactory.CreateAsyncScope();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
-        return await IsStillValidAsync(userManager, authenticationState.User).ConfigureAwait(false);
-    }
-
-    private async Task<bool> IsStillValidAsync(UserManager<MkitsUser> userManager, ClaimsPrincipal principal)
-    {
-        var user = await userManager.GetUserAsync(principal).ConfigureAwait(false);
-        if (user is null || user.IsDisabled)
-        {
-            return false;
-        }
-
-        var principalStamp = principal.FindFirstValue(options.Value.ClaimsIdentity.SecurityStampClaimType);
-        var userStamp = await userManager.GetSecurityStampAsync(user).ConfigureAwait(false);
-        return string.Equals(principalStamp, userStamp, StringComparison.Ordinal);
+        return await UserAccessReader.FindValidUserAsync(userManager, options.Value, authenticationState.User).ConfigureAwait(false) is not null;
     }
 }

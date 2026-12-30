@@ -65,7 +65,7 @@ public sealed class IpBanOptionsValidator : IValidateOptions<IpBanOptions>
         {
             foreach (var network in list)
             {
-                if (!System.Net.IPNetwork.TryParse(network, out _) && !IPAddress.TryParse(network, out _))
+                if (!IpNetworks.TryParseNetwork(network, out _))
                 {
                     failures.Add($"{IpBanOptions.SectionName}:{listName} contains an invalid network: '{network}'.");
                 }

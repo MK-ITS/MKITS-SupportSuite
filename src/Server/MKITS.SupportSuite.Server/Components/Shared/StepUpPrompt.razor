@@ -126,7 +126,7 @@
 
             // Like a failed login: counts towards the account lockout and the IP ban.
             await users.AccessFailedAsync(user);
-            await IpBans.RecordFailureAsync(Client.RemoteIp, "step_up");
+            await IpBans.RecordFailureAsync(Client.RemoteIp, FailureKinds.StepUp);
             _error = L["StepUp_Error"];
         }
         finally

@@ -23,6 +23,11 @@ public static class FailureKinds
     public const string ViewerTicket = "viewer_ticket";
     public const string DeviceSignature = "device_signature";
     public const string SetupToken = "setup_token";
+    public const string StepUp = "step_up";
+
+    /// <summary>All kinds; each has a text <c>IpBans_Reason_…</c>.</summary>
+    public static readonly IReadOnlyList<string> All =
+        [Login, TwoFactor, SessionCode, EnrollmentToken, ViewerTicket, DeviceSignature, SetupToken, StepUp];
 }
 
 /// <summary>
@@ -69,7 +74,26 @@ public sealed partial class IpBanService(
     /// <c>true</c> if requests from <paramref name="address"/> are accepted.
     /// Order: allow list wins, then deny list, then active bans. Unknown addresses (<c>null</c>) are accepted.
     /// </summary>
-    public bool IsAllowed(IPAddress? address)
+    public bool IsAllowed(IPAddress? address) => IsAllowed(address, _snapshot);
+
+    /// <summary>
+    /// <c>true</c> if <paramref name="address"/> is accepted now and would be refused after <paramref name="change"/> of
+    /// <paramref name="network"/>: an Admin who bans or denies the network they work from is locked out at the next
+    /// request, and nobody behind that address can undo it.
+    /// </summary>
+    public bool LocksOut(IPAddress? address, System.Net.IPNetwork network, IpListChange change)
+    {
+        var snapshot = _snapshot;
+        var changed = change switch
+        {
+            IpListChange.Ban => snapshot with { Bans = snapshot.Bans.Add(new ActiveBan(network, null, Automatic: false)) },
+            IpListChange.Deny => snapshot with { DenyList = snapshot.DenyList.Add(network) },
+            _ => snapshot with { AllowList = snapshot.AllowList.Remove(network) },
+        };
+        return IsAllowed(address, snapshot) && !IsAllowed(address, changed);
+    }
+
+    private bool IsAllowed(IPAddress? address, Snapshot snapshot)
     {
         if (address is null)
         {
@@ -77,7 +101,6 @@ public sealed partial class IpBanService(
         }
 
         var ip = IpNetworks.Normalize(address);
-        var snapshot = _snapshot;
         var settings = options.CurrentValue;
 
         if (IsAllowListed(ip, snapshot, settings))
@@ -151,7 +174,7 @@ public sealed partial class IpBanService(
         }
 
         failureTracker.Reset(key);
-        await CreateBanAsync(key, $"auto:{failureKind}", settings.BanDuration, createdByUserId: null, cancellationToken).ConfigureAwait(false);
+        await CreateBanAsync(key, IpBanReasons.Automatic(failureKind), settings.BanDuration, createdByUserId: null, cancellationToken).ConfigureAwait(false);
         metrics?.Banned();
         return true;
     }
@@ -213,7 +236,10 @@ public sealed partial class IpBanService(
         return ban;
     }
 
-    /// <summary>Lifts a ban. Returns <c>false</c> if it does not exist or is already lifted.</summary>
+    /// <summary>
+    /// Lifts a ban, and any other active ban of the same network (an automatic one next to an Admin's): "lifted" must mean
+    /// that the address gets in again. Returns <c>false</c> if it does not exist or is already lifted.
+    /// </summary>
     public async Task<bool> LiftBanAsync(Guid banId, Guid liftedByUserId, CancellationToken cancellationToken = default)
     {
         string network;
@@ -225,9 +251,17 @@ public sealed partial class IpBanService(
                 return false;
             }
 
-            ban.LiftedAt = timeProvider.GetUtcNow();
-            ban.LiftedByUserId = liftedByUserId;
+            var now = timeProvider.GetUtcNow();
             network = ban.Network;
+            var sameNetwork = await db.IpBans
+                .Where(b => b.Network == network && b.LiftedAt == null && (b.ExpiresAt == null || b.ExpiresAt > now))
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var active in sameNetwork.Append(ban))
+            {
+                active.LiftedAt = now;
+                active.LiftedByUserId = liftedByUserId;
+            }
+
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
 
@@ -254,9 +288,11 @@ public sealed partial class IpBanService(
     /// Active bans for the admin UI, newest first, at most <paramref name="limit"/>, and how many match in all – after an
     /// attack there can be thousands, and the one a customer calls about must still be found. <paramref name="search"/>:
     /// an IP address finds the bans whose network contains it (an IPv6 client is banned by its /64); other text is
-    /// looked for in the network and the reason.
+    /// looked for in the network and the reason; <paramref name="reasons"/> are further stored reasons that match
+    /// (<see cref="IpBanReasons.Matching"/>).
     /// </summary>
-    public async Task<(IReadOnlyList<IpBan> Bans, int Total)> FindActiveBansAsync(string? search, int limit, CancellationToken cancellationToken = default)
+    public async Task<(IReadOnlyList<IpBan> Bans, int Total)> FindActiveBansAsync(
+        string? search, int limit, IReadOnlyList<string>? reasons = null, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -264,7 +300,7 @@ public sealed partial class IpBanService(
         var active = db.IpBans.AsNoTracking().Where(b => b.LiftedAt == null && (b.ExpiresAt == null || b.ExpiresAt > now));
         var text = search?.Trim();
 
-        if (!string.IsNullOrEmpty(text) && IPAddress.TryParse(text, out var address))
+        if (!string.IsNullOrEmpty(text) && IpNetworks.TryParseAddress(text, out var address))
         {
             // Containment cannot be expressed in SQL on the stored text: only the networks are read, then the matches.
             var normalized = IpNetworks.Normalize(address);
@@ -283,7 +319,8 @@ public sealed partial class IpBanService(
         {
             // LIKE is case-insensitive for ASCII in SQLite; the user's % and _ are taken literally.
             var pattern = "%" + text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
-            active = active.Where(b => EF.Functions.Like(b.Network, pattern, "\\") || EF.Functions.Like(b.Reason, pattern, "\\"));
+            var matching = reasons ?? [];
+            active = active.Where(b => EF.Functions.Like(b.Network, pattern, "\\") || EF.Functions.Like(b.Reason, pattern, "\\") || matching.Contains(b.Reason));
         }
 
         var total = await active.CountAsync(cancellationToken).ConfigureAwait(false);

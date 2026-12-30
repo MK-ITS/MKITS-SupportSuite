@@ -48,6 +48,17 @@ public sealed class DeviceServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ListGroups_AreOrderedAsPeopleExpect()
+    {
+        foreach (var name in new[] { "Zebra", "Customer 10", "apple", "customer 2" })
+        {
+            Assert.NotNull((await _service.CreateGroupAsync(_admin, name, null, DeviceConsentPolicy.Ask, false)).Id);
+        }
+
+        Assert.Equal("apple|customer 2|Customer 10|Zebra", string.Join('|', (await _service.ListGroupsAsync()).Select(g => g.Name)));
+    }
+
+    [Fact]
     public async Task CreateGroup_RejectsEmptyAndDuplicateNames()
     {
         Assert.Equal(DeviceService.ErrorNameRequired, (await _service.CreateGroupAsync(_admin, "  ", null, DeviceConsentPolicy.Ask, false)).ErrorKey);

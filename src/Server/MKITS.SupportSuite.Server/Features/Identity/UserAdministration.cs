@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
+using MKITS.SupportSuite.Server.Infrastructure.Localization;
 
 namespace MKITS.SupportSuite.Server.Features.Identity;
 
@@ -61,10 +62,10 @@ public sealed class UserAdministration(
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var userManager = UsersOf(scope);
-        var users = await userManager.Users.AsNoTracking().OrderBy(u => u.UserName).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var users = await userManager.Users.AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
         var now = timeProvider.GetUtcNow();
         var result = new List<UserSummary>(users.Count);
-        foreach (var user in users)
+        foreach (var user in users.OrderBy(u => u.UserName, NameOrder.Comparer))
         {
             var isAdmin = await userManager.IsInRoleAsync(user, Roles.Admin).ConfigureAwait(false);
             result.Add(new UserSummary(

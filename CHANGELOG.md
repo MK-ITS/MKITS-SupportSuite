@@ -61,6 +61,14 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   session.
 - Authenticator keys and recovery codes are encrypted in the database (existing ones at the next start), so a copy of the
   database alone no longer contains working second factors; the login takes the same time for unknown user names.
+- Devices can be renamed (*Device administration*); until now they kept the computer's name.
+- An open *Sessions* or *My devices* page stops showing data when its user is disabled, loses the Admin role or gets a
+  new password.
+- An Admin can no longer ban or deny the address they are working from by mistake; lifting a ban lifts every active ban
+  of that network; the reasons of automatic bans are shown in plain words (page and e-mail); incomplete addresses such
+  as `192.168.1` are refused instead of being read as another address, `192.0.2.7/24` is accepted as the network.
+- Lists of devices, groups and users are sorted as expected (ignoring case, `PC-2` before `PC-10`); device lists show
+  the first 200 entries; results of actions stay visible while scrolling; deleting a group asks first.
 - Audit log: the search finds entries by user, device and group name, targets show the names of devices and groups, and
   recording events (who viewed or deleted one) can be filtered.
 - Recovery codes are accepted as typed from paper: lower case, without the hyphen, with spaces.

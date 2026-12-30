@@ -38,9 +38,9 @@ public sealed class PeriodicRefresh(TimeSpan interval, Func<Task> reload, TimePr
                 {
                     await reload().ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
                 {
-                    // Skip this tick; the next one tries again.
+                    // Skip this tick; the next one tries again (also after a canceled database call).
                 }
             }
         }

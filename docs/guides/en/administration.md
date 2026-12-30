@@ -63,7 +63,7 @@ For operators and Admins of an MKITS-SupportSuite server. Installation: [install
 - You cannot disable or demote yourself, and the last active Admin is protected.
 - **Locked out yourself?** If no other Admin can reset your account (forgotten password, lost authenticator and recovery codes, locked or disabled), run this on the server: `sudo docker compose exec server dotnet MKITS.SupportSuite.Server.dll recover-admin <your user name>`. It prints a new password (shown once), unlocks and enables the account and removes two-factor authentication: log in, set it up again and change the password. It works only for Admin accounts. It is audited as `user.recovered`, and all Admins get an e-mail. If your address is IP-banned after many attempts, add it to `Mkits__IpBan__AllowList__0` or wait for the ban to end.
 - **Confirmation with the second factor:** changes of access ask for the current authenticator code (or a recovery code) first – users (create, disable, role, reset password or 2FA), devices and groups (approve, disable, remove, move, permissions, consent policy, enrollment tokens) and IP bans (lift, allow and deny lists). One confirmation covers further changes in the same browser tab for 10 minutes; wrong codes count like failed logins (lockout, IP ban). This protects an unattended admin screen and a stolen login cookie.
-- **Disable user:** blocks login immediately and removes the user from every session they are connected to (the customer's side sees them leave). Disabled users keep their audit history.
+- **Disable user:** blocks login immediately and removes the user from every session they are connected to (the customer's side sees them leave). Pages they still have open stop showing sessions and devices within seconds. Disabled users keep their audit history.
 - **2FA policy:** mandatory for Admins (admin pages are not accessible without it); Users can enable it under *My account*. To make it mandatory for Users too, set `Mkits__Security__RequireTwoFactorForUsers=true`: Users without 2FA are then sent to the set-up page after login and cannot use sessions or devices until it is set up.
 - **Passwords:** at least 12 characters, no composition rules (long passphrases are better). After 10 wrong attempts an account is locked for 15 minutes (in addition to IP bans).
 
@@ -122,7 +122,7 @@ Tokens are stored only as hashes and can be revoked. Revoke tokens after a rollo
 
 ### 5.3 Managing devices
 
-The device list shows the group, OS, agent version, last seen (when its last connection ended; a connected device is shown as online) and last IP; search it by name, group, system, version or address and filter it by status. A notice above it counts the devices awaiting approval and shows them with one click. Actions: approve, move to another group, disable (ends a running session and disconnects the device), remove (the agent must be enrolled again). Supporters see the devices they have access to on **Devices** (`/devices`) with the online state and connect or join a running session from there.
+A new device has its computer name (e.g. `DESKTOP-8F3K2L1`); *Rename* gives it one your supporters recognize. It stays when the computer reconnects or updates. The device list shows the group, OS, agent version, last seen (when its last connection ended; a connected device is shown as online) and last IP; search it by name, group, system, version or address and filter it by status. A notice above it counts the devices awaiting approval and shows them with one click. Actions: approve, move to another group, disable (ends a running session and disconnects the device), remove (the agent must be enrolled again). Supporters see the devices they have access to on **Devices** (`/devices`) with the online state and connect or join a running session from there.
 
 **Cloned machines:** the agent's identity (its device key) is stored on the machine. A VM or disk image cloned *after* enrolling carries the same identity, and both copies appear as one device that switches between them (the older connection waits five minutes before trying again; the server log shows "connected again … cloned?"). Clone first, then enroll each machine separately – or, on a clone made after enrolling, remove the agent's data and enroll it with a new token.
 
@@ -159,10 +159,11 @@ A blocked person in a browser sees a page *Access blocked* with their address (n
 
 A genuine enrollment token that has expired, been revoked or used up is refused **without counting**: a deployment that still runs after you revoked its token (an Intune assignment, a GPO startup script on new computers) would otherwise ban your customer's office after five devices. The server log names the token and its group (*Enrollment from … refused: enrollment token … is revoked*); create a new token if those devices should enroll.
 
-*IP bans* (top navigation): view active bans (the newest 200; search by an IP address to find the ban that covers it – also the /64 of an IPv6 address – or by text), lift a ban, ban a network manually (duration in days, 0 = permanent), manage allow and deny entries. Entries from the configuration are shown read-only.
+*IP bans* (top navigation): view active bans (the newest 200; search by an IP address to find the ban that covers it – also the /64 of an IPv6 address – or by text), lift a ban (every active ban of that network), ban a network manually (duration in days, 0 = permanent), manage allow and deny entries. Entries from the configuration are shown read-only.
 
 - **Allow list:** networks that are never banned (e.g. your office). Do not add networks you do not control.
 - **Deny list:** networks that are always rejected.
+- A ban, a deny entry or the removal of an allow entry that would block the address you are working from is refused.
 
 Every ban and unban is written to the audit log; Admins can receive e-mail notifications (section 8).
 

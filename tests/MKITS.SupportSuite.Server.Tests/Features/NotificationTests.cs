@@ -33,7 +33,7 @@ public sealed class NotificationTests : IDisposable
             await dispatcher.DeliverAsync(AdminNotification.IpBanned("203.0.113.7/32", "auto:login", null), CancellationToken.None);
 
             Assert.Equal(2, mails.Sent.Count);
-            Assert.Contains(mails.Sent, m => m.To == "anna@example.test" && m.Subject.Contains("gesperrt", StringComparison.Ordinal) && m.Body.Contains("203.0.113.7/32", StringComparison.Ordinal));
+            Assert.Contains(mails.Sent, m => m.To == "anna@example.test" && m.Subject.Contains("gesperrt", StringComparison.Ordinal) && m.Body.Contains("203.0.113.7/32", StringComparison.Ordinal) && m.Body.Contains("falsches Passwort", StringComparison.Ordinal));
             Assert.Contains(mails.Sent, m => m.To == "bob@example.test" && m.Subject.Contains("banned", StringComparison.Ordinal));
             Assert.DoesNotContain(mails.Sent, m => m.To == "carl@example.test");
         }
