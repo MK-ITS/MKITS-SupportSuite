@@ -222,6 +222,10 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
         }
 
         _chatLog.ScrollIntoView(_chatLines.Count - 1);
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal; // a minimized window hid the supporter's message, as in the Windows client
+        }
     });
 
     // ------------------------------------------------------------------ IClipboard

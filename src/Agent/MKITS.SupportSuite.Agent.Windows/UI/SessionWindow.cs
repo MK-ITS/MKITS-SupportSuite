@@ -232,6 +232,10 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
         }
 
         _chatLog.TopIndex = _chatLog.Items.Count - 1;
+        if (WindowState == FormWindowState.Minimized)
+        {
+            WindowState = FormWindowState.Normal; // a minimized window hid the supporter's message, as in the ad-hoc client
+        }
     });
 
     public string? GetText() => InvokeOnUi(() => Clipboard.ContainsText() ? Clipboard.GetText() : null);
