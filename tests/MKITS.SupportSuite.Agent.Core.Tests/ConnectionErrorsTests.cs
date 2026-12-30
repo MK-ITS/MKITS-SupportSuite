@@ -77,6 +77,62 @@ public sealed class ConnectionErrorsTests
         Assert.NotNull(result.ErrorCode); // lost before a session was assigned: it cannot be resumed
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AdHocSession_EndedByTheCustomerWhileConnecting_EndsNormally(bool reconnecting)
+    {
+        // The cancellation left RunAsync as an exception: the window went on saying "connecting" with "End" disabled, and
+        // the terminal client crashed.
+        var ui = new RecordingUi();
+        var options = new AgentSessionOptions
+        {
+            ServerUri = new Uri("https://support.example.test/"),
+            Code = "12345678",
+            Machine = new MachineInfo { MachineName = "pc" },
+            Platform = "windows",
+        };
+        var connector = new HangingConnector(reconnecting);
+        await using var session = new AgentSession(options, connector, ui, []);
+
+        var run = session.RunAsync(CancellationToken.None);
+        await connector.Hanging.WaitAsync(TimeSpan.FromSeconds(10));
+        await session.EndAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal((AgentStatus.Ended, "ended_by_customer"), ui.Statuses.Last());
+        Assert.Equal(reconnecting, ui.Statuses.Contains((AgentStatus.Reconnecting, null)));
+        Assert.Equal(reconnecting, session.WasConnected);
+        await session.EndAsync(); // e.g. the button and the closing window: harmless
+    }
+
+    /// <summary>Connects once if asked to (that connection breaks after the session was assigned); otherwise never.</summary>
+    private sealed class HangingConnector(bool connectOnce) : IWebSocketConnector
+    {
+        private readonly TaskCompletionSource _hanging = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool _connect = connectOnce;
+
+        public Task Hanging => _hanging.Task;
+
+        public async Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken)
+        {
+            if (_connect)
+            {
+                _connect = false;
+                return await ScriptedStream.ClientAsync(
+                    false,
+                    new Frame { HelloAck = new HelloAck() },
+                    new Frame { AuthResult = new AuthResult { Ok = true, PeerId = "agent", ResumeToken = "resume" } },
+                    new Frame { SessionAssigned = new SessionAssigned { SessionId = "11111111-1111-1111-1111-111111111111", OperatorName = "Sam" } });
+            }
+
+            _hanging.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("never reached");
+        }
+    }
+
     private sealed class SequenceConnector(Func<Task<WebSocket>> next) : IWebSocketConnector
     {
         public Task<WebSocket> ConnectAsync(Uri uri, CancellationToken cancellationToken) => next();

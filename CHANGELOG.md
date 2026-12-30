@@ -287,7 +287,15 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 
 - They say why they cannot reach the server: the certificate could not be verified (check the date and time) or the
   server cannot be reached (check the internet connection); a session that ended before they got in or could not be
-  resumed is explained too, with *Enter a new code*.
+  resumed is explained too, with *Enter a new code*. If the server could not be reached, *Try again* uses the same code.
+- *End session* also works while the client is still connecting or reconnecting (the window kept saying "connecting", and
+  the Linux terminal client crashed) and, on Wayland, while the desktop still asks which screen to share.
+- The questions about an incoming file and a supporter's request close themselves when the supporter leaves. On Windows, a
+  question that could not be shown no longer keeps the supporters' input paused, and a long file name is shown with its
+  ending.
+- The client no longer holds up a shutdown or log-off (often the supporter's own restart).
+- Windows: if the session ends while the Windows prompt for administrator rights is open, the helper that starts afterwards
+  is stopped at once.
 - The file name is parsed without a time limit, which could expire on a busy computer and crash the client at its start.
 - *Send file* says when no supporter is connected yet, before a file is chosen, and a failed transfer says why when the
   user can do something about it (disk full or no access, damaged on the way, larger than 4 GB, the other side stopped

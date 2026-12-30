@@ -163,6 +163,7 @@ public sealed class FileTransferTests : IDisposable
         _ui.Pending.SetResult(true);
         await WaitForFailureAsync("x.bin", "cancelled");
 
+        Assert.True(_ui.QuestionToken.IsCancellationRequested); // the question disappears
         Assert.DoesNotContain(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileDecision);
         Assert.False(Directory.Exists(_directory) && Directory.EnumerateFileSystemEntries(_directory).Any());
         await WaitForQuestionsClosedAsync();
@@ -178,6 +179,7 @@ public sealed class FileTransferTests : IDisposable
         _ui.Pending.SetResult(true);
         await WaitForFailureAsync("x.bin", "cancelled");
 
+        Assert.True(_ui.QuestionToken.IsCancellationRequested); // the question disappears
         Assert.DoesNotContain(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileDecision);
         Assert.False(Directory.Exists(_directory) && Directory.EnumerateFileSystemEntries(_directory).Any());
         await WaitForQuestionsClosedAsync();
@@ -683,9 +685,13 @@ public sealed class FileTransferTests : IDisposable
         /// <summary>When set, questions wait for this answer (a dialog the customer has not answered yet).</summary>
         public TaskCompletionSource<bool>? Pending { get; set; }
 
+        /// <summary>Canceled when the last question does not matter any more (the dialog closes).</summary>
+        public CancellationToken QuestionToken { get; private set; }
+
         public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _questions);
+            QuestionToken = cancellationToken;
             return Pending?.Task ?? Task.FromResult(Accept);
         }
 

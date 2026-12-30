@@ -44,6 +44,10 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
 - [ ] Ending works from both sides; the session list shows the session as ended.
 - [ ] Start the client with a code that has expired (or was used already): it offers *Enter a new code*; a new code
   from *Sessions* entered there starts the session without a new download (Windows and Linux).
+- [ ] Start the client without a network: it offers *Try again*, and with the network it connects with the same code.
+- [ ] Turn off the customer's network and click *End session* meanwhile: the window shows that the session has ended.
+- [ ] Send a file to the customer and close the viewer before they answer: the question disappears.
+- [ ] Restart Windows during a session: the client does not hold up the shutdown.
 - [ ] Desktop viewer: download it on *Sessions*, start it once, then *Desktop viewer* opens the session; the first time
   it asks whether to trust the server.
 - [ ] Connection losses on the supporter's side: turn off the supporter's network for about two minutes – the browser

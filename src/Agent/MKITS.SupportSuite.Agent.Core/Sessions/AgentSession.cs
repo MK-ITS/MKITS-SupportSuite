@@ -65,6 +65,9 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
+    /// <summary>The server accepted the code (it cannot be used again).</summary>
+    public bool WasConnected => _resumeToken is not null;
+
     /// <summary>Server-assigned session id (after authentication).</summary>
     public string? SessionId => _engine.SessionId;
 
@@ -75,12 +78,26 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
     public async Task<AgentSessionResult> RunAsync(CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
-        var token = linked.Token;
+        try
+        {
+            return await RunCoreAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            // Ended by the user while connecting or reconnecting: a normal end, or the window would go on saying "connecting".
+            _endedByServer.TrySetResult();
+            _ui.OnStatusChanged(AgentStatus.Ended, _endReason);
+            return new AgentSessionResult(_endReason ?? "ended_by_customer", null);
+        }
+    }
 
+    private async Task<AgentSessionResult> RunCoreAsync(CancellationToken token)
+    {
         _ui.OnStatusChanged(AgentStatus.Connecting, _options.ServerUri.Host);
         var first = await ConnectAndAuthenticateAsync(resume: false, token).ConfigureAwait(false);
         if (first is not null)
         {
+            token.ThrowIfCancellationRequested(); // ended by the user in the meantime: a normal end, no error
             _ui.OnStatusChanged(AgentStatus.Ended, first);
             return new AgentSessionResult(null, first);
         }
@@ -101,6 +118,7 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
             var error = await ReconnectAsync(token).ConfigureAwait(false);
             if (error is not null)
             {
+                token.ThrowIfCancellationRequested();
                 _ui.OnStatusChanged(AgentStatus.Ended, error);
                 return new AgentSessionResult(null, error);
             }
@@ -127,7 +145,14 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
             }
         }
 
-        await _stop.CancelAsync().ConfigureAwait(false);
+        try
+        {
+            await _stop.CancelAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // the session ended by itself in the meantime
+        }
     }
 
     /// <inheritdoc />
@@ -232,6 +257,11 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
             await socket.DisposeAsync().ConfigureAwait(false);
             _log.HandshakeDropped(_options.AgentEndpoint);
             return ConnectionErrors.ServerUnreachable;
+        }
+        catch (OperationCanceledException)
+        {
+            await socket.DisposeAsync().ConfigureAwait(false); // ended by the user during the handshake
+            throw;
         }
 
         _resumeToken = result!.AuthResult.ResumeToken;

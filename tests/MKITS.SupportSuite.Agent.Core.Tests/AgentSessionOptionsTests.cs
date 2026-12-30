@@ -24,6 +24,19 @@ public sealed class AgentSessionOptionsTests
         Assert.Equal(expected, AgentSessionOptions.NeedsNewCode(errorCode));
     }
 
+    [Theory]
+    [InlineData(ConnectionErrors.ServerUnreachable, false, CustomerNextStep.Retry)] // the code was not used: try it again
+    [InlineData(ConnectionErrors.CertificateInvalid, false, CustomerNextStep.Retry)] // after setting the clock
+    [InlineData(ConnectionErrors.ServerUnreachable, true, CustomerNextStep.NewCode)] // lost for good: the code is used up
+    [InlineData(ErrorCodes.CodeExpired, false, CustomerNextStep.NewCode)]
+    [InlineData(ErrorCodes.IpBlocked, false, CustomerNextStep.None)]
+    [InlineData("ended_by_supporter", true, CustomerNextStep.None)]
+    [InlineData(null, true, CustomerNextStep.None)]
+    public void NextStep_OffersWhatCanHelp(string? errorCode, bool wasConnected, CustomerNextStep expected)
+    {
+        Assert.Equal(expected, AgentSessionOptions.NextStep(errorCode, wasConnected));
+    }
+
     [Fact]
     public void ServerText_IsWhatTheConnectDialogsTake()
     {

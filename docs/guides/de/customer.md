@@ -17,7 +17,8 @@ jederzeit selbst in der Hand haben.
 
    Meldet das Programm, dass der Code ungültig oder abgelaufen ist, fragen Sie Ihren Supporter nach einem neuen und
    klicken Sie auf **Neuen Code eingeben** – ein neuer Download ist nicht nötig. Meldet es, dass der Code bereits
-   verwendet wurde, ist das Programm vermutlich schon in einem anderen Fenster geöffnet: Nutzen Sie dieses.
+   verwendet wurde, ist das Programm vermutlich schon in einem anderen Fenster geöffnet: Nutzen Sie dieses. Ist der
+   Server nicht erreichbar, prüfen Sie Ihre Internetverbindung und klicken Sie auf **Erneut versuchen**.
 4. Das Programm zeigt den **Namen Ihres Supporters** und die **Adresse des Servers**. Prüfen Sie beides. Nur wenn es
    stimmt, klicken Sie auf **Erlauben**. Wenn Ihnen etwas merkwürdig vorkommt, klicken Sie auf **Ablehnen** – dann
    passiert nichts.

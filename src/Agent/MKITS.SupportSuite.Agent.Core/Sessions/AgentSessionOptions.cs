@@ -8,6 +8,18 @@ using MKITS.SupportSuite.Common.Sessions;
 
 namespace MKITS.SupportSuite.Agent.Core.Sessions;
 
+/// <summary>What helps the customer after an error, without downloading the program again.</summary>
+public enum CustomerNextStep
+{
+    None,
+
+    /// <summary>A new code from the supporter.</summary>
+    NewCode,
+
+    /// <summary>The same code once more: the server could not be reached.</summary>
+    Retry,
+}
+
 /// <summary>What an ad-hoc agent needs to join a session.</summary>
 public sealed class AgentSessionOptions
 {
@@ -55,6 +67,22 @@ public sealed class AgentSessionOptions
     /// </summary>
     public static bool NeedsNewCode(string? errorCode) =>
         errorCode is ErrorCodes.CodeInvalid or ErrorCodes.CodeExpired or ErrorCodes.CodeUsed or ErrorCodes.SessionEnded or ErrorCodes.AuthFailed;
+
+    /// <summary>
+    /// What the customer can do in the same program after the session could not be started or was lost.
+    /// <paramref name="wasConnected"/>: the code was accepted before, so it is used up – trying it again cannot help.
+    /// </summary>
+    public static CustomerNextStep NextStep(string? errorCode, bool wasConnected)
+    {
+        if (NeedsNewCode(errorCode))
+        {
+            return CustomerNextStep.NewCode;
+        }
+
+        return errorCode is not (ConnectionErrors.ServerUnreachable or ConnectionErrors.CertificateInvalid) ? CustomerNextStep.None
+            : wasConnected ? CustomerNextStep.NewCode
+            : CustomerNextStep.Retry;
+    }
 
     /// <summary>The same options with another session code.</summary>
     public AgentSessionOptions WithCode(string code) => new()

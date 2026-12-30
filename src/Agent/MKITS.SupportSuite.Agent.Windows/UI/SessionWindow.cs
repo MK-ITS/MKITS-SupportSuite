@@ -29,6 +29,10 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
     private readonly Button _end = new() { Text = UiText.Get("EndSession"), AutoSize = true, BackColor = Color.Firebrick, ForeColor = Color.White };
     private readonly System.Windows.Forms.Timer _clipboardTimer = new() { Interval = 1000 };
     private readonly CancellationTokenSource _closing = new();
+
+    /// <summary>Canceled when the window closes; unlike <see cref="_closing"/> usable after that, by work that is still winding down.</summary>
+    private readonly CancellationToken _closed;
+
     private readonly ChatHandler _chat;
     private readonly ClipboardHandler _clipboard;
     private readonly FileTransferHandler _files;
@@ -39,6 +43,7 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
 
     public SessionWindow(NamedPipeClientStream pipe)
     {
+        _closed = _closing.Token;
         _chat = new ChatHandler(this);
         _clipboard = new ClipboardHandler(this);
         _files = new FileTransferHandler(this);
@@ -70,10 +75,10 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
         Controls.Add(layout);
 
         AcceptButton = _send;
-        _send.Click += async (_, _) => await SendChatAsync();
+        _send.Click += async (_, _) => await RunUntilClosedAsync(SendChatAsync);
         _end.Click += async (_, _) => await EndAsync();
-        _sendFile.Click += async (_, _) => await SendFileAsync();
-        _clipboardTimer.Tick += async (_, _) => await _clipboard.PollAsync(_client, _closing.Token);
+        _sendFile.Click += async (_, _) => await RunUntilClosedAsync(SendFileAsync);
+        _clipboardTimer.Tick += async (_, _) => await RunUntilClosedAsync(() => _clipboard.PollAsync(_client, _closed));
 
         // The window may stay hidden (silent policy), so the handle – and with it the bridge loop – is created right away.
         _ = Handle;
@@ -119,7 +124,7 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
         base.OnHandleCreated(e);
         try
         {
-            await _client.RunAsync(_closing.Token);
+            await _client.RunAsync(_closed);
         }
         catch (OperationCanceledException)
         {
@@ -165,17 +170,8 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
 
     // ------------------------------------------------------------------ IAgentUserInterface (from the service)
 
-    public Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken)
-    {
-        var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        OnUi(() =>
-        {
-            using var dialog = new ConsentForm(prompt) { TopMost = true };
-            using var registration = cancellationToken.Register(() => dialog.BeginInvoke(dialog.Close));
-            result.TrySetResult(dialog.ShowDialog() == DialogResult.Yes);
-        });
-        return result.Task;
-    }
+    public Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken) =>
+        QuestionForm.AskAsync(OnUi, () => new ConsentForm(prompt), owner: null, cancellationToken);
 
     public void OnSessionAssigned(string operatorName, ConsentPolicy policy) => OnUi(() =>
     {
@@ -254,22 +250,13 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
 
     public string DownloadDirectory => MKITS.SupportSuite.Common.Files.DownloadsFolder.Resolve();
 
-    public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken)
-    {
-        var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        OnUi(() =>
-        {
-            var answer = MessageBox.Show(
-                UiText.Format("File_Confirm_Text", fileName, FormatSize(size), DownloadDirectory),
-                UiText.Get("File_Confirm_Title"),
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button2, // "No" is the default
-                MessageBoxOptions.DefaultDesktopOnly);
-            result.TrySetResult(answer == DialogResult.Yes);
-        });
-        return result.Task;
-    }
+    public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken) => QuestionForm.AskAsync(
+        OnUi,
+        () => new QuestionForm(
+            UiText.Get("File_Confirm_Title"), UiText.Format("File_Confirm_Text", fileName, FormatSize(size), DownloadDirectory),
+            UiText.Get("File_Accept"), UiText.Get("File_Decline")),
+        owner: null, // the window may be hidden ("silent")
+        cancellationToken);
 
     public void OnFileReceived(string path) => ShowMessage(UiText.Get("App_Title"), UiText.Format("File_Received", path), DateTimeOffset.Now);
 
@@ -281,7 +268,20 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
     private async Task EndAsync()
     {
         _end.Enabled = false;
-        await _client.EndSessionAsync(_closing.Token);
+        await _client.EndSessionAsync(_closed);
+    }
+
+    /// <summary>Work started by a button or a timer: closing the window cancels it, which is no error to report.</summary>
+    private async Task RunUntilClosedAsync(Func<Task> work)
+    {
+        try
+        {
+            await work();
+        }
+        catch (OperationCanceledException) when (_closed.IsCancellationRequested)
+        {
+            // window closed
+        }
     }
 
     private async Task SendChatAsync()
@@ -294,7 +294,7 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
 
         _chatInput.Clear();
         ShowMessage(UiText.Get("Chat_You"), text, DateTimeOffset.Now);
-        if (!await _chat.SendAsync(_client, Environment.UserName, text, _closing.Token))
+        if (!await _chat.SendAsync(_client, Environment.UserName, text, _closed))
         {
             ShowMessage(UiText.Get("App_Title"), UiText.Get("Chat_Pending"), DateTimeOffset.Now);
         }
@@ -324,26 +324,34 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
 
         var name = Path.GetFileName(dialog.FileName);
         ShowMessage(UiText.Get("Chat_You"), UiText.Format("File_Offered", name), DateTimeOffset.Now);
-        var sent = await _files.SendFileAsync(_client, null, dialog.FileName, _closing.Token);
+        var sent = await _files.SendFileAsync(_client, null, dialog.FileName, _closed);
         ShowMessage(UiText.Get("App_Title"), UiText.Format(sent ? "File_Sent" : "File_NotSent", name), DateTimeOffset.Now);
     }
 
     private static string FormatSize(long bytes) => Common.Files.TransferFiles.FormatSize(bytes, CultureInfo.CurrentCulture);
 
-    private void OnUi(Action action)
+    /// <summary>Returns <c>false</c> if the window is gone and the action does not run.</summary>
+    private bool OnUi(Action action)
     {
         if (IsDisposed || !IsHandleCreated)
         {
-            return;
+            return false;
         }
 
-        if (InvokeRequired)
-        {
-            BeginInvoke(action);
-        }
-        else
+        if (!InvokeRequired)
         {
             action();
+            return true;
+        }
+
+        try
+        {
+            BeginInvoke(action);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false; // closed at this very moment
         }
     }
 
@@ -358,9 +366,9 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
         {
             return InvokeRequired ? (T?)Invoke(func) : func();
         }
-        catch (System.Runtime.InteropServices.ExternalException)
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException or InvalidOperationException)
         {
-            return default;
+            return default; // clipboard locked by another application, or the window closed at this very moment
         }
     }
 }
