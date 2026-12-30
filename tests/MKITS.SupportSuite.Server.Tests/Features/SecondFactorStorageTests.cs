@@ -47,7 +47,10 @@ public sealed class SecondFactorStorageTests
         {
             db.UserTokens.Add(new IdentityUserToken<Guid>
             {
-                UserId = userId, LoginProvider = MkitsUserStore.InternalLoginProvider, Name = "AuthenticatorKey", Value = "OLDCLEARTEXTKEY",
+                UserId = userId,
+                LoginProvider = MkitsUserStore.InternalLoginProvider,
+                Name = "AuthenticatorKey",
+                Value = "OLDCLEARTEXTKEY",
             });
             await db.SaveChangesAsync();
         }
