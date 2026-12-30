@@ -82,6 +82,8 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_ClipboardTooLarge" xml:space="preserve"><value>The clipboard is too large to send.</value></data>
   <data name="Viewer_NotConnected" xml:space="preserve"><value>Not connected to the customer’s computer yet – try again once the connection is up.</value></data>
   <data name="Viewer_ClipboardEmpty" xml:space="preserve"><value>Your clipboard holds no text – copy some text first.</value></data>
+  <data name="Viewer_ClipboardBusy" xml:space="preserve"><value>Another program is using your clipboard – try again in a moment.</value></data>
+  <data name="Viewer_ClipboardCopied" xml:space="preserve"><value>The customer's clipboard is now in yours.</value></data>
   <data name="Viewer_FileSend" xml:space="preserve"><value>Send file</value></data>
   <data name="Viewer_FileConfirm_Title" xml:space="preserve"><value>Incoming file</value></data>
   <data name="Viewer_FileConfirm_Text" xml:space="preserve"><value>The customer sends “{0}” ({1}). Save it in {2}?</value></data>

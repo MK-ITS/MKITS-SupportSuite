@@ -50,7 +50,7 @@ public static class ViewerPage
     internal static readonly string[] TextKeys =
     [
         "Viewer_Connecting", "Viewer_Closed", "Viewer_Reconnecting", "Viewer_SecurityCode", "Viewer_Monitor", "Viewer_Primary", "Viewer_ChatYou",
-        "Viewer_ClipboardDenied", "Viewer_ClipboardTooLarge", "Viewer_ClipboardEmpty", "Viewer_NotConnected",
+        "Viewer_ClipboardDenied", "Viewer_ClipboardCopied", "Viewer_ClipboardTooLarge", "Viewer_ClipboardEmpty", "Viewer_NotConnected",
         "Viewer_FileOffered", "Viewer_FileAccept", "Viewer_FileDecline", "Viewer_FileDownload", "Viewer_FileFailed", "Viewer_EndConfirm", "Viewer_FileTooMany",
         "Viewer_FileFailedBecause", "Viewer_FileReason_io", "Viewer_FileReason_checksum", "Viewer_FileReason_invalid_chunk",
         "Viewer_FileReason_timeout", "Viewer_FileReason_connection", "Viewer_FileReason_cancelled",
@@ -259,7 +259,7 @@ public static class ViewerPage
                   <section id="viewer-terminals" class="viewer-terminals" aria-label="{T("Viewer_Terminal")}" hidden></section>
                 </div>
                 <aside class="viewer-chat" aria-label="{T("Viewer_Chat")}">
-                  <ol id="viewer-chat-log"></ol>
+                  <ol id="viewer-chat-log" aria-live="polite"></ol>
                   <form id="viewer-chat-form" autocomplete="off">
                     <input id="viewer-chat-input" maxlength="4000" aria-label="{T("Viewer_Chat")}">
                     <button type="submit">{T("Viewer_ChatSend")}</button>

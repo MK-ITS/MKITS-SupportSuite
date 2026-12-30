@@ -5,6 +5,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using Avalonia;
 using Avalonia.Automation;
@@ -734,7 +735,17 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             return;
         }
 
-        var text = await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard);
+        string? text;
+        try
+        {
+            text = await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard);
+        }
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException)
+        {
+            AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_ClipboardBusy")); // another program holds the clipboard open
+            return;
+        }
+
         if (string.IsNullOrEmpty(text))
         {
             AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_ClipboardEmpty")); // used to send nothing without a word
@@ -768,9 +779,20 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
 
     private async Task CopyRemoteClipboardAsync()
     {
-        if (Clipboard is { } clipboard && _remoteClipboard is { } text)
+        if (Clipboard is not { } clipboard || _remoteClipboard is not { } text)
+        {
+            return;
+        }
+
+        try
         {
             await clipboard.SetTextAsync(text);
+            AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_ClipboardCopied")); // nothing on screen showed that it worked
+        }
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException)
+        {
+            // Windows: another program holds the clipboard open (OpenClipboard fails) – say so instead of nothing.
+            AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_ClipboardBusy"));
         }
     }
 

@@ -343,6 +343,7 @@ function start(): void {
     if (lastRemoteClipboard !== null) {
       try {
         await navigator.clipboard.writeText(lastRemoteClipboard);
+        addChat("✓", t("Viewer_ClipboardCopied")); // nothing on screen showed that it worked
       } catch {
         addChat("⚠", t("Viewer_ClipboardDenied"));
       }

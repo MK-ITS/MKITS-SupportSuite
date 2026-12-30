@@ -285,6 +285,7 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Viewer_ClipboardSend" xml:space="preserve"><value>Send clipboard</value></data>
   <data name="Viewer_ClipboardCopy" xml:space="preserve"><value>Copy customer clipboard</value></data>
   <data name="Viewer_ClipboardDenied" xml:space="preserve"><value>The browser denied clipboard access.</value></data>
+  <data name="Viewer_ClipboardCopied" xml:space="preserve"><value>The customer's clipboard is now in yours.</value></data>
   <data name="Viewer_ClipboardTooLarge" xml:space="preserve"><value>The clipboard is too large to send.</value></data>
   <data name="Viewer_ClipboardEmpty" xml:space="preserve"><value>Your clipboard holds no text – copy some text first.</value></data>
   <data name="Viewer_NotConnected" xml:space="preserve"><value>Not connected to the customer’s computer yet – try again once the connection is up.</value></data>
