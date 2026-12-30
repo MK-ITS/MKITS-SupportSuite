@@ -54,6 +54,7 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
 {
     internal const int MaxShellsPerViewer = 3;
     internal const int OutputChunkSize = 16 * 1024;
+    /// <summary>Largest <c>ShellData</c> accepted as input; the browser viewer splits a larger paste (<c>SHELL_INPUT_CHUNK</c>).</summary>
     internal const int MaxInputSize = 64 * 1024;
 
     /// <summary>Most output bytes sent ahead of the viewer's acknowledgment.</summary>
