@@ -43,11 +43,8 @@ public sealed class ElevatedShellRouter(ISessionChannelHandler inner, ShellHandl
         }
     }
 
-    public async Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)
-    {
-        await ((ISessionChannelHandler)elevated).OnViewerReadyAsync(context, viewerId, cancellationToken).ConfigureAwait(false);
-        await inner.OnViewerReadyAsync(context, viewerId, cancellationToken).ConfigureAwait(false);
-    }
+    public Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken) =>
+        ChannelHandlers.AllAsync([elevated, inner], handler => handler.OnViewerReadyAsync(context, viewerId, cancellationToken), cancellationToken);
 
     public void OnViewerGone(string viewerId)
     {
@@ -56,8 +53,7 @@ public sealed class ElevatedShellRouter(ISessionChannelHandler inner, ShellHandl
             _elevatedShells.TryRemove(key, out _);
         }
 
-        elevated.OnViewerGone(viewerId);
-        inner.OnViewerGone(viewerId);
+        ChannelHandlers.AllGone([elevated, inner], viewerId);
     }
 
     public ValueTask DisposeAsync() => elevated.DisposeAsync();

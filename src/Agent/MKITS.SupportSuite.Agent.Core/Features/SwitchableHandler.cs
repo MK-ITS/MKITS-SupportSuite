@@ -52,14 +52,10 @@ public sealed class SwitchableHandler(Func<bool> enabled, params ISessionChannel
 
             try
             {
-                foreach (var handler in inner)
-                {
-                    await handler.OnViewerReadyAsync(ready.Context, viewerId, cancellationToken).ConfigureAwait(false);
-                }
-
+                await ChannelHandlers.AllAsync(inner, handler => handler.OnViewerReadyAsync(ready.Context, viewerId, cancellationToken), cancellationToken).ConfigureAwait(false);
                 await _settings.ReplayAsync(viewerId, payload => ApplyAsync(ready.Context, viewerId, payload, cancellationToken)).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+            catch (Exception)
             {
                 // Undo the partial hand-over; the next refresh tries again.
                 _ready.TryUpdate(viewerId, (ready.Context, false), (ready.Context, true));
@@ -74,19 +70,19 @@ public sealed class SwitchableHandler(Func<bool> enabled, params ISessionChannel
         }
     }
 
-    private async Task ApplyAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)
-    {
-        foreach (var handler in inner)
-        {
-            await handler.HandleAsync(context, viewerId, payload, cancellationToken).ConfigureAwait(false);
-        }
-    }
+    private Task ApplyAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken) =>
+        ChannelHandlers.AllAsync(inner, handler => handler.HandleAsync(context, viewerId, payload, cancellationToken), cancellationToken);
 
+    /// <summary>During a refresh nobody hears of a failure; the other viewers must still be moved.</summary>
     private void LetGo(string viewerId)
     {
-        foreach (var handler in inner)
+        try
         {
-            handler.OnViewerGone(viewerId);
+            ChannelHandlers.AllGone(inner, viewerId);
+        }
+        catch (Exception)
+        {
+            // every handler was told; one failed to clean up
         }
     }
 
@@ -103,10 +99,7 @@ public sealed class SwitchableHandler(Func<bool> enabled, params ISessionChannel
             return;
         }
 
-        foreach (var handler in inner)
-        {
-            await handler.HandleAsync(context, viewerId, payload, cancellationToken).ConfigureAwait(false);
-        }
+        await ApplyAsync(context, viewerId, payload, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)
@@ -118,19 +111,13 @@ public sealed class SwitchableHandler(Func<bool> enabled, params ISessionChannel
             return;
         }
 
-        foreach (var handler in inner)
-        {
-            await handler.OnViewerReadyAsync(context, viewerId, cancellationToken).ConfigureAwait(false);
-        }
+        await ChannelHandlers.AllAsync(inner, handler => handler.OnViewerReadyAsync(context, viewerId, cancellationToken), cancellationToken).ConfigureAwait(false);
     }
 
     public void OnViewerGone(string viewerId)
     {
         _ready.TryRemove(viewerId, out _);
         _settings.Forget(viewerId);
-        foreach (var handler in inner)
-        {
-            handler.OnViewerGone(viewerId);
-        }
+        ChannelHandlers.AllGone(inner, viewerId);
     }
 }

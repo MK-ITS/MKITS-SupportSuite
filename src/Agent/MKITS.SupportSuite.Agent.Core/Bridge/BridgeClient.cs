@@ -3,6 +3,8 @@
 
 using System.Collections.Concurrent;
 using Google.Protobuf;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Common.Protocol.V0;
@@ -13,14 +15,16 @@ namespace MKITS.SupportSuite.Agent.Core.Bridge;
 /// The user-session side of <see cref="UserSessionBridge"/>: runs the channel handlers that need the logged-on user
 /// (chat, clipboard, files, shell) with the user's rights and drives the session window. Payloads are passed to and
 /// from the service, which encrypts them for the viewers. <paramref name="stills"/> captures the recording's screen
-/// stills when the desktop is handled here (Wayland, ADR-0026/0031).
+/// stills when the desktop is handled here (Wayland, ADR-0026/0031). <paramref name="log"/>: failing handlers.
 /// </summary>
 public sealed class BridgeClient(
-    Stream stream, IAgentUserInterface ui, IReadOnlyList<ISessionChannelHandler> handlers, Func<CancellationToken, EncodedFrame?>? stills = null)
+    Stream stream, IAgentUserInterface ui, IReadOnlyList<ISessionChannelHandler> handlers, Func<CancellationToken, EncodedFrame?>? stills = null,
+    ILogger? log = null)
     : ISessionContext, IDisposable
 {
     private readonly ConcurrentDictionary<int, CancellationTokenSource> _consentQuestions = new();
     private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private readonly ChannelHandlers _handlers = new(handlers, log ?? NullLogger.Instance);
     private readonly ConcurrentDictionary<string, string> _readyViewers = new(StringComparer.Ordinal); // id → server's name
     private int _capturingStill; // 1 while a still is being captured
 
@@ -56,7 +60,7 @@ public sealed class BridgeClient(
         {
             foreach (var viewerId in _readyViewers.Keys)
             {
-                NotifyGone(viewerId);
+                _handlers.ViewerGone(viewerId);
             }
 
             _readyViewers.Clear();
@@ -106,28 +110,20 @@ public sealed class BridgeClient(
 
                 // The name was added later: a service from before sends none.
                 _readyViewers[ready] = reader.BaseStream.Position < reader.BaseStream.Length ? BridgeProtocol.ReadString(reader) : string.Empty;
-                foreach (var handler in handlers)
-                {
-                    await handler.OnViewerReadyAsync(this, ready, cancellationToken).ConfigureAwait(false);
-                }
-
+                await _handlers.ViewerReadyAsync(this, ready, cancellationToken).ConfigureAwait(false);
                 break;
             case BridgeMessageType.ViewerGone:
                 var gone = BridgeProtocol.ReadString(reader);
                 if (_readyViewers.TryRemove(gone, out _))
                 {
-                    NotifyGone(gone);
+                    _handlers.ViewerGone(gone);
                 }
 
                 break;
             case BridgeMessageType.Payload:
                 var viewerId = BridgeProtocol.ReadString(reader);
                 var payload = SessionPayload.Parser.ParseFrom(reader.ReadBytes(Math.Clamp(reader.ReadInt32(), 0, BridgeProtocol.MaxMessageSize)));
-                foreach (var handler in handlers)
-                {
-                    await handler.HandleAsync(this, viewerId, payload, cancellationToken).ConfigureAwait(false);
-                }
-
+                await _handlers.PayloadAsync(this, viewerId, payload, cancellationToken).ConfigureAwait(false);
                 break;
             case BridgeMessageType.ConsentRequest:
                 var id = reader.ReadInt32();
@@ -226,14 +222,6 @@ public sealed class BridgeClient(
             w.Write(id);
             BridgeProtocol.WriteStill(w, still);
         }), CancellationToken.None).ConfigureAwait(false);
-    }
-
-    private void NotifyGone(string viewerId)
-    {
-        foreach (var handler in handlers)
-        {
-            handler.OnViewerGone(viewerId);
-        }
     }
 
     private async Task WriteAsync(byte[] message, CancellationToken cancellationToken)

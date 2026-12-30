@@ -127,6 +127,21 @@ public sealed class DeviceServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Enroll_TwiceAtTheSameTimeWithTheSameKey_CreatesOneDevice()
+    {
+        var token = (await _service.CreateTokenAsync(_admin, await CreateGroupAsync(), null, TimeSpan.FromDays(1), 5))!;
+
+        var key = PublicKey();
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => _service.EnrollAsync(token.Token, key, Info, Agent))));
+
+        Assert.Single(results.Select(r => r.DeviceId).Distinct());
+        Assert.Single(await _service.ListDevicesAsync(_admin, isAdmin: true));
+        await using var db = _database.CreateDbContext();
+        Assert.Equal(1, (await db.EnrollmentTokens.SingleAsync()).Uses);
+    }
+
+    [Fact]
     public async Task Enroll_ThatCannotStoreTheDevice_DoesNotUseUpTheToken()
     {
         var token = (await _service.CreateTokenAsync(_admin, await CreateGroupAsync(), null, TimeSpan.FromDays(1), 1))!;

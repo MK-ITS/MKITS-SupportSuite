@@ -23,7 +23,7 @@ namespace MKITS.SupportSuite.Agent.Core.Sessions;
 internal sealed class SessionEngine : ISessionContext, IDisposable
 {
     private readonly IAgentUserInterface _ui;
-    private readonly IReadOnlyList<ISessionChannelHandler> _handlers;
+    private readonly ChannelHandlers _handlers;
     private readonly string _serverHost;
     private readonly Func<byte[], byte[]>? _signEphemeralKey;
     private readonly Func<CancellationToken, EncodedFrame?>? _recordingStills;
@@ -41,7 +41,6 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     // Open consent questions per viewer: closed when that viewer leaves (or asks again), so no stale dialog stays on
     // the customer's screen – an answer to it would mean nothing, and while it is open supporters' input is paused.
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _consentQuestions = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, bool> _failedHandlers = new(StringComparer.Ordinal);
     private FrameSocket? _socket;
     private string? _sessionId;
     private string _operatorName = string.Empty;
@@ -64,7 +63,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         _timeProvider = timeProvider ?? TimeProvider.System;
         _log = logger ?? NullLogger.Instance;
         _ui = ui;
-        _handlers = handlers;
+        _handlers = new ChannelHandlers(handlers, _log);
         _serverHost = serverHost;
         _signEphemeralKey = signEphemeralKey;
     }
@@ -133,7 +132,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
                 {
                     _log.ViewerLeft(left.DisplayName);
                     _recorder?.RecordEvent("viewer_left", left.DisplayName);
-                    NotifyViewerGone(left.Id);
+                    _handlers.ViewerGone(left.Id);
                     left.Dispose();
                 }
 
@@ -159,7 +158,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     {
         ResetViewers();
         _consented.Clear();
-        _failedHandlers.Clear();
+        _handlers.Reset();
         _sessionId = null;
         _operatorName = string.Empty;
         StopRecording();
@@ -243,7 +242,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
 
         foreach (var viewer in _viewers.Values)
         {
-            NotifyViewerGone(viewer.Id);
+            _handlers.ViewerGone(viewer.Id);
             viewer.Dispose();
         }
 
@@ -394,17 +393,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         _ui.OnSecurityCode(viewer.DisplayName, SessionCrypto.ComputeSecurityCode(sessionId, own.PublicKey, viewerKey));
         _log.ViewerReady(viewer.DisplayName);
 
-        foreach (var handler in _handlers)
-        {
-            try
-            {
-                await handler.OnViewerReadyAsync(this, viewer.Id, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-            {
-                OnHandlerFailed(handler, "viewer ready", ex);
-            }
-        }
+        await _handlers.ViewerReadyAsync(this, viewer.Id, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task OnSessionDataAsync(SessionData data, CancellationToken cancellationToken)
@@ -445,35 +434,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         }
 
         _recorder?.RecordIncoming(viewer.DisplayName, payload);
-        foreach (var handler in _handlers)
-        {
-            try
-            {
-                await handler.HandleAsync(this, viewer.Id, payload, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
-            {
-                OnHandlerFailed(handler, payload.BodyCase.ToString(), ex);
-            }
-        }
-    }
-
-    /// <summary>
-    /// One function failed (the clipboard is locked, a device is gone, a mistake in the code): the others and the session
-    /// go on. Without this, the exception ended the connection – and the installed agent's service – for every supporter.
-    /// Logged as an error once per function and session: a viewer sends hundreds of payloads a minute.
-    /// </summary>
-    private void OnHandlerFailed(ISessionChannelHandler handler, string what, Exception exception)
-    {
-        var name = handler.GetType().Name;
-        if (_failedHandlers.TryAdd(name, true))
-        {
-            _log.HandlerFailed(name, what, exception);
-        }
-        else
-        {
-            _log.HandlerFailedAgain(name, what, exception);
-        }
+        await _handlers.PayloadAsync(this, viewer.Id, payload, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -518,21 +479,6 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     }
 
     private void PublishSupporters() => _ui.OnSupportersChanged(_viewers.Values.Select(v => v.DisplayName).ToList());
-
-    private void NotifyViewerGone(string viewerId)
-    {
-        foreach (var handler in _handlers)
-        {
-            try
-            {
-                handler.OnViewerGone(viewerId);
-            }
-            catch (Exception ex)
-            {
-                OnHandlerFailed(handler, "viewer gone", ex); // the others must still clean up (held keys, transfers, shells)
-            }
-        }
-    }
 
     /// <summary>One connected supporter, its permissions and its end-to-end cipher.</summary>
     private sealed class ViewerState(string id, string displayName, ViewerPermissions permissions) : IDisposable

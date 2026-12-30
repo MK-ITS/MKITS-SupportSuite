@@ -540,6 +540,48 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task BridgeClient_AFunctionThatFails_DoesNotCloseTheSessionWindowOrStopTheOthers()
+    {
+        var bridge = new UserSessionBridge(_connector, _fallback);
+        bridge.OnSessionAssigned("ACME", ConsentPolicy.Notify);
+        var stream = await _connector.ClientStreamReady.Task.WaitAsync(Timeout);
+        var working = new RecordingHandler();
+        using var client = new BridgeClient(stream, new RecordingUi(answer: true), [new BrokenHandler(), working]);
+        var run = client.RunAsync(CancellationToken.None);
+        await Eventually(() => bridge.IsConnected);
+
+        await bridge.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await bridge.HandleAsync(_context, "v1", new SessionPayload { ChatMessage = new ChatMessage { Text = "hello" } }, CancellationToken.None);
+
+        await Eventually(() => working.Ready == 1 && working.Received.Contains(SessionPayload.BodyOneofCase.ChatMessage));
+        Assert.False(run.IsCompleted);
+        await bridge.DisposeAsync();
+        await run.WaitAsync(Timeout);
+    }
+
+    [Fact]
+    public async Task SwitchableHandler_AFunctionThatFails_DoesNotKeepTheOthersFromRunning()
+    {
+        var working = new RecordingHandler();
+        var handler = new SwitchableHandler(() => true, new BrokenHandler(), working);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.OnViewerReadyAsync(_context, "v1", CancellationToken.None)); // the caller logs it
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.HandleAsync(_context, "v1", new SessionPayload { ChatMessage = new ChatMessage { Text = "hello" } }, CancellationToken.None));
+
+        Assert.Equal(1, working.Ready);
+        Assert.Contains(SessionPayload.BodyOneofCase.ChatMessage, working.Received);
+    }
+
+    private sealed class BrokenHandler : ISessionChannelHandler
+    {
+        public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken) => throw new InvalidOperationException("broken");
+
+        public Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken) => throw new InvalidOperationException("broken");
+
+        public void OnViewerGone(string viewerId) => throw new InvalidOperationException("broken");
+    }
+
+    [Fact]
     public async Task SwitchableHandler_Refresh_FailedHandOver_IsTriedAgain()
     {
         var enabled = false;

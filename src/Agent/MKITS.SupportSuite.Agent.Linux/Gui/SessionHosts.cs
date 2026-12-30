@@ -3,6 +3,7 @@
 
 using MKITS.SupportSuite.Agent.Core.Bridge;
 using MKITS.SupportSuite.Agent.Core.Features;
+using MKITS.SupportSuite.Agent.Core.Logging;
 using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Agent.Linux.Platform;
 using MKITS.SupportSuite.Agent.Linux.Wayland;
@@ -99,7 +100,8 @@ internal sealed class BridgeSessionHost : ISessionHost
             ui = new AssignmentHook(ui, desktop.Start);
         }
 
-        _client = new BridgeClient(stream, ui, handlers, _streamer is null ? null : _streamer.CaptureStill);
+        _client = new BridgeClient(stream, ui, handlers, _streamer is null ? null : _streamer.CaptureStill,
+            new LineLoggerProvider(Console.Error.WriteLine, timestamps: false).CreateLogger(nameof(BridgeClient))); // standard error: the service's journal
     }
 
     public ISessionContext? Context => _client;
