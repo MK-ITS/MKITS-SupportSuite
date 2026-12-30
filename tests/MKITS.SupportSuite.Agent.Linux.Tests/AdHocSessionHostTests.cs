@@ -3,7 +3,6 @@
 
 using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Agent.Linux.Gui;
-using MKITS.SupportSuite.Agent.Linux.Platform;
 using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Linux.Tests;
