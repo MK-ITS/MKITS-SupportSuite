@@ -35,9 +35,10 @@ Mehrere Supporter können derselben Sitzung beitreten; der Kunde sieht alle, die
 | **Monitor** | Monitor wählen, wenn der entfernte Computer mehrere hat. |
 | **Bildqualität** | *Geringe Bandbreite* (10 Bilder/s) für langsame Verbindungen, *Ausgewogen* (15 Bilder/s, Standard), *Beste Qualität* (30 Bilder/s, schärfer). Der Viewer nutzt H.264-Video, wo Browser und entfernter Computer es unterstützen, sonst Einzelbilder. |
 | **1:1** | Zeigt den entfernten Bildschirm in Originalgröße zum Scrollen; sonst wird er ans Fenster angepasst. |
-| **Ctrl+Alt+Del, Win, Alt+Tab** | Tastenkombinationen, die sonst Ihr eigener Computer abfangen würde. Ctrl+Alt+Del (Strg+Alt+Entf) braucht den Administratormodus (ad hoc) oder einen installierten Agent. |
-| **Chat** | Textnachrichten mit dem Kunden. |
-| **Dateien** | *Datei senden* bietet dem Kunden eine Datei an; er muss annehmen, sie landet in seinem Ordner *Downloads*. Sie gilt als gesendet, sobald der Rechner des Kunden bestätigt hat, dass er sie unbeschädigt gespeichert hat; konnte er das nicht (Datenträger voll), wird die Übertragung als fehlgeschlagen gemeldet. Dateien des Kunden erscheinen mit *speichern*. Es werden bis zu drei Dateien gleichzeitig empfangen; der Browser hält sie bis zum Speichern im Arbeitsspeicher und nimmt daher insgesamt höchstens 2 GB an (Dateien bis 4 GB: Desktop-Viewer verwenden). Eine deshalb abgelehnte Datei wird im Chat gemeldet. |
+| **Vollbild** | Zeigt den Viewer auf dem ganzen Bildschirm. In Chrome und Edge gehen dann alle Tasten an den entfernten Computer – auch Alt+Tab, die Windows-Taste, Strg+W und Esc; zum Verlassen Esc gedrückt halten (oder erneut *Vollbild* klicken). |
+| **Strg+Alt+Entf, Win, Alt+Tab, Druck** | Tastenkombinationen, die sonst Ihr eigener Computer abfangen würde. Strg+Alt+Entf braucht den Administratormodus (ad hoc) oder einen installierten Agent. |
+| **Chat** | Textnachrichten mit dem Kunden. Liegt der Viewer im Hintergrund, zeigt der Tab (Desktop-Viewer: das Fenster), wie viele Nachrichten und angebotene Dateien eingegangen sind, z. B. *(2)*. |
+| **Dateien** | *Datei senden* – oder Dateien auf den Viewer ziehen, bis zu zehn auf einmal – bietet dem Kunden eine Datei an; er muss annehmen, sie landet in seinem Ordner *Downloads*. Sie gilt als gesendet, sobald der Rechner des Kunden bestätigt hat, dass er sie unbeschädigt gespeichert hat; konnte er das nicht (Datenträger voll), wird die Übertragung als fehlgeschlagen gemeldet. Dateien des Kunden erscheinen mit *speichern*. Es werden bis zu drei Dateien gleichzeitig empfangen; der Browser hält sie bis zum Speichern im Arbeitsspeicher und nimmt daher insgesamt höchstens 2 GB an (Dateien bis 4 GB: Desktop-Viewer verwenden). Eine deshalb abgelehnte Datei wird im Chat gemeldet. |
 | **Zwischenablage** | *Zwischenablage senden* überträgt Ihren Text in die Zwischenablage des entfernten Computers, *Zwischenablage des Kunden kopieren* holt seinen (der Browser fragt eventuell um Erlaubnis). |
 | **Terminal** | Eine Kommandozeile auf dem entfernten Computer (PowerShell unter Windows, die Login-Shell unter Linux) mit den Rechten des angemeldeten Benutzers. Mehrere Terminals sind möglich. Unter Windows braucht es Windows 10 1809 / Server 2019 oder neuer; unter Windows Server 2016 meldet das Terminal *Die Shell konnte nicht gestartet werden*. |
 | **Admin-Terminal** | Eine Kommandozeile mit Administratorrechten – SYSTEM unter Windows, root unter Linux. Siehe unten. |
@@ -63,8 +64,9 @@ Weboberfläche übergibt der App einen Einmal-Link.
 
 - Beim ersten Verbinden mit einem Server fragt die App, ob Sie ihm vertrauen. Bestätigen Sie nur, wenn Sie die Sitzung
   selbst in der Weboberfläche dieses Servers geöffnet haben.
-- Die App bietet Bildschirm, Maus und Tastatur, Monitore, Bildqualität, Sondertasten, Chat, Dateien und
-  Zwischenablage. Terminals und die *1:1*-Ansicht gibt es vorerst nur im Browser-Viewer.
+- Die App bietet Bildschirm, Maus und Tastatur, Monitore, Bildqualität, Vollbild, Sondertasten, Chat, Dateien (auch
+  per Ziehen auf das Fenster) und Zwischenablage. Terminals und die *1:1*-Ansicht gibt es vorerst nur im
+  Browser-Viewer; Alt+Tab und die Windows-Taste bleiben dort bei Ihrem eigenen Computer – nutzen Sie die Schaltflächen.
 - Empfangene Dateien landen nach Ihrer Zustimmung in Ihrem Ordner *Downloads*.
 - Bricht die Verbindung ab, klicken Sie auf **Erneut öffnen**: Ihr Browser öffnet die Sitzung in der Weboberfläche, die
   die App mit einem neuen Einmal-Link startet (jeder Link gilt einmal), und das alte Fenster schließt sich. Das hilft

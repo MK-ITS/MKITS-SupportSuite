@@ -40,6 +40,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
 {
     private const int MaxChatLines = 500;
     private const int MaxClipboardLength = 1024 * 1024; // as the agent
+    private const int MaxDroppedFiles = 10; // each one waits for the customer's answer
     private readonly VideoFrameAssembler _frames = new(); // used by the receive loop only
     private static readonly TimeSpan MoveInterval = TimeSpan.FromMilliseconds(16); // at most ~60 moves per second
 
@@ -159,6 +160,10 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         _quality.SelectionChanged += (_, _) => SendQuality();
         _end.Click += async (_, _) => await EndClickedAsync();
         _endConfirm.Tick += (_, _) => DisarmEnd();
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, (_, e) =>
+            e.DragEffects = e.DataTransfer.Formats.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None);
+        AddHandler(DragDrop.DropEvent, async (_, e) => await DropFilesAsync(e));
         _fullscreen.IsCheckedChanged += (_, _) => WindowState = _fullscreen.IsChecked == true ? WindowState.FullScreen : _windowedState;
         _reopen.Click += async (_, _) => await ReopenAsync();
         send.Click += (_, _) => SendChat();
@@ -814,6 +819,41 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             return; // nothing chosen, or the connection went while the file was chosen
         }
 
+        await SendPathAsync(path);
+    }
+
+    /// <summary>Files dragged onto the window are offered to the customer one after the other, as in the browser viewer.</summary>
+    private async Task DropFilesAsync(DragEventArgs e)
+    {
+        if (e.DataTransfer.TryGetFiles() is not { } items)
+        {
+            return;
+        }
+
+        var paths = items.OfType<IStorageFile>().Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
+        if (paths.Count == 0 || !IsConnected())
+        {
+            return;
+        }
+
+        foreach (var path in paths.Take(MaxDroppedFiles))
+        {
+            if (Volatile.Read(ref _disposed) != 0 || !_session.IsReady)
+            {
+                break; // the connection went: the rest is not offered
+            }
+
+            await SendPathAsync(path);
+        }
+
+        if (paths.Count > MaxDroppedFiles && Volatile.Read(ref _disposed) == 0)
+        {
+            AddChatLine(Ui.Get("App_Title"), Ui.Format("Viewer_FileTooMany", MaxDroppedFiles));
+        }
+    }
+
+    private async Task SendPathAsync(string path)
+    {
         var name = Path.GetFileName(path);
         AddChatLine(Ui.Get("Viewer_ChatYou"), Ui.Format("Viewer_FileOffering", name));
         bool sent;

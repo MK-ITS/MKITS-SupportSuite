@@ -32,9 +32,10 @@ Several supporters can join the same session; the customer sees everybody who is
 | **Monitor** | Choose the monitor if the remote computer has several. |
 | **Picture quality** | *Low bandwidth* (10 frames/s) for slow connections, *Balanced* (15 frames/s, default), *Best quality* (30 frames/s, sharper). The viewer uses H.264 video where the browser and the remote computer support it, otherwise single images. |
 | **1:1** | Shows the remote screen at its real size and lets you scroll; otherwise it is scaled to the window. |
-| **Ctrl+Alt+Del, Win, Alt+Tab** | Key combinations your own computer would otherwise catch. Ctrl+Alt+Del needs administrator mode (ad-hoc) or an installed agent. |
-| **Chat** | Text messages with the customer. |
-| **Files** | *Send file* offers a file to the customer, who must accept it; it lands in their Downloads folder. It counts as sent once the customer's computer confirmed that it stored the file intact; if it could not (disk full), the transfer is reported as failed. Files the customer sends appear with *Save*. Up to three files are received at once; the browser holds them in memory until saved, so it takes at most 2 GB in all (files up to 4 GB: use the desktop viewer). A file declined for that is announced in the chat. |
+| **Full screen** | Shows the viewer on the whole screen. In Chrome and Edge, all keys then go to the remote computer – also Alt+Tab, the Windows key, Ctrl+W and Esc; hold Esc (or click *Full screen* again) to leave. |
+| **Ctrl+Alt+Del, Win, Alt+Tab, PrtScn** | Key combinations your own computer would otherwise catch. Ctrl+Alt+Del needs administrator mode (ad-hoc) or an installed agent. |
+| **Chat** | Text messages with the customer. While the viewer is in the background, the tab (desktop viewer: the window) shows how many messages and offered files arrived, e.g. *(2)*. |
+| **Files** | *Send file* – or dragging files onto the viewer, up to ten at a time – offers a file to the customer, who must accept it; it lands in their Downloads folder. It counts as sent once the customer's computer confirmed that it stored the file intact; if it could not (disk full), the transfer is reported as failed. Files the customer sends appear with *Save*. Up to three files are received at once; the browser holds them in memory until saved, so it takes at most 2 GB in all (files up to 4 GB: use the desktop viewer). A file declined for that is announced in the chat. |
 | **Clipboard** | *Send clipboard* puts your clipboard text on the remote computer, *Copy customer clipboard* takes theirs (the browser may ask for permission). |
 | **Terminal** | A command line on the remote computer (PowerShell on Windows, the login shell on Linux) with the rights of the logged-on user. Several terminals can be open. Windows needs Windows 10 1809 / Server 2019 or later for it; on Windows Server 2016 the terminal says *The shell could not be started*. |
 | **Admin terminal** | A command line with administrator rights – SYSTEM on Windows, root on Linux. See below. |
@@ -59,8 +60,9 @@ link.
 
 - The first time the app connects to a server it asks whether you trust it. Only confirm it if you opened the session
   yourself in this server's web UI.
-- The app offers screen, mouse and keyboard, monitors, picture quality, special keys, chat, files and clipboard.
-  Terminals and the *1:1* view are only in the browser viewer for now.
+- The app offers screen, mouse and keyboard, monitors, picture quality, full screen, special keys, chat, files (also
+  by dragging them onto the window) and clipboard. Terminals and the *1:1* view are only in the browser viewer for now;
+  Alt+Tab and the Windows key stay with your own computer there – use the buttons.
 - Received files go to your *Downloads* folder after you accepted them.
 - If the connection drops, click **Open again**: your browser opens the session's link in the web UI, which starts the
   app with a fresh one-time link (each link works once) and closes the old window. The same helps when the app says the

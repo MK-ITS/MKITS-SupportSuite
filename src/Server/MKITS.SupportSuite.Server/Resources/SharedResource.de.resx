@@ -317,6 +317,7 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Viewer_FileDecline" xml:space="preserve"><value>Ablehnen</value></data>
   <data name="Viewer_FileDownload" xml:space="preserve"><value>{0} speichern</value></data>
   <data name="Viewer_FileFailed" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0}</value></data>
+  <data name="Viewer_FileTooMany" xml:space="preserve"><value>Nur die ersten {0} Dateien wurden angeboten; ziehen Sie die übrigen danach erneut hierher.</value></data>
   <data name="Viewer_EndConfirm" xml:space="preserve"><value>Wirklich beenden?</value></data>
   <data name="Viewer_FileFailedBecause" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0} – {1}</value></data>
   <data name="Viewer_FileReason_io" xml:space="preserve"><value>die Datei konnte nicht gelesen oder gespeichert werden (Datenträger voll, kein Zugriff?)</value></data>

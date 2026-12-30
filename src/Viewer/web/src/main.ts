@@ -22,6 +22,9 @@ import { payloadFits, type SocketLike, ViewerSession } from "./session";
  * localized texts into the page; no inline script is needed (strict CSP).
  */
 
+/** Files offered from one drop at most; each one waits for the customer's answer. */
+const MAX_DROPPED_FILES = 10;
+
 type Texts = Record<string, string>;
 
 function element<T extends HTMLElement>(id: string): T {
@@ -346,15 +349,58 @@ function start(): void {
       fileInput.click();
     }
   });
+  const sendFile = async (file: File) => {
+    addChat(t("Viewer_ChatYou"), formatText(t("Viewer_FileOffering"), file.name));
+    const sent = await files.upload(file);
+    addChat(t("Viewer_ChatYou"), formatText(t(sent ? "Viewer_FileSent" : "Viewer_FileNotSent"), file.name));
+  };
   fileInput.addEventListener("change", async () => {
     const file = fileInput.files?.[0];
     fileInput.value = "";
     if (!file || !ready()) {
       return; // the connection went while the file was chosen
     }
-    addChat(t("Viewer_ChatYou"), formatText(t("Viewer_FileOffering"), file.name));
-    const sent = await files.upload(file);
-    addChat(t("Viewer_ChatYou"), formatText(t(sent ? "Viewer_FileSent" : "Viewer_FileNotSent"), file.name));
+    await sendFile(file);
+  });
+
+  // Files dragged onto the viewer are offered to the customer, one after the other. Without this the browser opened a
+  // dropped file in place of the viewer – leaving the session.
+  const carriesFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") === true;
+  root.addEventListener("dragover", (e) => {
+    if (carriesFiles(e)) {
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = "copy";
+      root.classList.add("drop-target");
+    } else if (e.dataTransfer && !(e.target instanceof HTMLInputElement)) {
+      // A link or text dropped outside the chat field would make the browser leave the viewer for it.
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "none";
+    }
+  });
+  root.addEventListener("dragleave", (e) => {
+    if (e.relatedTarget === null || !root.contains(e.relatedTarget as Node)) {
+      root.classList.remove("drop-target");
+    }
+  });
+  root.addEventListener("drop", async (e) => {
+    root.classList.remove("drop-target");
+    if (!carriesFiles(e)) {
+      return;
+    }
+    e.preventDefault();
+    const dropped = [...(e.dataTransfer?.files ?? [])];
+    if (dropped.length === 0 || !ready()) {
+      return;
+    }
+    for (const file of dropped.slice(0, MAX_DROPPED_FILES)) {
+      if (!ready()) {
+        break; // the connection went: the rest is not offered
+      }
+      await sendFile(file);
+    }
+    if (dropped.length > MAX_DROPPED_FILES) {
+      addChat("⚠", formatText(t("Viewer_FileTooMany"), String(MAX_DROPPED_FILES)));
+    }
   });
 
   chatForm.addEventListener("submit", (e) => {
