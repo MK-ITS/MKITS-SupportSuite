@@ -50,6 +50,25 @@ public sealed class InputAndClipboardTests
         Assert.Equal(["key ControlLeft down", "move 0,0", "Right down", "key ControlLeft up", "Right up"], injector.Calls);
     }
 
+    [Theory]
+    [InlineData(false, 3)] // Windows: injected keys do not repeat, the viewer's repeats are needed
+    [InlineData(true, 1)] // X server / Wayland repeat a held key themselves: repeats would double it
+    public async Task Keys_HeldInTheViewer_RepeatOnlyWhereTheSystemDoesNot(bool systemRepeats, int downs)
+    {
+        var injector = new RecordingInjector { RepeatsHeldKeys = systemRepeats };
+        var input = new InputHandler(injector, new FakeScreenSource());
+
+        for (var i = 0; i < 3; i++)
+        {
+            await Send(input, new SessionPayload { KeyEvent = new KeyEvent { Code = "KeyA", Down = true } });
+        }
+
+        await Send(input, new SessionPayload { KeyEvent = new KeyEvent { Code = "KeyA", Down = false } });
+
+        Assert.Equal(downs, injector.Calls.Count(c => c == "key KeyA down"));
+        Assert.Equal(1, injector.Calls.Count(c => c == "key KeyA up"));
+    }
+
     [Fact]
     public async Task OpenCustomerQuestion_BlocksInput_AndReleasesWhatIsPressed()
     {

@@ -127,6 +127,8 @@ public sealed class RecordingInjector : IInputInjector
 
     public void Key(string code, bool down) => Calls.Add($"key {code} {(down ? "down" : "up")}");
 
+    public bool RepeatsHeldKeys { get; init; }
+
     public void Text(string text) => Calls.Add($"text {text}");
 
     public void Special(SpecialKeyKind kind) => Calls.Add($"special {kind}");

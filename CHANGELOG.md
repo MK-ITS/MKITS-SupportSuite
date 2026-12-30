@@ -147,6 +147,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   took the size's place), and file sizes from a gigabyte on read "GB" in all clients ("4 GB", not "4096 MB").
 - Scrolling with a touchpad in either viewer moves the remote screen by the distance of the gesture: every tiny
   touchpad event counted as a full wheel notch, so a short swipe scrolled dozens of lines. Mouse wheels scroll as before.
+- The mouse's back and forward buttons over the remote screen go only to the customer's computer; in Chrome and Edge they
+  also navigated the browser viewer away from the session.
 
 ### Windows client and agent
 
@@ -172,6 +174,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - X11 and Wayland (portal) capture, input, terminals (user and root), files, clipboard; signed updates.
 - H.264 video through the system's GStreamer (`x264enc` or `openh264enc`), JPEG without it; X11 capture through shared memory (MIT-SHM).
 - After a rejected session code the graphical client offers *Enter a new code*, the terminal client asks for one.
+- A key the supporter holds down repeats at the customer's own rate instead of twice as fast: the X server and Wayland
+  applications repeat a held key themselves, so the viewer's repeats are no longer injected on top.
 - In the terminal client, a request that timed out or was withdrawn says so; the customer's next answer goes to the
   next question, instead of being swallowed by the old one while the new one waited unseen.
 - An exception no handler caught on the UI thread is logged and the program goes on (also in the desktop viewer); one on

@@ -53,6 +53,9 @@ internal sealed class SessionDesktop(
 
     public void Wheel(int deltaX, int deltaY) => With(c => c.Input.Wheel(deltaX, deltaY));
 
+    /// <summary>The X server auto-repeats a key held with XTest.</summary>
+    public bool RepeatsHeldKeys => true;
+
     public void Key(string code, bool down) => With(c => c.Input.Key(code, down));
 
     public void Text(string text) => With(c => c.Input.Text(text));

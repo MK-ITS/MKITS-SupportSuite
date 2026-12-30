@@ -32,6 +32,13 @@ public interface IInputInjector
     /// <summary>Physical key by W3C <c>KeyboardEvent.code</c> (e.g. <c>KeyA</c>, <c>ShiftLeft</c>).</summary>
     void Key(string code, bool down);
 
+    /// <summary>
+    /// Whether the customer's system repeats a held key by itself: the X server does for XTest keys, Wayland applications
+    /// do for keys from the portal. Then the repeats the viewer sends (its own keyboard's auto-repeat) are dropped, or
+    /// every held key would repeat twice as fast. Windows does not repeat injected keys, so they are passed on there.
+    /// </summary>
+    bool RepeatsHeldKeys => false;
+
     /// <summary>Types text independent of the keyboard layout.</summary>
     void Text(string text);
 
@@ -164,7 +171,10 @@ public sealed class InputHandler(IInputInjector injector, IScreenSource screens)
 
         if (key.Down)
         {
-            state.PressedKeys.Add(key.Code);
+            if (!state.PressedKeys.Add(key.Code) && injector.RepeatsHeldKeys)
+            {
+                return; // a repeat of a held key: the customer's system repeats it itself
+            }
         }
         else if (!state.PressedKeys.Remove(key.Code))
         {

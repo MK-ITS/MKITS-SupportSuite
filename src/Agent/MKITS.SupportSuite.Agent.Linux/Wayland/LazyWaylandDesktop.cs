@@ -61,6 +61,9 @@ internal sealed class LazyWaylandDesktop(Func<CancellationToken, Task<WaylandDes
 
     public void Wheel(int deltaX, int deltaY) => Ready(TimeSpan.Zero)?.Input.Wheel(deltaX, deltaY);
 
+    /// <summary>Wayland applications repeat a held key themselves.</summary>
+    public bool RepeatsHeldKeys => true;
+
     public void Key(string code, bool down) => Ready(TimeSpan.Zero)?.Input.Key(code, down);
 
     public void Text(string text) => Ready(TimeSpan.Zero)?.Input.Text(text);

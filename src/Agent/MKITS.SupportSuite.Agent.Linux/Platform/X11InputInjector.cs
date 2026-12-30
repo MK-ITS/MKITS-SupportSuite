@@ -63,6 +63,9 @@ internal sealed class X11InputInjector(X11Display display) : IInputInjector
         }
     }
 
+    /// <summary>The X server auto-repeats a key held with XTest.</summary>
+    public bool RepeatsHeldKeys => true;
+
     public void Key(string code, bool down)
     {
         if (KeyCodes.FromCode(code) is not { } evdev)
