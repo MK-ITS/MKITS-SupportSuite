@@ -434,6 +434,42 @@ public sealed class AuthenticationFlowTests
     }
 
     [Fact]
+    public async Task Logout_EndsThisLoginOnly_AlsoForACopiedCookie()
+    {
+        using var factory = new MkitsWebApplicationFactory();
+        using var client = CreateClient(factory);
+        using (await CompleteSetupAsync(factory, client))
+        {
+        }
+
+        using var login = await LoginAsync(client, AdminUser, AdminPassword);
+        var copied = login.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("MKITS.Auth=", StringComparison.Ordinal)).Split(';')[0];
+        using var otherComputer = CreateClient(factory);
+        using (await LoginAsync(otherComputer, AdminUser, AdminPassword))
+        {
+        }
+
+        using var thief = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = false });
+        thief.DefaultRequestHeaders.Add("Cookie", copied);
+        using var before = await thief.GetAsync(new Uri("/account/manage", UriKind.Relative));
+
+        using var page = await client.GetAsync(new Uri("/account/manage", UriKind.Relative));
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = HtmlForms.AntiforgeryToken(await page.Content.ReadAsStringAsync())!,
+        });
+        using var logout = await client.PostAsync(new Uri("/account/logout", UriKind.Relative), form);
+
+        using var after = await thief.GetAsync(new Uri("/account/manage", UriKind.Relative));
+        using var stillLoggedIn = await otherComputer.GetAsync(new Uri("/account/manage", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+        Assert.Equal("/", HtmlForms.RedirectTarget(logout));
+        Assert.Equal(HttpStatusCode.Redirect, after.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, stillLoggedIn.StatusCode);
+    }
+
+    [Fact]
     public async Task Profile_BrowserLanguage_RemovesTheLanguageCookie_AndABlankNameIsRefused()
     {
         using var factory = new MkitsWebApplicationFactory();

@@ -10,13 +10,14 @@ namespace MKITS.SupportSuite.Server.Features.Identity;
 
 /// <summary>
 /// For interactive (circuit-based) components: re-checks every minute that the user still exists, is not disabled
-/// and that the security stamp is unchanged (password reset, 2FA reset, disable). Otherwise the circuit loses its
+/// and that the security stamp is unchanged (password reset, 2FA reset, disable), and that it was not logged out in another tab. Otherwise the circuit loses its
 /// authentication immediately instead of at the next page load.
 /// </summary>
 public sealed class IdentityRevalidatingAuthenticationStateProvider(
     ILoggerFactory loggerFactory,
     IServiceScopeFactory scopeFactory,
-    IOptions<IdentityOptions> options)
+    IOptions<IdentityOptions> options,
+    RevokedLogins revokedLogins)
     : RevalidatingServerAuthenticationStateProvider(loggerFactory)
 {
     protected override TimeSpan RevalidationInterval => TimeSpan.FromMinutes(1);
@@ -27,6 +28,6 @@ public sealed class IdentityRevalidatingAuthenticationStateProvider(
 
         await using var scope = scopeFactory.CreateAsyncScope();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
-        return await UserAccessReader.FindValidUserAsync(userManager, options.Value, authenticationState.User).ConfigureAwait(false) is not null;
+        return await UserAccessReader.FindValidUserAsync(userManager, options.Value, revokedLogins, authenticationState.User).ConfigureAwait(false) is not null;
     }
 }

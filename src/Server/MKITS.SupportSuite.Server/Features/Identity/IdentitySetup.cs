@@ -56,7 +56,21 @@ public static class IdentitySetup
         services.AddSingleton<UsedAuthenticatorCodes>();
 
         // Changes to a user (disable, password, 2FA reset) invalidate existing cookies within a minute.
-        services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.FromMinutes(1));
+        services.Configure<SecurityStampValidatorOptions>(options =>
+        {
+            options.ValidationInterval = TimeSpan.FromMinutes(1);
+            options.OnRefreshingPrincipal = context =>
+            {
+                // The renewed cookie belongs to the same login: keep its id.
+                if (context.CurrentPrincipal?.FindFirst(RevokedLogins.ClaimType) is { } login)
+                {
+                    context.NewPrincipal?.Identities.First().AddClaim(login.Clone());
+                }
+
+                return Task.CompletedTask;
+            };
+        });
+        services.AddSingleton<RevokedLogins>();
 
         var secureCookies = environment.IsProduction();
         services.ConfigureApplicationCookie(options =>
@@ -72,6 +86,16 @@ public static class IdentitySetup
             options.LoginPath = "/account/login";
             options.LogoutPath = "/account/logout";
             options.AccessDeniedPath = "/account/access-denied";
+            options.Events.OnValidatePrincipal = async context =>
+            {
+                if (context.HttpContext.RequestServices.GetRequiredService<RevokedLogins>().IsRevoked(context.Principal))
+                {
+                    context.RejectPrincipal(); // a copy of the cookie of a login that was logged out
+                    return;
+                }
+
+                await SecurityStampValidator.ValidatePrincipalAsync(context).ConfigureAwait(false);
+            };
         });
         services.Configure<CookieAuthenticationOptions>(IdentityConstants.TwoFactorUserIdScheme, options =>
         {

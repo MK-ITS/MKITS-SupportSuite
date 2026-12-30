@@ -14,7 +14,7 @@ public static class AccountEndpoints
     {
         ArgumentNullException.ThrowIfNull(routes);
 
-        routes.MapPost("/account/logout", async (HttpContext context, IAntiforgery antiforgery, SignInManager<MkitsUser> signInManager, UserManager<MkitsUser> userManager, IAuditLog auditLog) =>
+        routes.MapPost("/account/logout", async (HttpContext context, IAntiforgery antiforgery, SignInManager<MkitsUser> signInManager, UserManager<MkitsUser> userManager, RevokedLogins revokedLogins, IAuditLog auditLog) =>
             {
                 // Already signed out in another tab, or the login expired: that page's token belongs to the old login, so
                 // the check below would refuse it. There is nothing left to do (and nothing to forge).
@@ -30,6 +30,7 @@ public static class AccountEndpoints
                 }
 
                 var user = await userManager.GetUserAsync(context.User).ConfigureAwait(false);
+                revokedLogins.Revoke(context.User); // pages open in other tabs, and copies of the cookie
                 await signInManager.SignOutAsync().ConfigureAwait(false);
 
                 if (user is not null)

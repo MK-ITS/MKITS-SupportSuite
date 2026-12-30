@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
@@ -26,4 +27,8 @@ public sealed class MkitsSignInManager(
         ArgumentNullException.ThrowIfNull(user);
         return !user.IsDisabled && await base.CanSignInAsync(user).ConfigureAwait(false);
     }
+
+    /// <summary>Every login gets an id, so logging out can end exactly this one (<see cref="RevokedLogins"/>).</summary>
+    public override Task SignInWithClaimsAsync(MkitsUser user, AuthenticationProperties? authenticationProperties, IEnumerable<Claim> additionalClaims) =>
+        base.SignInWithClaimsAsync(user, authenticationProperties, additionalClaims.Append(RevokedLogins.NewLoginClaim()));
 }

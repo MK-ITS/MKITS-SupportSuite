@@ -51,8 +51,13 @@ public static class IpNetworks
             return false;
         }
 
-        if (address.IsIPv4MappedToIPv6 && prefix >= 96)
+        if (address.IsIPv4MappedToIPv6)
         {
+            if (prefix < 96)
+            {
+                return false; // clients are compared as IPv4 addresses: this network would never match one
+            }
+
             address = address.MapToIPv4();
             prefix -= 96;
         }

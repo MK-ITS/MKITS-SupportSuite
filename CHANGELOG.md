@@ -63,7 +63,7 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   database alone no longer contains working second factors; the login takes the same time for unknown user names.
 - Devices can be renamed (*Device administration*); until now they kept the computer's name.
 - An open *Sessions* or *My devices* page stops showing data when its user is disabled, loses the Admin role or gets a
-  new password.
+  new password, and when they log out in another tab; logging out also invalidates copies of the login cookie.
 - An Admin can no longer ban or deny the address they are working from by mistake; lifting a ban lifts every active ban
   of that network; the reasons of automatic bans are shown in plain words (page and e-mail); incomplete addresses such
   as `192.168.1` are refused instead of being read as another address, `192.0.2.7/24` is accepted as the network.

@@ -47,6 +47,7 @@ public sealed class IpNetworksTests
     [InlineData("192.168.1/24")]
     [InlineData("010.0.0.1")] // octal: 8.0.0.1
     [InlineData("fe80::1%3")]
+    [InlineData("::ffff:192.0.2.7/24")] // meant as IPv4 /24, but an IPv6 network no client is in
     public void TryParseNetwork_RejectsInvalid(string value)
     {
         Assert.False(IpNetworks.TryParseNetwork(value, out _));

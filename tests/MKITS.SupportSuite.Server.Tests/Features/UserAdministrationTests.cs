@@ -74,6 +74,22 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
         Assert.Equal(UserAccess.None, await reader.GetAsync(new ClaimsPrincipal(new ClaimsIdentity())));
     }
 
+    [Fact]
+    public async Task UserAccess_AfterLogoutInAnotherTab_Ends_OtherLoginsStay()
+    {
+        var reader = _factory.Services.GetRequiredService<UserAccessReader>();
+        var root = (await _users.FindByNameAsync("root"))!;
+        var here = await PrincipalAsync(root);
+        here.Identities.First().AddClaim(RevokedLogins.NewLoginClaim());
+        var elsewhere = await PrincipalAsync(root);
+        elsewhere.Identities.First().AddClaim(RevokedLogins.NewLoginClaim());
+
+        _factory.Services.GetRequiredService<RevokedLogins>().Revoke(here);
+
+        Assert.Equal(UserAccess.None, await reader.GetAsync(here));
+        Assert.True((await reader.GetAsync(elsewhere)).IsSupporter);
+    }
+
     private Task<ClaimsPrincipal> PrincipalAsync(MkitsUser user) =>
         _scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<MkitsUser>>().CreateAsync(user);
 

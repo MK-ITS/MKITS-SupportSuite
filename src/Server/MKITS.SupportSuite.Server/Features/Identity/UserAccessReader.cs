@@ -19,7 +19,7 @@ public sealed record UserAccess(Guid UserId, bool IsSupporter, bool IsAdmin)
 /// user, or of a former Admin, stops showing sessions and devices.
 /// </summary>
 public sealed class UserAccessReader(
-    IServiceScopeFactory scopeFactory, IOptions<IdentityOptions> identity, IOptionsMonitor<SecurityOptions> security)
+    IServiceScopeFactory scopeFactory, IOptions<IdentityOptions> identity, IOptionsMonitor<SecurityOptions> security, RevokedLogins revokedLogins)
 {
     public async Task<UserAccess> GetAsync(ClaimsPrincipal principal)
     {
@@ -28,7 +28,7 @@ public sealed class UserAccessReader(
         // Its own scope: a page's scope lives as long as the page and would return the user as first loaded.
         await using var scope = scopeFactory.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
-        if (await FindValidUserAsync(users, identity.Value, principal).ConfigureAwait(false) is not { } user)
+        if (await FindValidUserAsync(users, identity.Value, revokedLogins, principal).ConfigureAwait(false) is not { } user)
         {
             return UserAccess.None;
         }
@@ -42,11 +42,17 @@ public sealed class UserAccessReader(
     }
 
     /// <summary>
-    /// The user of a login that is still valid: not disabled, and the security stamp is unchanged (it changes with the
+    /// The user of a login that is still valid: not logged out (in another tab) and not disabled, and the security stamp is unchanged (it changes with the
     /// password, the role, the two-factor set-up and when the user is disabled).
     /// </summary>
-    internal static async Task<MkitsUser?> FindValidUserAsync(UserManager<MkitsUser> users, IdentityOptions options, ClaimsPrincipal principal)
+    internal static async Task<MkitsUser?> FindValidUserAsync(
+        UserManager<MkitsUser> users, IdentityOptions options, RevokedLogins revokedLogins, ClaimsPrincipal principal)
     {
+        if (revokedLogins.IsRevoked(principal))
+        {
+            return null;
+        }
+
         var user = await users.GetUserAsync(principal).ConfigureAwait(false);
         if (user is null || user.IsDisabled)
         {
