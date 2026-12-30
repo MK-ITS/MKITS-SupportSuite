@@ -51,7 +51,7 @@ public static class ViewerPage
     [
         "Viewer_Connecting", "Viewer_Closed", "Viewer_Reconnecting", "Viewer_SecurityCode", "Viewer_Monitor", "Viewer_Primary", "Viewer_ChatYou",
         "Viewer_ClipboardDenied", "Viewer_ClipboardCopied", "Viewer_ClipboardTooLarge", "Viewer_ClipboardEmpty", "Viewer_NotConnected",
-        "Viewer_FileOffered", "Viewer_FileAccept", "Viewer_FileDecline", "Viewer_FileDownload", "Viewer_FileFailed", "Viewer_EndConfirm", "Viewer_FileTooMany",
+        "Viewer_FileOffered", "Viewer_FileAccept", "Viewer_FileDecline", "Viewer_FileDownload", "Viewer_FileFailed", "Viewer_EndConfirm", "Viewer_FileTooMany", "Viewer_EndsSoon",
         "Viewer_FileFailedBecause", "Viewer_FileReason_io", "Viewer_FileReason_checksum", "Viewer_FileReason_invalid_chunk",
         "Viewer_FileReason_timeout", "Viewer_FileReason_connection", "Viewer_FileReason_cancelled",
         "Viewer_FileOffering", "Viewer_FileSent", "Viewer_FileNotSent", "Viewer_FileTooLarge", "Viewer_FileBusy",
@@ -85,7 +85,9 @@ public static class ViewerPage
         SessionService sessions,
         DeviceService devices,
         IAuthorizationService authorization,
-        IStringLocalizer<SharedResource> localizer)
+        IStringLocalizer<SharedResource> localizer,
+        IOptionsMonitor<SessionOptions> sessionOptions,
+        TimeProvider clock)
     {
         if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
         {
@@ -108,7 +110,8 @@ public static class ViewerPage
         // The page carries a one-time ticket: never cache it.
         context.Response.Headers.CacheControl = "no-store";
         context.Items[Infrastructure.Security.SecurityHeadersMiddleware.PolicyOverrideKey] = ContentSecurityPolicy;
-        return Results.Content(Render(sessionId, ticket, displayName, localizer, deviceKey, SessionLabel(facts)), "text/html; charset=utf-8");
+        var endsIn = facts?.CreatedAt is { } created ? EndsIn(created, sessionOptions.CurrentValue.MaxDuration, clock.GetUtcNow()) : (TimeSpan?)null;
+        return Results.Content(Render(sessionId, ticket, displayName, localizer, deviceKey, SessionLabel(facts), endsIn), "text/html; charset=utf-8");
     }
 
     private static async Task<IResult> IssueTicketAsync(
@@ -201,7 +204,18 @@ public static class ViewerPage
         return label[..cut] + "…";
     }
 
-    internal static string Render(Guid sessionId, string ticket, string displayName, IStringLocalizer localizer, byte[]? deviceKey = null, string? sessionLabel = null)
+    /// <summary>
+    /// How long the session has left until the server ends it for its maximum duration (<c>Mkits:Sessions:MaxDuration</c>,
+    /// counted from its creation). Relative, so the supporter's clock does not matter; the viewer warns before the end.
+    /// </summary>
+    internal static TimeSpan EndsIn(DateTimeOffset createdAt, TimeSpan maxDuration, DateTimeOffset now)
+    {
+        var left = createdAt + maxDuration - now;
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+    }
+
+    internal static string Render(
+        Guid sessionId, string ticket, string displayName, IStringLocalizer localizer, byte[]? deviceKey = null, string? sessionLabel = null, TimeSpan? endsIn = null)
     {
         var html = HtmlEncoder.Default;
         string T(string key) => html.Encode(localizer[key].Value);
@@ -214,6 +228,11 @@ public static class ViewerPage
 
         // Base64 contains only [A-Za-z0-9+/=] – safe inside a quoted attribute.
         var deviceKeyAttribute = deviceKey is null ? string.Empty : $" data-device-key=\"{Convert.ToBase64String(deviceKey)}\"";
+
+        // Digits only – safe inside a quoted attribute.
+        var endsInAttribute = endsIn is { } left
+            ? string.Create(CultureInfo.InvariantCulture, $" data-ends-in-ms=\"{(long)left.TotalMilliseconds}\"")
+            : string.Empty;
 
         var page = new StringBuilder();
         page.Append(CultureInfo.InvariantCulture, $"""
@@ -228,7 +247,7 @@ public static class ViewerPage
             <link rel="stylesheet" href="/viewer/viewer.css">
             </head>
             <body class="viewer-page">
-            <div id="viewer" data-session-id="{html.Encode(sessionId.ToString())}" data-ticket="{html.Encode(ticket)}" data-ws="/ws/viewer" data-supporter="{html.Encode(displayName)}"{deviceKeyAttribute}>
+            <div id="viewer" data-session-id="{html.Encode(sessionId.ToString())}" data-ticket="{html.Encode(ticket)}" data-ws="/ws/viewer" data-supporter="{html.Encode(displayName)}"{deviceKeyAttribute}{endsInAttribute}>
               <header class="viewer-toolbar">
                 <a href="/sessions">{T("Viewer_Back")}</a>
                 <span id="viewer-status" role="status" aria-live="polite"></span>

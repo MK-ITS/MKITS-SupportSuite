@@ -320,6 +320,7 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Viewer_FileFailed" xml:space="preserve"><value>File transfer failed: {0}</value></data>
   <data name="Viewer_FileTooMany" xml:space="preserve"><value>Only the first {0} files were offered; drop the others again afterwards.</value></data>
   <data name="Viewer_EndConfirm" xml:space="preserve"><value>Really end?</value></data>
+  <data name="Viewer_EndsSoon" xml:space="preserve"><value>This session ends in {0} min – the longest a session may last on this server. To go on afterwards, start a new session.</value></data>
   <data name="Viewer_FileFailedBecause" xml:space="preserve"><value>File transfer failed: {0} – {1}</value></data>
   <data name="Viewer_FileReason_io" xml:space="preserve"><value>the file could not be read or saved (disk full, no access?)</value></data>
   <data name="Viewer_FileReason_checksum" xml:space="preserve"><value>it was damaged on the way, please try again</value></data>

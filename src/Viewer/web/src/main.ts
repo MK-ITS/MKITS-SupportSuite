@@ -8,6 +8,7 @@ import { type SessionPayload, SessionPayloadSchema, SpecialKeyKind } from "./gen
 import { RemoteDisplay } from "./display";
 import { FileTransfers, MAX_RECEIVE_SIZE, fileFailureText } from "./files";
 import { confirmTwice } from "./confirm";
+import { endWarnings } from "./ending";
 import { Fullscreen } from "./fullscreen";
 import { formatSize, formatText } from "./text";
 import { UnreadTitle } from "./unread";
@@ -449,6 +450,18 @@ function start(): void {
     },
   );
   window.addEventListener("online", () => reconnector?.nudge());
+
+  // The server ends a session at its maximum duration; say so before, not only when it is over.
+  if (root.dataset.endsInMs !== undefined) {
+    for (const warning of endWarnings(Number(root.dataset.endsInMs))) {
+      setTimeout(() => {
+        if (root.dataset.status !== "ENDED" && root.dataset.status !== "CLOSED") {
+          addChat("⚠", formatText(t("Viewer_EndsSoon"), String(warning.minutes)));
+          unread.note();
+        }
+      }, warning.atMs);
+    }
+  }
   session.connect(wsUrl.toString(), root.dataset.ticket ?? "", sessionId, deviceKey);
 }
 

@@ -71,6 +71,24 @@ public sealed class ViewerPageTests
     }
 
     [Fact]
+    public void Render_TimeLeft_IsGivenInMilliseconds_ForTheEndWarnings()
+    {
+        Assert.DoesNotContain("data-ends-in-ms", ViewerPage.Render(Guid.NewGuid(), "t", "Sam", new KeyLocalizer()), StringComparison.Ordinal);
+
+        var html = ViewerPage.Render(Guid.NewGuid(), "t", "Sam", new KeyLocalizer(), endsIn: TimeSpan.FromMinutes(90));
+        Assert.Contains("data-ends-in-ms=\"5400000\"", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EndsIn_CountsFromCreation_AndNeverGoesBelowZero()
+    {
+        var created = new DateTimeOffset(2026, 12, 30, 8, 0, 0, TimeSpan.Zero);
+
+        Assert.Equal(TimeSpan.FromHours(6), ViewerPage.EndsIn(created, TimeSpan.FromHours(8), created.AddHours(2)));
+        Assert.Equal(TimeSpan.Zero, ViewerPage.EndsIn(created, TimeSpan.FromHours(8), created.AddHours(9)));
+    }
+
+    [Fact]
     public void Render_DeviceKey_OnlyForPermanentSessions()
     {
         Assert.DoesNotContain("data-device-key", ViewerPage.Render(Guid.NewGuid(), "t", "Sam", new KeyLocalizer()), StringComparison.Ordinal);
