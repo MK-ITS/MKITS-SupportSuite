@@ -87,6 +87,7 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   trying to reconnect, recordings are finalized, and the server stops within seconds instead of being killed.
 - The portal tells a customer on a device without a support program (a Mac, an iPhone, an Android phone) to use a
   Windows or Linux computer, instead of offering downloads that would not start there.
+- When an interactive page fails unexpectedly, it says so (with *Reload*) instead of simply no longer reacting.
 - *Send test e-mail* reports every failure (also a rejected certificate of the mail server) and gives up after 30
   seconds with a hint, instead of ending the page with an error or waiting for minutes.
 - *Sessions*, *My devices* and the administrators' device list follow changes by themselves (every 5 and 10 seconds):

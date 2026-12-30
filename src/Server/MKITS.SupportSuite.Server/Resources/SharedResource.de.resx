@@ -11,6 +11,8 @@
   <data name="Footer_SourceCode" xml:space="preserve"><value>Quellcode (AGPL-3.0)</value></data>
   <data name="Reconnect_Text" xml:space="preserve"><value>Verbindung unterbrochen. Verbinde neu …</value></data>
   <data name="Reconnect_Failed" xml:space="preserve"><value>Die Verbindung konnte nicht wiederhergestellt werden. Bitte laden Sie die Seite neu.</value></data>
+  <data name="Error_Unhandled" xml:space="preserve"><value>Auf dieser Seite ist ein Fehler aufgetreten – Ihre letzte Aktion wurde womöglich nicht gespeichert.</value></data>
+  <data name="Error_Reload" xml:space="preserve"><value>Neu laden</value></data>
   <data name="Common_Save" xml:space="preserve"><value>Speichern</value></data>
   <data name="Common_Never" xml:space="preserve"><value>nie</value></data>
   <data name="Common_Yes" xml:space="preserve"><value>Ja</value></data>

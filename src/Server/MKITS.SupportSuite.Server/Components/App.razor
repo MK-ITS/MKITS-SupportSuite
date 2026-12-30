@@ -22,6 +22,11 @@
         <p class="reconnect-text">@L["Reconnect_Text"]</p>
         <p class="reconnect-failed-text">@L["Reconnect_Failed"]</p>
     </div>
+    @* Shown by blazor.web.js when an interactive page fails (an unexpected error ends its connection). Without it the
+       page simply stopped reacting, without a word. *@
+    <div id="blazor-error-ui" aria-live="assertive">
+        @L["Error_Unhandled"] <a href="" class="reload">@L["Error_Reload"]</a>
+    </div>
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>
 </html>
