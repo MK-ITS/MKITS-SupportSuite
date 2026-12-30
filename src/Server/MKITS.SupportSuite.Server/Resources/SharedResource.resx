@@ -11,6 +11,8 @@
   <data name="Footer_SourceCode" xml:space="preserve"><value>Source code (AGPL-3.0)</value></data>
   <data name="Reconnect_Text" xml:space="preserve"><value>Connection lost. Reconnecting …</value></data>
   <data name="Reconnect_Failed" xml:space="preserve"><value>Reconnection failed. Please reload the page.</value></data>
+  <data name="Error_Unhandled" xml:space="preserve"><value>Something went wrong on this page – what you did last may not have been saved.</value></data>
+  <data name="Error_Reload" xml:space="preserve"><value>Reload</value></data>
   <data name="Common_Save" xml:space="preserve"><value>Save</value></data>
   <data name="Common_Never" xml:space="preserve"><value>never</value></data>
   <data name="Common_Yes" xml:space="preserve"><value>Yes</value></data>
@@ -173,6 +175,7 @@
   <data name="Settings_Email_TestBody" xml:space="preserve"><value>This is a test e-mail from your MKITS-SupportSuite server. E-mail notifications work.</value></data>
   <data name="Settings_Email_TestSent" xml:space="preserve"><value>Test e-mail sent to {0}.</value></data>
   <data name="Settings_Email_TestFailed" xml:space="preserve"><value>Sending failed: {0}</value></data>
+  <data name="Settings_Email_TestTimeout" xml:space="preserve"><value>the mail server did not answer within {0} seconds – check host, port, security and the firewall</value></data>
   <data name="Mail_IpBanned_Subject" xml:space="preserve"><value>MKITS-SupportSuite: network {0} banned</value></data>
   <data name="Mail_IpBanned_Body" xml:space="preserve"><value>The network {0} was banned automatically.
 

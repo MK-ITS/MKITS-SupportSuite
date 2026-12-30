@@ -11,6 +11,8 @@
   <data name="Footer_SourceCode" xml:space="preserve"><value>Quellcode (AGPL-3.0)</value></data>
   <data name="Reconnect_Text" xml:space="preserve"><value>Verbindung unterbrochen. Verbinde neu …</value></data>
   <data name="Reconnect_Failed" xml:space="preserve"><value>Die Verbindung konnte nicht wiederhergestellt werden. Bitte laden Sie die Seite neu.</value></data>
+  <data name="Error_Unhandled" xml:space="preserve"><value>Auf dieser Seite ist ein Fehler aufgetreten – Ihre letzte Aktion wurde womöglich nicht gespeichert.</value></data>
+  <data name="Error_Reload" xml:space="preserve"><value>Neu laden</value></data>
   <data name="Common_Save" xml:space="preserve"><value>Speichern</value></data>
   <data name="Common_Never" xml:space="preserve"><value>nie</value></data>
   <data name="Common_Yes" xml:space="preserve"><value>Ja</value></data>
@@ -173,6 +175,7 @@
   <data name="Settings_Email_TestBody" xml:space="preserve"><value>Dies ist eine Test-E-Mail Ihres MKITS-SupportSuite-Servers. E-Mail-Benachrichtigungen funktionieren.</value></data>
   <data name="Settings_Email_TestSent" xml:space="preserve"><value>Test-E-Mail an {0} gesendet.</value></data>
   <data name="Settings_Email_TestFailed" xml:space="preserve"><value>Versand fehlgeschlagen: {0}</value></data>
+  <data name="Settings_Email_TestTimeout" xml:space="preserve"><value>der Mailserver hat nicht innerhalb von {0} Sekunden geantwortet – prüfen Sie Server, Port, Verschlüsselung und die Firewall</value></data>
   <data name="Mail_IpBanned_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Netz {0} gesperrt</value></data>
   <data name="Mail_IpBanned_Body" xml:space="preserve"><value>Das Netz {0} wurde automatisch gesperrt.
 
