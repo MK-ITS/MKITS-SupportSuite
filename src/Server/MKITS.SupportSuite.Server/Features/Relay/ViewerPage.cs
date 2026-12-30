@@ -173,7 +173,7 @@ public static class ViewerPage
             : null;
         var displayName = await sessions.GetActiveUserDisplayNameAsync(userId, context.RequestAborted).ConfigureAwait(false);
         var endsIn = facts?.CreatedAt is { } created ? EndsIn(created, sessionOptions.CurrentValue.MaxDuration, clock.GetUtcNow()) : (TimeSpan?)null;
-        var link = ViewerLaunchLink.Create(server, sessionId, ticket, deviceKey, displayName, endsIn);
+        var link = ViewerLaunchLink.Create(server, sessionId, ticket, deviceKey, displayName, endsIn, SessionLabel(facts));
 
         // The redirect carries a one-time ticket: never cache it.
         context.Response.Headers.CacheControl = "no-store";

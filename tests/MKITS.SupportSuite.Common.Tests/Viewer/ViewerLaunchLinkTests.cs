@@ -72,6 +72,18 @@ public sealed class ViewerLaunchLinkTests
         Assert.Equal(TimeSpan.FromDays(7), ViewerLaunchLink.Create(new Uri("https://a.example"), SessionId, Ticket, endsIn: TimeSpan.FromDays(30)).EndsIn);
     }
 
+    [Fact]
+    public void Label_IsCarried_Cleaned_AndLimited()
+    {
+        var link = ViewerLaunchLink.Create(new Uri("https://a.example"), SessionId, Ticket, label: " Ms Smith\t& Co ").ToString();
+
+        Assert.EndsWith("&label=Ms%20Smith%26%20Co", link, StringComparison.Ordinal);
+        Assert.True(ViewerLaunchLink.TryParse(link, out var parsed));
+        Assert.Equal("Ms Smith& Co", parsed.Label);
+        Assert.Equal(60, ViewerLaunchLink.Create(new Uri("https://a.example"), SessionId, Ticket, label: new string('x', 80)).Label.Length);
+        Assert.False(ViewerLaunchLink.TryParse(ViewerLaunchLink.Create(new Uri("https://a.example"), SessionId, Ticket).ToString() + "&label=a%0Ab", out _));
+    }
+
     [Theory]
     [InlineData("-1")]
     [InlineData("1e3")]

@@ -97,7 +97,10 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         _session = new ViewerSession(link, new ClientWebSocketConnector(), this, OperatingSystem.IsWindows() ? "windows" : "linux");
         _files = new FileTransfers(_session.SendAsync, this);
 
-        _baseTitle = Ui.Format("Viewer_Title", link.ServerDisplayName);
+        // Several sessions in several windows: the label (customer note or computer name) comes first.
+        _baseTitle = link.Label.Length > 0
+            ? link.Label + " – " + Ui.Format("Viewer_Title", link.ServerDisplayName)
+            : Ui.Format("Viewer_Title", link.ServerDisplayName);
         Title = _baseTitle;
         Activated += (_, _) =>
         {
