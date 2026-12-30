@@ -2,6 +2,7 @@
 @page "/devices"
 @rendermode InteractiveServer
 @attribute [Authorize(Policy = Policies.Supporter)]
+@implements IDisposable
 @using System.Security.Claims
 @using MKITS.SupportSuite.Server.Features.Devices
 @using MKITS.SupportSuite.Server.Features.Recordings
@@ -110,6 +111,25 @@
     }
 
     private async Task ReloadAsync() => _devices = await DeviceService.ListDevicesAsync(_userId, _isAdmin);
+
+    private readonly PeriodicRefresh _refresh;
+
+    /// <summary>Online state and running sessions change on their own: the list follows them without <i>Refresh</i>.</summary>
+    public MyDevices() => _refresh = new(TimeSpan.FromSeconds(10), () => InvokeAsync(async () =>
+    {
+        await ReloadAsync();
+        StateHasChanged();
+    }));
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _refresh.Start();
+        }
+    }
+
+    public void Dispose() => _refresh.Dispose();
 
     /// <summary>Opens (or joins) the device's session in the browser viewer, or – <paramref name="inApp"/> – in the desktop viewer (ADR-0032).</summary>
     private async Task ConnectAsync(Guid deviceId, bool record, bool inApp = false)

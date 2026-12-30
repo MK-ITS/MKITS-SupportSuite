@@ -161,6 +161,18 @@
         await ReloadAsync();
     }
 
+    /// <summary>
+    /// The list follows the sessions by itself: the supporter who gave out a code sees the customer connect (and can
+    /// open the session) without pressing <i>Refresh</i>, and ended sessions leave the list.
+    /// </summary>
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _refresh.Start();
+        }
+    }
+
     private async Task CreateAsync()
     {
         var result = await SessionService.CreateAdHocAsync(_userId, _input.Label, _input.Record);
@@ -176,6 +188,14 @@
         _input = new();
         await ReloadAsync();
     }
+
+    private readonly PeriodicRefresh _refresh;
+
+    public Sessions() => _refresh = new(TimeSpan.FromSeconds(5), () => InvokeAsync(async () =>
+    {
+        await ReloadAsync();
+        StateHasChanged();
+    }));
 
     /// <summary>How long <i>Really end?</i> waits for the confirming click, as in the viewers.</summary>
     private static readonly TimeSpan ConfirmWindow = TimeSpan.FromSeconds(5);
@@ -223,7 +243,11 @@
         _confirmTimeout = null;
     }
 
-    public void Dispose() => CancelConfirm();
+    public void Dispose()
+    {
+        CancelConfirm();
+        _refresh.Dispose();
+    }
 
     private async Task EndAsync(Guid sessionId)
     {
