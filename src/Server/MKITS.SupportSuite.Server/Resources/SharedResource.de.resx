@@ -173,6 +173,7 @@
   <data name="Settings_Email_TestBody" xml:space="preserve"><value>Dies ist eine Test-E-Mail Ihres MKITS-SupportSuite-Servers. E-Mail-Benachrichtigungen funktionieren.</value></data>
   <data name="Settings_Email_TestSent" xml:space="preserve"><value>Test-E-Mail an {0} gesendet.</value></data>
   <data name="Settings_Email_TestFailed" xml:space="preserve"><value>Versand fehlgeschlagen: {0}</value></data>
+  <data name="Settings_Email_TestTimeout" xml:space="preserve"><value>der Mailserver hat nicht innerhalb von {0} Sekunden geantwortet – prüfen Sie Server, Port, Verschlüsselung und die Firewall</value></data>
   <data name="Mail_IpBanned_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Netz {0} gesperrt</value></data>
   <data name="Mail_IpBanned_Body" xml:space="preserve"><value>Das Netz {0} wurde automatisch gesperrt.
 

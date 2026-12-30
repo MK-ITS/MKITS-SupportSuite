@@ -82,6 +82,7 @@
 
 @code {
     private string? _message;
+    private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(30);
     private string? _error;
     private bool _sending;
 
@@ -100,14 +101,22 @@
         }
 
         _sending = true;
+        using var timeout = new CancellationTokenSource(TestTimeout);
         try
         {
-            await EmailSender.SendAsync(new EmailMessage(user.Email, L["Settings_Email_TestSubject"], L["Settings_Email_TestBody"]));
+            await EmailSender.SendAsync(new EmailMessage(user.Email, L["Settings_Email_TestSubject"], L["Settings_Email_TestBody"]), timeout.Token);
             _message = L["Settings_Email_TestSent", user.Email];
         }
-        catch (Exception ex) when (ex is MailKit.ProtocolException or MailKit.Net.Smtp.SmtpCommandException or MailKit.Security.AuthenticationException or System.Net.Sockets.SocketException or IOException or InvalidOperationException)
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
-            // Show the technical reason to the Admin: it is needed to fix the configuration. The password is never part of it.
+            // A mail server that does not answer (wrong port, firewall) kept the page waiting for minutes.
+            _error = L["Settings_Email_TestFailed", L["Settings_Email_TestTimeout", (int)TestTimeout.TotalSeconds]];
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Show the technical reason to the Admin: it is needed to fix the configuration. The password is never part
+            // of it. Any failure – the certificate check (SslHandshakeException) and MimeKit's errors were not in the
+            // former list and ended the page's connection with an error instead of a message.
             _error = L["Settings_Email_TestFailed", ex.Message];
         }
         finally

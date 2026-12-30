@@ -21,6 +21,9 @@ public interface IEmailSender
 /// <summary>SMTP delivery via MailKit (supports STARTTLS and implicit TLS, unlike System.Net.Mail).</summary>
 public sealed class MailKitEmailSender(IOptionsMonitor<SmtpOptions> options) : IEmailSender
 {
+    /// <summary>MimeKit's defaults accept an address without a domain, which no mail server delivers.</summary>
+    private static readonly ParserOptions StrictAddresses = CreateStrictAddresses();
+
     public async Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -31,9 +34,20 @@ public sealed class MailKitEmailSender(IOptionsMonitor<SmtpOptions> options) : I
             throw new InvalidOperationException("E-mail is not configured (Mkits:Smtp:Host or Mkits:Smtp:From is empty).");
         }
 
+        // A clear reason instead of MimeKit's parser exception (shown to the Admin by the test mail, logged otherwise).
+        if (!MailboxAddress.TryParse(StrictAddresses, settings.From, out var from))
+        {
+            throw new InvalidOperationException("Mkits:Smtp:From is not a valid e-mail address.");
+        }
+
+        if (!MailboxAddress.TryParse(StrictAddresses, message.To, out var to))
+        {
+            throw new InvalidOperationException("The recipient is not a valid e-mail address.");
+        }
+
         using var mime = new MimeMessage();
-        mime.From.Add(MailboxAddress.Parse(settings.From));
-        mime.To.Add(MailboxAddress.Parse(message.To));
+        mime.From.Add(from);
+        mime.To.Add(to);
         mime.Subject = message.Subject;
         mime.Body = new TextPart("plain") { Text = message.Body };
 
@@ -53,5 +67,12 @@ public sealed class MailKitEmailSender(IOptionsMonitor<SmtpOptions> options) : I
 
         await client.SendAsync(new SendRequest(mime), cancellationToken).ConfigureAwait(false);
         await client.DisconnectAsync(quit: true, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static ParserOptions CreateStrictAddresses()
+    {
+        var strict = ParserOptions.Default.Clone();
+        strict.AllowAddressesWithoutDomain = false;
+        return strict;
     }
 }
