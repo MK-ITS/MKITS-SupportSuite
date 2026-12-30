@@ -140,6 +140,34 @@ public sealed class SessionRecorderTests : IDisposable
     }
 
     [Fact]
+    public async Task AFailedCapture_DoesNotEndTheStills()
+    {
+        var captures = 0;
+        var recorded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var recorder = new SessionRecorder(SessionId, Key(), (frame, _) =>
+        {
+            lock (_sent)
+            {
+                _sent.Add(frame);
+            }
+
+            recorded.TrySetResult();
+            return Task.CompletedTask;
+        }, Capture, TimeProvider.System);
+
+        EncodedFrame? Capture(CancellationToken cancellationToken) => ++captures == 1
+            ? throw new InvalidOperationException("display mode changed")
+            : new EncodedFrame(VideoCodec.Jpeg, 64, 48, new byte[10], Keyframe: true);
+
+        recorder.StartStills();
+        await recorded.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await recorder.DisposeAsync();
+
+        Assert.True(captures >= 2);
+        Assert.Contains(Open(), e => e.BodyCase == RecordingEntry.BodyOneofCase.Screen);
+    }
+
+    [Fact]
     public async Task TheHeaderChunk_IsRetriedUntilItGetsOut()
     {
         var attempts = 0;
