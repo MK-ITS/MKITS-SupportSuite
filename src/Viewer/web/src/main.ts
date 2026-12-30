@@ -393,6 +393,9 @@ function start(): void {
   root.addEventListener("drop", async (e) => {
     root.classList.remove("drop-target");
     if (!carriesFiles(e)) {
+      if (!(e.target instanceof HTMLInputElement)) {
+        e.preventDefault(); // a link or text dropped anywhere but the chat field must not open in place of the viewer
+      }
       return;
     }
     e.preventDefault();
