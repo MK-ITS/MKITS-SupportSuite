@@ -435,7 +435,8 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     /// Asks the end user. No answer if it no longer matters – with the reason to show (<c>null</c>: the session ended): the
     /// viewer withdrew the offer or left, or nobody answered within <see cref="QuestionTimeout"/>. The viewer gives up
     /// after <see cref="DecisionTimeout"/> without telling the agent, so a later "accept" would create a file that never
-    /// arrives (and hold one of the few slots); asking a little shorter leaves room for the network delay. A dialog that stays open after that is ignored when it is answered.
+    /// arrives (and hold one of the few slots); asking a little shorter leaves room for the network delay. The dialog is closed
+    /// then; one that stays open all the same is ignored when it is answered.
     /// </summary>
     private async Task<(bool? Answer, string? GaveUp)> AskAsync(string name, long size, TaskCompletionSource question, CancellationToken cancellationToken)
     {
@@ -446,13 +447,21 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
             Task<bool> confirm;
             using (CustomerQuestions.Open()) // no supporter input while the customer decides
             {
-                confirm = ui.ConfirmIncomingAsync(name, size, cancellationToken);
+                confirm = ui.ConfirmIncomingAsync(name, size, timeout.Token); // canceled below: closes a question that does not matter any more
                 first = await Task.WhenAny(confirm, question.Task, Task.Delay(QuestionTimeout, _timeProvider, timeout.Token)).ConfigureAwait(false);
             }
 
             if (first == confirm)
             {
-                return (await confirm.ConfigureAwait(false), null); // the caller checks once more that the offer still stands
+                try
+                {
+                    return (await confirm.ConfigureAwait(false), null); // the caller checks once more that the offer still stands
+                }
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // The question could not be shown: decline, so the viewer does not wait for an answer that never comes.
+                    return (false, null);
+                }
             }
 
             return question.Task.IsCompleted ? (null, "cancelled")

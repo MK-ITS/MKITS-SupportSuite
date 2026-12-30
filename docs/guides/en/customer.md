@@ -17,7 +17,8 @@ control of.
 
    If the program says the code is not valid or has expired, ask your supporter for a new one and click **Enter a new
    code** – no new download needed. If it says the code has already been used, the program is probably already open
-   in another window: use that one.
+   in another window: use that one. If the server cannot be reached, check your internet connection and click
+   **Try again**.
 4. The program shows the **name of your supporter** and the **address of the server**. Check both. Only if they are
    right, click **Allow**. Click **Deny** if anything seems wrong – nothing happens then.
 5. On Linux with a modern desktop (Wayland), your system asks once more which screen you want to share.

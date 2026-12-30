@@ -37,8 +37,13 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
     private readonly Button _sendFile = new() { Content = Ui.Get("File_Send"), IsEnabled = false };
     private readonly Button _end = new() { Content = Ui.Get("EndSession"), Background = Brushes.Firebrick, Foreground = Brushes.White };
     private readonly Button _newCode = new() { Content = Ui.Get("NewCode_Button"), IsVisible = false };
+    private readonly Button _retry = new() { Content = Ui.Get("Retry_Button"), IsVisible = false };
     private readonly DispatcherTimer _clipboardTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly CancellationTokenSource _closing = new();
+
+    /// <summary>Canceled when the window closes; unlike <see cref="_closing"/> usable after that, by work that is still winding down.</summary>
+    private readonly CancellationToken _closed;
+
     private readonly ChatHandler _chat;
     private readonly FileTransferHandler _files;
     private readonly ClipboardHandler _clipboard;
@@ -50,9 +55,13 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
     private int _clipboardVersion;
     private bool _ended;
     private bool _started;
+    private bool _wasConnected;
 
     /// <summary>Ad-hoc client only: asks for a new code (same server) and starts a new session window with it.</summary>
     private readonly Action? _enterNewCode;
+
+    /// <summary>Ad-hoc client only: tries the same code again in a new session window (the server could not be reached).</summary>
+    private readonly Action? _tryAgain;
 
     /// <summary>Ad-hoc client: shown right away, opens the desktop (<paramref name="openDesktop"/>) and runs its own session.</summary>
     public SessionWindow(AgentSessionOptions options, Func<CancellationToken, Task<IDesktopAccess>> openDesktop)
@@ -63,11 +72,13 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
         _enterNewCode = () => new ConnectWindow(
             target => new SessionWindow(AgentSessionOptions.FromTarget(target, options.Machine, options.Platform), openDesktop).Show(),
             AgentSessionOptions.ServerText(options.ServerUri)).Show();
+        _tryAgain = () => new SessionWindow(options, openDesktop).Show();
     }
 
     private SessionWindow(Func<SessionWindow, ISessionHost> createHost, bool bridged)
     {
         _createHost = createHost;
+        _closed = _closing.Token;
         _bridged = bridged;
         _chat = new ChatHandler(this);
         _files = new FileTransferHandler(this);
@@ -85,18 +96,23 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
         {
             Margin = new Thickness(16),
             Spacing = 8,
-            Children = { _status, _recording, _supporters, _securityCode, _chatLog, chatRow, _sendFile, _newCode, _end },
+            Children = { _status, _recording, _supporters, _securityCode, _chatLog, chatRow, _sendFile, _newCode, _retry, _end },
         };
 
-        _send.Click += async (_, _) => await SendChatAsync();
-        _sendFile.Click += async (_, _) => await SendFileAsync();
+        _send.Click += async (_, _) => await RunUntilClosedAsync(SendChatAsync);
+        _sendFile.Click += async (_, _) => await RunUntilClosedAsync(SendFileAsync);
         _end.Click += async (_, _) => await EndAsync();
         _newCode.Click += (_, _) =>
         {
             _enterNewCode?.Invoke(); // opened before this window closes: the application ends with its last window
             Close();
         };
-        _clipboardTimer.Tick += async (_, _) => await PollClipboardAsync();
+        _retry.Click += (_, _) =>
+        {
+            _tryAgain?.Invoke();
+            Close();
+        };
+        _clipboardTimer.Tick += async (_, _) => await RunUntilClosedAsync(PollClipboardAsync);
         Opened += async (_, _) => await StartAsync();
         Closing += OnClosing;
         Closed += (_, _) => Dispose();
@@ -195,7 +211,10 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
         if (status == AgentStatus.Ended)
         {
             _ended = true;
-            _newCode.IsVisible = _enterNewCode is not null && AgentSessionOptions.NeedsNewCode(detail);
+            _wasConnected |= _session?.WasConnected == true; // the session is gone when the status is set a second time
+            var next = AgentSessionOptions.NextStep(detail, _wasConnected);
+            _newCode.IsVisible = _enterNewCode is not null && next == CustomerNextStep.NewCode;
+            _retry.IsVisible = _tryAgain is not null && next == CustomerNextStep.Retry;
             _end.IsEnabled = false;
             _send.IsEnabled = false;
             _clipboardTimer.Stop();
@@ -288,7 +307,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
         _session = _createHost(this);
         try
         {
-            if (await _session.RunAsync(_closing.Token) is { } error)
+            if (await _session.RunAsync(_closed) is { } error)
             {
                 OnStatusChanged(AgentStatus.Ended, error.Length == 0 ? null : error);
             }
@@ -316,7 +335,26 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
 
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (!_ended && _session is not null)
+        if (_bridged && e.CloseReason == WindowCloseReason.OSShutdown)
+        {
+            // Only this user's window goes: the session of an installed agent belongs to the service and follows logouts and
+            // user switches (ADR-0025). Ending it here would throw the supporter out with every log-off.
+            _ended = true;
+        }
+        else if (!_ended && _session is { } running && e.CloseReason == WindowCloseReason.OSShutdown)
+        {
+            // The user logs off or shuts down (often the supporter's own restart): canceling the close would hold that up.
+            _ended = true;
+            try
+            {
+                Task.Run(() => running.EndAsync(CancellationToken.None)).Wait(TimeSpan.FromSeconds(2));
+            }
+            catch (AggregateException)
+            {
+                // the connection is gone; the server notices
+            }
+        }
+        else if (!_ended && _session is not null)
         {
             // Closing the window ends the session cleanly (the supporter sees "ended by customer").
             e.Cancel = true;
@@ -335,7 +373,20 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
         _end.IsEnabled = false;
         if (_session is { } session)
         {
-            await session.EndAsync(_closing.Token);
+            await session.EndAsync(_closed);
+        }
+    }
+
+    /// <summary>Work started by a button or a timer: closing the window cancels it, which is no error to report.</summary>
+    private async Task RunUntilClosedAsync(Func<Task> work)
+    {
+        try
+        {
+            await work();
+        }
+        catch (OperationCanceledException) when (_closed.IsCancellationRequested)
+        {
+            // window closed
         }
     }
 
@@ -349,7 +400,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
 
         _chatInput.Text = string.Empty;
         ShowMessage(Ui.Get("Chat_You"), text, DateTimeOffset.Now);
-        if (!await _chat.SendAsync(context, Environment.UserName, text, _closing.Token))
+        if (!await _chat.SendAsync(context, Environment.UserName, text, _closed))
         {
             ShowMessage(Ui.Get("App_Title"), Ui.Get("Chat_Pending"), DateTimeOffset.Now);
         }
@@ -384,7 +435,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
 
         var name = Path.GetFileName(path);
         ShowMessage(Ui.Get("Chat_You"), Ui.Format("File_Offered", name), DateTimeOffset.Now);
-        var sent = await _files.SendFileAsync(context, null, path, _closing.Token);
+        var sent = await _files.SendFileAsync(context, null, path, _closed);
         ShowMessage(Ui.Get("App_Title"), Ui.Format(sent ? "File_Sent" : "File_NotSent", name), DateTimeOffset.Now);
     }
 
@@ -393,7 +444,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
         await RefreshClipboardAsync();
         if (_sharing && _session?.Context is { } context)
         {
-            await _clipboard.PollAsync(context, _closing.Token);
+            await _clipboard.PollAsync(context, _closed);
         }
     }
 

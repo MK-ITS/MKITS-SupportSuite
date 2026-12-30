@@ -28,6 +28,9 @@ public sealed record AgentSessionResult(string? EndReason, string? ErrorCode)
 /// </summary>
 public sealed class AgentSession : ISessionContext, IAsyncDisposable
 {
+    /// <summary>How long ending waits for the server at most.</summary>
+    internal static readonly TimeSpan EndTimeout = TimeSpan.FromSeconds(5);
+
     private readonly AgentSessionOptions _options;
     private readonly ILogger _log;
     private readonly IWebSocketConnector _connector;
@@ -65,6 +68,9 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
+    /// <summary>The server accepted the code (it cannot be used again).</summary>
+    public bool WasConnected => _resumeToken is not null;
+
     /// <summary>Server-assigned session id (after authentication).</summary>
     public string? SessionId => _engine.SessionId;
 
@@ -75,12 +81,26 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
     public async Task<AgentSessionResult> RunAsync(CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
-        var token = linked.Token;
+        try
+        {
+            return await RunCoreAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            // Ended by the user while connecting or reconnecting: a normal end, or the window would go on saying "connecting".
+            _endedByServer.TrySetResult();
+            _ui.OnStatusChanged(AgentStatus.Ended, _endReason);
+            return new AgentSessionResult(_endReason ?? "ended_by_customer", null);
+        }
+    }
 
+    private async Task<AgentSessionResult> RunCoreAsync(CancellationToken token)
+    {
         _ui.OnStatusChanged(AgentStatus.Connecting, _options.ServerUri.Host);
         var first = await ConnectAndAuthenticateAsync(resume: false, token).ConfigureAwait(false);
         if (first is not null)
         {
+            token.ThrowIfCancellationRequested(); // ended by the user in the meantime: a normal end, no error
             _ui.OnStatusChanged(AgentStatus.Ended, first);
             return new AgentSessionResult(null, first);
         }
@@ -101,6 +121,7 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
             var error = await ReconnectAsync(token).ConfigureAwait(false);
             if (error is not null)
             {
+                token.ThrowIfCancellationRequested();
                 _ui.OnStatusChanged(AgentStatus.Ended, error);
                 return new AgentSessionResult(null, error);
             }
@@ -116,18 +137,28 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
         _endReason ??= "ended_by_customer";
         if (_socket is { } socket && _engine.SessionId is { } sessionId)
         {
+            // One limit for both: on a dead connection the send itself can hang (or wait behind one that does), and the
+            // session has to end all the same.
+            using var limit = new CancellationTokenSource(EndTimeout, _timeProvider);
             try
             {
-                await socket.SendAsync(new Frame { EndSession = new EndSession { SessionId = sessionId, Reason = "ended_by_customer" } }, CancellationToken.None).ConfigureAwait(false);
-                await _endedByServer.Task.WaitAsync(TimeSpan.FromSeconds(5), _timeProvider).ConfigureAwait(false);
+                await socket.SendAsync(new Frame { EndSession = new EndSession { SessionId = sessionId, Reason = "ended_by_customer" } }, limit.Token).ConfigureAwait(false);
+                await _endedByServer.Task.WaitAsync(limit.Token).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException or InvalidOperationException or TimeoutException)
+            catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
             {
                 // the connection is gone anyway
             }
         }
 
-        await _stop.CancelAsync().ConfigureAwait(false);
+        try
+        {
+            await _stop.CancelAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // the session ended by itself in the meantime
+        }
     }
 
     /// <inheritdoc />
@@ -232,6 +263,11 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
             await socket.DisposeAsync().ConfigureAwait(false);
             _log.HandshakeDropped(_options.AgentEndpoint);
             return ConnectionErrors.ServerUnreachable;
+        }
+        catch (OperationCanceledException)
+        {
+            await socket.DisposeAsync().ConfigureAwait(false); // ended by the user during the handshake
+            throw;
         }
 
         _resumeToken = result!.AuthResult.ResumeToken;

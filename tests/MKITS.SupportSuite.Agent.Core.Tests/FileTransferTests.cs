@@ -163,9 +163,26 @@ public sealed class FileTransferTests : IDisposable
         _ui.Pending.SetResult(true);
         await WaitForFailureAsync("x.bin", "cancelled");
 
+        Assert.True(_ui.QuestionToken.IsCancellationRequested); // the question disappears
         Assert.DoesNotContain(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileDecision);
         Assert.False(Directory.Exists(_directory) && Directory.EnumerateFileSystemEntries(_directory).Any());
         await WaitForQuestionsClosedAsync();
+    }
+
+    [Fact]
+    public async Task Receive_QuestionCannotBeShown_DeclinesAtOnce()
+    {
+        _ui.Pending = new TaskCompletionSource<bool>();
+        _ui.Pending.SetException(new InvalidOperationException("no window"));
+
+        await _handler.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = "t1", Name = "x.bin", Size = 100 } }, CancellationToken.None);
+
+        for (var i = 0; i < 200 && _context.Sent.IsEmpty; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.False(Assert.Single(_context.Sent).Payload.FileDecision.Accepted);
     }
 
     [Fact]
@@ -178,6 +195,7 @@ public sealed class FileTransferTests : IDisposable
         _ui.Pending.SetResult(true);
         await WaitForFailureAsync("x.bin", "cancelled");
 
+        Assert.True(_ui.QuestionToken.IsCancellationRequested); // the question disappears
         Assert.DoesNotContain(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileDecision);
         Assert.False(Directory.Exists(_directory) && Directory.EnumerateFileSystemEntries(_directory).Any());
         await WaitForQuestionsClosedAsync();
@@ -683,9 +701,13 @@ public sealed class FileTransferTests : IDisposable
         /// <summary>When set, questions wait for this answer (a dialog the customer has not answered yet).</summary>
         public TaskCompletionSource<bool>? Pending { get; set; }
 
+        /// <summary>Canceled when the last question does not matter any more (the dialog closes).</summary>
+        public CancellationToken QuestionToken { get; private set; }
+
         public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _questions);
+            QuestionToken = cancellationToken;
             return Pending?.Task ?? Task.FromResult(Accept);
         }
 

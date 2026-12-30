@@ -62,9 +62,9 @@ internal sealed partial class HelperClient : IScreenSource, IInputInjector, IDis
                 Arguments = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"--elevate {id} {Environment.ProcessId} {sid}"),
             });
         }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        catch (Win32Exception)
         {
-            return null; // the user clicked "No" in the UAC prompt
+            return null; // the user clicked "No" in the UAC prompt, or a policy of this computer forbids the start
         }
 
         if (installer is null)

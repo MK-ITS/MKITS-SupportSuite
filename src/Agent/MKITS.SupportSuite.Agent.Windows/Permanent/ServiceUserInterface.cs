@@ -54,7 +54,7 @@ internal sealed partial class ServiceUserInterface(OnDemandHelper helper) : IAge
             var granted = Show(session, UiText.Get("Consent_Title"), text, MbYesNo | MbIconQuestion | MbTopMost | MbSetForeground, ConsentTimeout, wait: true) == IdYes;
             AgentLog.Write($"consent for {prompt.SupporterDisplayName}: {(granted ? "granted" : "denied")}");
             return granted;
-        }, cancellationToken);
+        }, cancellationToken).WaitAsync(cancellationToken); // the viewer left: the message closes itself later, but nobody waits for it
     }
 
     public void OnSessionAssigned(string operatorName, ConsentPolicy policy)

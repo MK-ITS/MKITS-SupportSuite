@@ -69,6 +69,11 @@ internal static class Program
 
             using var form = new MainForm(options);
             Application.Run(form);
+            if (form.RetryRequested)
+            {
+                continue; // same server, same code: the server could not be reached
+            }
+
             if (!form.NewCodeRequested || FromDialog(AgentSessionOptions.ServerText(options.ServerUri)) is not { } next)
             {
                 return 0;

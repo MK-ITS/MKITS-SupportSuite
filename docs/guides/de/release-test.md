@@ -50,6 +50,10 @@ Passwörtern.
 - [ ] Beenden funktioniert von beiden Seiten; die Sitzungsliste zeigt die Sitzung als beendet.
 - [ ] Das Programm mit einem abgelaufenen (oder schon benutzten) Code starten: Es bietet *Neuen Code eingeben* an; ein
   dort eingegebener neuer Code aus *Sitzungen* startet die Sitzung ohne neuen Download (Windows und Linux).
+- [ ] Das Programm ohne Netz starten: Es bietet *Erneut versuchen* an; mit Netz verbindet es sich dann mit demselben Code.
+- [ ] Das Netz des Kunden abschalten und währenddessen *Sitzung beenden* klicken: Das Fenster zeigt das Ende an.
+- [ ] Eine Datei an den Kunden senden und den Viewer schließen, bevor er antwortet: Die Frage verschwindet.
+- [ ] Windows während einer Sitzung neu starten: Das Programm hält das Herunterfahren nicht auf.
 - [ ] Desktop-Viewer: auf *Sitzungen* herunterladen, einmal starten, danach öffnet *Desktop-Viewer* die Sitzung; beim
   ersten Mal fragt er, ob er dem Server vertrauen soll.
 - [ ] Verbindungsabbrüche beim Supporter: das Netz des Supporters für etwa zwei Minuten abschalten – der Browser-Viewer

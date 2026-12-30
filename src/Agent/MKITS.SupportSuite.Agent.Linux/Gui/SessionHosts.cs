@@ -23,6 +23,9 @@ internal interface ISessionHost : IAsyncDisposable
 
     /// <summary>The user ends the session.</summary>
     Task EndAsync(CancellationToken cancellationToken);
+
+    /// <summary>The server accepted the code of an ad-hoc session (it cannot be used again).</summary>
+    bool WasConnected { get; }
 }
 
 /// <summary>
@@ -33,20 +36,32 @@ internal sealed class AdHocSessionHost(
     AgentSessionOptions options, Func<CancellationToken, Task<IDesktopAccess>> openDesktop, IAgentUserInterface ui, IEnumerable<ISessionChannelHandler> userHandlers)
     : ISessionHost
 {
+    private readonly CancellationTokenSource _endedByUser = new();
     private AgentSession? _session;
     private IDesktopAccess? _desktop;
 
     public ISessionContext? Context => _session;
 
+    public bool WasConnected => _session?.WasConnected == true;
+
     public async Task<string?> RunAsync(CancellationToken cancellationToken)
     {
         try
         {
-            _desktop = await openDesktop(cancellationToken).ConfigureAwait(false);
+            using var opening = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _endedByUser.Token);
+            _desktop = await openDesktop(opening.Token).ConfigureAwait(false);
+            opening.Token.ThrowIfCancellationRequested();
         }
         catch (DesktopUnavailableException ex)
         {
             return ex.Code;
+        }
+        catch (OperationCanceledException) when (_endedByUser.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            // "End session" while the desktop still asked which screen to share: nothing was connected yet, and nothing may
+            // start once that question is answered.
+            ui.OnStatusChanged(AgentStatus.Ended, "ended_by_customer");
+            return null;
         }
 
         await using var streamer = new ScreenStreamer(_desktop.Screen);
@@ -54,11 +69,23 @@ internal sealed class AdHocSessionHost(
         _session = new AgentSession(
             options, new ClientWebSocketConnector(), ui,
             [streamer, new InputHandler(_desktop.Input, _desktop.Screen), .. userHandlers, shells]);
+        if (_endedByUser.IsCancellationRequested)
+        {
+            await _session.EndAsync().ConfigureAwait(false); // ended while the session was being created
+        }
+
         var result = await _session.RunAsync(cancellationToken).ConfigureAwait(false);
         return result.Succeeded ? null : result.ErrorCode ?? string.Empty;
     }
 
-    public Task EndAsync(CancellationToken cancellationToken) => _session?.EndAsync() ?? Task.CompletedTask;
+    public async Task EndAsync(CancellationToken cancellationToken)
+    {
+        await _endedByUser.CancelAsync().ConfigureAwait(false);
+        if (_session is { } session)
+        {
+            await session.EndAsync().ConfigureAwait(false);
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -71,6 +98,8 @@ internal sealed class AdHocSessionHost(
         {
             await _desktop.DisposeAsync().ConfigureAwait(false);
         }
+
+        _endedByUser.Dispose();
     }
 }
 
@@ -105,6 +134,8 @@ internal sealed class BridgeSessionHost : ISessionHost
     }
 
     public ISessionContext? Context => _client;
+
+    public bool WasConnected => true;
 
     public async Task<string?> RunAsync(CancellationToken cancellationToken)
     {

@@ -27,9 +27,14 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
     private readonly Button _sendFile = new() { Text = UiText.Get("File_Send"), AutoSize = true, Enabled = false };
     private readonly Button _end = new() { Text = UiText.Get("EndSession"), AutoSize = true, BackColor = Color.Firebrick, ForeColor = Color.White };
     private readonly Button _newCode = new() { Text = UiText.Get("NewCode_Button"), AutoSize = true, Visible = false };
+    private readonly Button _retry = new() { Text = UiText.Get("Retry_Button"), AutoSize = true, Visible = false };
     private readonly System.Windows.Forms.Timer _clipboardTimer = new() { Interval = 1000 };
     private readonly AgentSessionOptions _options;
     private readonly CancellationTokenSource _closing = new();
+
+    /// <summary>Canceled when the window closes; unlike <see cref="_closing"/> usable after that, by work that is still winding down.</summary>
+    private readonly CancellationToken _closed;
+
     private AgentSession? _session;
     private ChatHandler? _chat;
     private FileTransferHandler? _files;
@@ -45,6 +50,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
+        _closed = _closing.Token;
 
         Text = UiText.Get("App_Title");
         FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -70,20 +76,26 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
         layout.Controls.Add(_elevate);
         layout.Controls.Add(_elevationState);
         layout.Controls.Add(_newCode);
+        layout.Controls.Add(_retry);
         layout.Controls.Add(_end);
         Controls.Add(layout);
 
         AcceptButton = _send;
-        _send.Click += async (_, _) => await SendChatAsync();
+        _send.Click += async (_, _) => await RunUntilClosedAsync(SendChatAsync);
         _end.Click += async (_, _) => await EndAsync();
-        _sendFile.Click += async (_, _) => await SendFileAsync();
-        _elevate.Click += async (_, _) => await ElevateAsync();
+        _sendFile.Click += async (_, _) => await RunUntilClosedAsync(SendFileAsync);
+        _elevate.Click += async (_, _) => await RunUntilClosedAsync(ElevateAsync);
         _newCode.Click += (_, _) =>
         {
             NewCodeRequested = true;
             Close();
         };
-        _clipboardTimer.Tick += async (_, _) => await PollClipboardAsync();
+        _retry.Click += (_, _) =>
+        {
+            RetryRequested = true;
+            Close();
+        };
+        _clipboardTimer.Tick += async (_, _) => await RunUntilClosedAsync(PollClipboardAsync);
     }
 
     /// <summary>
@@ -93,19 +105,13 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
     /// </summary>
     public bool NewCodeRequested { get; private set; }
 
+    /// <summary>The server could not be reached and the customer wants to try again with the same code.</summary>
+    public bool RetryRequested { get; private set; }
+
     // ------------------------------------------------------------------ IAgentUserInterface
 
-    public Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken)
-    {
-        var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        OnUi(() =>
-        {
-            using var dialog = new ConsentForm(prompt);
-            using var registration = cancellationToken.Register(() => dialog.BeginInvoke(dialog.Close));
-            result.TrySetResult(dialog.ShowDialog(this) == DialogResult.Yes);
-        });
-        return result.Task;
-    }
+    public Task<bool> RequestConsentAsync(ConsentPrompt prompt, CancellationToken cancellationToken) =>
+        QuestionForm.AskAsync(OnUi, () => new ConsentForm(prompt), this, cancellationToken);
 
     /// <summary>Visible for as long as the session is recorded (ADR-0031).</summary>
     public void OnRecordingChanged(bool recording) => OnUi(() =>
@@ -131,7 +137,9 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
 
         if (status == AgentStatus.Ended)
         {
-            _newCode.Visible = AgentSessionOptions.NeedsNewCode(detail);
+            var next = AgentSessionOptions.NextStep(detail, _session?.WasConnected == true);
+            _newCode.Visible = next == CustomerNextStep.NewCode;
+            _retry.Visible = next == CustomerNextStep.Retry;
             _helper?.Shutdown();
             _elevate.Enabled = false;
             _ended = true;
@@ -191,22 +199,13 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
 
     public string DownloadDirectory => MKITS.SupportSuite.Common.Files.DownloadsFolder.Resolve();
 
-    public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken)
-    {
-        var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        OnUi(() =>
-        {
-            var answer = MessageBox.Show(
-                this,
-                UiText.Format("File_Confirm_Text", fileName, FormatSize(size), DownloadDirectory),
-                UiText.Get("File_Confirm_Title"),
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question,
-                MessageBoxDefaultButton.Button2); // "No" is the default
-            result.TrySetResult(answer == DialogResult.Yes);
-        });
-        return result.Task;
-    }
+    public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken) => QuestionForm.AskAsync(
+        OnUi,
+        () => new QuestionForm(
+            UiText.Get("File_Confirm_Title"), UiText.Format("File_Confirm_Text", fileName, FormatSize(size), DownloadDirectory),
+            UiText.Get("File_Accept"), UiText.Get("File_Decline")),
+        this,
+        cancellationToken);
 
     public void OnFileReceived(string path) => ShowMessage(UiText.Get("App_Title"), UiText.Format("File_Received", path), DateTimeOffset.Now);
 
@@ -236,7 +235,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
         _session = new AgentSession(_options, new ClientWebSocketConnector(), this, [streamer, input, _clipboard, _chat, _files, _shells]);
         try
         {
-            var result = await _session.RunAsync(_closing.Token);
+            var result = await _session.RunAsync(_closed);
             if (!result.Succeeded)
             {
                 OnStatusChanged(AgentStatus.Ended, result.ErrorCode);
@@ -258,7 +257,21 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
     {
         ArgumentNullException.ThrowIfNull(e);
 
-        if (!_ended && _session is not null)
+        if (!_ended && _session is { } running && e.CloseReason is not CloseReason.UserClosing)
+        {
+            // Windows shuts down or the user logs off (often the supporter's own restart): canceling the close would hold
+            // that up ("this app is preventing shutdown"). Tell the server, but wait only a moment.
+            _ended = true;
+            try
+            {
+                Task.Run(running.EndAsync).Wait(TimeSpan.FromSeconds(2));
+            }
+            catch (AggregateException)
+            {
+                // the connection is gone; the server notices
+            }
+        }
+        else if (!_ended && _session is not null)
         {
             // Closing the window ends the session cleanly (the supporter sees "ended by customer").
             e.Cancel = true;
@@ -294,6 +307,19 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
         }
     }
 
+    /// <summary>Work started by a button or a timer: closing the window cancels it, which is no error to report.</summary>
+    private async Task RunUntilClosedAsync(Func<Task> work)
+    {
+        try
+        {
+            await work();
+        }
+        catch (OperationCanceledException) when (_closed.IsCancellationRequested)
+        {
+            // window closed
+        }
+    }
+
     private async Task SendChatAsync()
     {
         var text = _chatInput.Text.Trim();
@@ -304,7 +330,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
 
         _chatInput.Clear();
         ShowMessage(UiText.Get("Chat_You"), text, DateTimeOffset.Now);
-        if (!await _chat.SendAsync(_session, Environment.UserName, text, _closing.Token))
+        if (!await _chat.SendAsync(_session, Environment.UserName, text, _closed))
         {
             ShowMessage(UiText.Get("App_Title"), UiText.Get("Chat_Pending"), DateTimeOffset.Now);
         }
@@ -318,7 +344,16 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
     {
         _elevate.Enabled = false;
         _elevationState.Text = UiText.Get("Elevate_Waiting");
-        var helper = await Elevation.HelperClient.ElevateAsync(_closing.Token);
+        var helper = await Elevation.HelperClient.ElevateAsync(_closed);
+        if (_ended || IsDisposed)
+        {
+            // The session ended while the Windows prompt was open: the helper with SYSTEM rights must not stay.
+            helper?.Shutdown();
+            helper?.Dispose();
+            _elevationState.Text = string.Empty;
+            return;
+        }
+
         if (helper is null || _screenSource is null || _inputInjector is null)
         {
             _elevationState.Text = UiText.Get("Elevate_Failed");
@@ -340,7 +375,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
         _elevationState.Text = UiText.Get("Elevate_Active");
         if (_session is not null && _chat is not null)
         {
-            await _chat.SendAsync(_session, UiText.Get("App_Title"), UiText.Get("Elevate_ChatNotice"), _closing.Token);
+            await _chat.SendAsync(_session, UiText.Get("App_Title"), UiText.Get("Elevate_ChatNotice"), _closed);
         }
     }
 
@@ -373,7 +408,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
             return;
         }
 
-        var sent = await _files.SendFileAsync(_session, null, dialog.FileName, _closing.Token);
+        var sent = await _files.SendFileAsync(_session, null, dialog.FileName, _closed);
         ShowMessage(UiText.Get("App_Title"), UiText.Format(sent ? "File_Sent" : "File_NotSent", name), DateTimeOffset.Now);
     }
 
@@ -383,24 +418,32 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
     {
         if (_session is not null && _clipboard is not null)
         {
-            await _clipboard.PollAsync(_session, _closing.Token);
+            await _clipboard.PollAsync(_session, _closed);
         }
     }
 
-    private void OnUi(Action action)
+    /// <summary>Returns <c>false</c> if the window is gone and the action does not run.</summary>
+    private bool OnUi(Action action)
     {
         if (IsDisposed)
         {
-            return;
+            return false;
         }
 
-        if (InvokeRequired)
-        {
-            BeginInvoke(action);
-        }
-        else
+        if (!InvokeRequired)
         {
             action();
+            return true;
+        }
+
+        try
+        {
+            BeginInvoke(action);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false; // closed at this very moment
         }
     }
 
@@ -418,6 +461,10 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
         catch (System.Runtime.InteropServices.ExternalException)
         {
             return default; // clipboard is locked by another application – try again next time
+        }
+        catch (InvalidOperationException)
+        {
+            return default; // closed at this very moment
         }
     }
 
