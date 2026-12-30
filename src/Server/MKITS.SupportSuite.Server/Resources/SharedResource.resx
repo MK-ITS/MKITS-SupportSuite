@@ -275,6 +275,12 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Viewer_Quality_Best" xml:space="preserve"><value>Best quality</value></data>
   <data name="Viewer_ActualSize" xml:space="preserve"><value>1:1</value></data>
   <data name="Viewer_ActualSizeHint" xml:space="preserve"><value>Show the remote screen at its actual size (scroll instead of scaling)</value></data>
+  <data name="Viewer_Fullscreen" xml:space="preserve"><value>Full screen</value></data>
+  <data name="Viewer_FullscreenHint" xml:space="preserve"><value>Full screen. In Chrome and Edge, shortcuts such as Alt+Tab, the Windows key and Ctrl+W then go to the customer's computer; hold Esc to leave.</value></data>
+  <data name="Viewer_Key_CtrlAltDel" xml:space="preserve"><value>Ctrl+Alt+Del</value></data>
+  <data name="Viewer_Key_Win" xml:space="preserve"><value>Win</value></data>
+  <data name="Viewer_Key_AltTab" xml:space="preserve"><value>Alt+Tab</value></data>
+  <data name="Viewer_Key_PrintScreen" xml:space="preserve"><value>PrtScn</value></data>
   <data name="Viewer_Primary" xml:space="preserve"><value>primary</value></data>
   <data name="Viewer_ClipboardSend" xml:space="preserve"><value>Send clipboard</value></data>
   <data name="Viewer_ClipboardCopy" xml:space="preserve"><value>Copy customer clipboard</value></data>

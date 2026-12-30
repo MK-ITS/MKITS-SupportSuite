@@ -275,6 +275,12 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Viewer_Quality_Best" xml:space="preserve"><value>Beste Qualität</value></data>
   <data name="Viewer_ActualSize" xml:space="preserve"><value>1:1</value></data>
   <data name="Viewer_ActualSizeHint" xml:space="preserve"><value>Bildschirm in Originalgröße zeigen (scrollen statt skalieren)</value></data>
+  <data name="Viewer_Fullscreen" xml:space="preserve"><value>Vollbild</value></data>
+  <data name="Viewer_FullscreenHint" xml:space="preserve"><value>Vollbild. In Chrome und Edge gehen Tastenkürzel wie Alt+Tab, die Windows-Taste und Strg+W dann an den Computer des Kunden; zum Verlassen Esc gedrückt halten.</value></data>
+  <data name="Viewer_Key_CtrlAltDel" xml:space="preserve"><value>Strg+Alt+Entf</value></data>
+  <data name="Viewer_Key_Win" xml:space="preserve"><value>Win</value></data>
+  <data name="Viewer_Key_AltTab" xml:space="preserve"><value>Alt+Tab</value></data>
+  <data name="Viewer_Key_PrintScreen" xml:space="preserve"><value>Druck</value></data>
   <data name="Viewer_Primary" xml:space="preserve"><value>Hauptmonitor</value></data>
   <data name="Viewer_ClipboardSend" xml:space="preserve"><value>Zwischenablage senden</value></data>
   <data name="Viewer_ClipboardCopy" xml:space="preserve"><value>Zwischenablage des Kunden kopieren</value></data>

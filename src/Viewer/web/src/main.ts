@@ -8,7 +8,9 @@ import { type SessionPayload, SessionPayloadSchema, SpecialKeyKind } from "./gen
 import { RemoteDisplay } from "./display";
 import { FileTransfers, MAX_RECEIVE_SIZE, fileFailureText } from "./files";
 import { confirmTwice } from "./confirm";
+import { Fullscreen } from "./fullscreen";
 import { formatSize, formatText } from "./text";
+import { UnreadTitle } from "./unread";
 import { VideoFrameAssembler } from "./frames";
 import { Reconnector, type TicketResult } from "./reconnect";
 import { RemoteTerminals } from "./terminal";
@@ -141,8 +143,10 @@ function start(): void {
   });
 
   const progressItems = new Map<string, HTMLLIElement>();
+  const unread = new UnreadTitle();
   const files = new FileTransfers((payload) => session.send(payload), {
     confirm: (name, size, withdrawn) => new Promise<boolean>((resolve) => {
+      unread.note(); // the customer offers a file and waits for the answer
       const item = document.createElement("li");
       item.className = "file-offer";
       item.append(document.createTextNode(formatText(t("Viewer_FileOffered"), name, formatSize(size)) + " "));
@@ -225,6 +229,7 @@ function start(): void {
       }
       case "chatMessage":
         addChat(payload.body.value.author, payload.body.value.text);
+        unread.note();
         break;
       case "fileOffer":
       case "fileChunk":
@@ -282,6 +287,8 @@ function start(): void {
     applyScale(actual);
     writeSetting("mkits.viewer.actualSize", String(actual));
   });
+
+  new Fullscreen(root, element<HTMLButtonElement>("viewer-fullscreen")).attach();
 
   for (const button of root.querySelectorAll<HTMLButtonElement>("button[data-special]")) {
     button.addEventListener("click", () => {

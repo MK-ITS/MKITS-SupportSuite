@@ -210,9 +210,11 @@ public static class ViewerPage
                   <option value="best">{T("Viewer_Quality_Best")}</option>
                 </select>
                 <button type="button" class="secondary" id="viewer-actual-size" aria-pressed="false" title="{T("Viewer_ActualSizeHint")}">{T("Viewer_ActualSize")}</button>
-                <button type="button" class="secondary" data-special="CTRL_ALT_DEL">Ctrl+Alt+Del</button>
-                <button type="button" class="secondary" data-special="WIN">Win</button>
-                <button type="button" class="secondary" data-special="ALT_TAB">Alt+Tab</button>
+                <button type="button" class="secondary" id="viewer-fullscreen" aria-pressed="false" title="{T("Viewer_FullscreenHint")}">{T("Viewer_Fullscreen")}</button>
+                <button type="button" class="secondary" data-special="CTRL_ALT_DEL">{T("Viewer_Key_CtrlAltDel")}</button>
+                <button type="button" class="secondary" data-special="WIN">{T("Viewer_Key_Win")}</button>
+                <button type="button" class="secondary" data-special="ALT_TAB">{T("Viewer_Key_AltTab")}</button>
+                <button type="button" class="secondary" data-special="PRINT_SCREEN">{T("Viewer_Key_PrintScreen")}</button>
                 <button type="button" class="secondary" id="viewer-clipboard-send">{T("Viewer_ClipboardSend")}</button>
                 <button type="button" class="secondary" id="viewer-clipboard-copy" hidden>{T("Viewer_ClipboardCopy")}</button>
                 <button type="button" class="secondary" id="viewer-file-send">{T("Viewer_FileSend")}</button>

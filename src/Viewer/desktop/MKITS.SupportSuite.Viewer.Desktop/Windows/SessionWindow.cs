@@ -9,6 +9,7 @@ using System.Threading.Channels;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -67,6 +68,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private readonly Button _clipboardSend = new() { Content = Ui.Get("Viewer_ClipboardSend") };
     private readonly Button _clipboardCopy = new() { Content = Ui.Get("Viewer_ClipboardCopy"), IsVisible = false };
     private readonly Button _fileSend = new() { Content = Ui.Get("Viewer_FileSend") };
+    private readonly ToggleButton _fullscreen = new() { Content = Ui.Get("Viewer_Fullscreen") };
     private readonly TextBlock _fileProgress = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly List<uint> _monitorIds = [];
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -74,6 +76,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private readonly DispatcherTimer _endConfirm = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly WheelAccumulator _wheelX = new();
     private readonly WheelAccumulator _wheelY = new();
+    private readonly string _baseTitle;
     private Bitmap? _frame;
     private uint _monitorId;
     private bool _streaming;
@@ -82,6 +85,8 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private bool _moveScheduled;
     private TimeSpan _lastMove;
     private int _disposed;
+    private WindowState _windowedState = WindowState.Normal;
+    private int _unread;
     private string? _remoteClipboard;
 
     public SessionWindow(ViewerLaunchLink link)
@@ -90,7 +95,13 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         _session = new ViewerSession(link, new ClientWebSocketConnector(), this, OperatingSystem.IsWindows() ? "windows" : "linux");
         _files = new FileTransfers(_session.SendAsync, this);
 
-        Title = Ui.Format("Viewer_Title", link.ServerDisplayName);
+        _baseTitle = Ui.Format("Viewer_Title", link.ServerDisplayName);
+        Title = _baseTitle;
+        Activated += (_, _) =>
+        {
+            _unread = 0;
+            Title = _baseTitle;
+        };
         Width = 1280;
         Height = 800;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -109,6 +120,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         toolbar.Children.Add(_securityCode);
         toolbar.Children.Add(_monitors);
         toolbar.Children.Add(_quality);
+        toolbar.Children.Add(_fullscreen);
         toolbar.Children.Add(SpecialKeyButton(Ui.Get("Viewer_Key_CtrlAltDel"), SpecialKeyKind.CtrlAltDel));
         toolbar.Children.Add(SpecialKeyButton(Ui.Get("Viewer_Key_Win"), SpecialKeyKind.Win));
         toolbar.Children.Add(SpecialKeyButton(Ui.Get("Viewer_Key_AltTab"), SpecialKeyKind.AltTab));
@@ -147,6 +159,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         _quality.SelectionChanged += (_, _) => SendQuality();
         _end.Click += async (_, _) => await EndClickedAsync();
         _endConfirm.Tick += (_, _) => DisarmEnd();
+        _fullscreen.IsCheckedChanged += (_, _) => WindowState = _fullscreen.IsChecked == true ? WindowState.FullScreen : _windowedState;
         _reopen.Click += async (_, _) => await ReopenAsync();
         send.Click += (_, _) => SendChat();
         _clipboardSend.Click += async (_, _) => await SendClipboardAsync();
@@ -245,7 +258,11 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
                 break;
             case SessionPayload.BodyOneofCase.ChatMessage:
                 var message = payload.ChatMessage;
-                Dispatcher.UIThread.Post(() => AddChatLine(Truncate(message.Author, 100), Truncate(message.Text, 4000)));
+                Dispatcher.UIThread.Post(() =>
+                {
+                    AddChatLine(Truncate(message.Author, 100), Truncate(message.Text, 4000));
+                    NoteUnread();
+                });
                 break;
             case SessionPayload.BodyOneofCase.ClipboardText:
                 var text = payload.ClipboardText.Text;
@@ -493,6 +510,37 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     // ------------------------------------------------------------------ input
 
     /// <summary>
+    /// Counts chat messages and offered files that arrive while the window is in the background in its title
+    /// ("(2) MKITS Viewer – …", shown in the taskbar), until the window is activated again – as the browser viewer's tab.
+    /// </summary>
+    private void NoteUnread()
+    {
+        if (IsActive)
+        {
+            return;
+        }
+
+        _unread++;
+        Title = "(" + _unread.ToString(CultureInfo.CurrentCulture) + ") " + _baseTitle;
+    }
+
+    /// <summary>Keeps the full screen button in step when the window leaves full screen another way (the window manager).</summary>
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == WindowStateProperty)
+        {
+            var state = change.GetNewValue<WindowState>();
+            if (state != WindowState.FullScreen)
+            {
+                _windowedState = state == WindowState.Minimized ? _windowedState : state;
+            }
+
+            _fullscreen.IsChecked = state == WindowState.FullScreen;
+        }
+    }
+
+    /// <summary>
     /// Ending a session ends it for the customer too, and an ad-hoc code cannot be used again: the first click asks
     /// (the button shows "Really end?"), a second one within five seconds ends it – as in the browser viewer.
     /// </summary>
@@ -720,6 +768,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken) =>
         Dispatcher.UIThread.InvokeAsync(async () =>
         {
+            NoteUnread(); // the customer offers a file and waits for the answer
             var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var dialog = new MessageWindow(
                 Ui.Get("Viewer_FileConfirm_Title"), Ui.Format("Viewer_FileConfirm_Text", fileName, FormatSize(size), DownloadDirectory),
