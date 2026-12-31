@@ -64,7 +64,8 @@ Sie können die Sitzung jederzeit beenden.</value></data>
   <data name="File_Received" xml:space="preserve"><value>Datei gespeichert: {0}</value></data>
   <data name="File_Failed" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0}</value></data>
   <data name="File_FailedBecause" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0} – {1}</value></data>
-  <data name="File_Reason_io" xml:space="preserve"><value>die Datei konnte nicht gelesen oder gespeichert werden (Datenträger voll, kein Zugriff?)</value></data>
+  <data name="File_Reason_io" xml:space="preserve"><value>die Datei konnte nicht gelesen oder gespeichert werden (kein Zugriff?)</value></data>
+  <data name="File_Reason_disk_full" xml:space="preserve"><value>auf dem Datenträger ist nicht genug Platz</value></data>
   <data name="File_Reason_checksum" xml:space="preserve"><value>sie wurde unterwegs beschädigt, bitte erneut versuchen</value></data>
   <data name="File_Reason_invalid_chunk" xml:space="preserve"><value>sie kam unterwegs durcheinander, bitte erneut versuchen</value></data>
   <data name="File_Reason_timeout" xml:space="preserve"><value>die Gegenseite hat nicht mehr geantwortet</value></data>

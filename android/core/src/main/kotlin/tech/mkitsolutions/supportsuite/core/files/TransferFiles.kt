@@ -26,19 +26,21 @@ object TransferFiles {
     /** Largest file accepted or offered. */
     const val MAX_FILE_SIZE = 4L * 1024 * 1024 * 1024
 
-    private const val MAX_NAME = 200
-    private const val MAX_EXTENSION = 20
+    /** In UTF-8: file systems allow 255 bytes, and a file being received has a longer name. */
+    private const val MAX_NAME_BYTES = 200
+    private const val MAX_EXTENSION_BYTES = 20
 
     private val reservedNames = setOf(
         "CON", "PRN", "AUX", "NUL",
         "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        "COM\u00B9", "COM\u00B2", "COM\u00B3", "LPT\u00B9", "LPT\u00B2", "LPT\u00B3", "CONIN\$", "CONOUT\$",
     )
 
     /**
      * Makes a received name safe: no directories, no characters invalid on Windows or Linux, no control or format
      * characters (bidirectional overrides could disguise the extension), no reserved device names,
-     * no trailing dots/spaces, at most 200 characters. Never returns an empty name.
+     * no trailing dots/spaces, at most 200 bytes in UTF-8. Never returns an empty name.
      */
     fun sanitizeFileName(name: String?): String {
         val candidate = name.orEmpty().replace('\\', '/').substringAfterLast('/')
@@ -56,13 +58,13 @@ object TransferFiles {
         }
 
         var result = cleaned.trim().trimEnd('.', ' ')
-        if (result.length > MAX_NAME) {
+        if (utf8Size(result) > MAX_NAME_BYTES) {
             val dot = result.lastIndexOf('.')
             val extension = if (dot >= 0) result.substring(dot) else ""
-            result = if (extension.isNotEmpty() && extension.length <= MAX_EXTENSION) {
-                result.take(MAX_NAME - extension.length) + extension
+            result = if (extension.isNotEmpty() && utf8Size(extension) <= MAX_EXTENSION_BYTES) {
+                shorten(result.substring(0, dot), MAX_NAME_BYTES - utf8Size(extension)) + extension
             } else {
-                result.take(MAX_NAME)
+                shorten(result, MAX_NAME_BYTES)
             }
         }
 
@@ -70,8 +72,25 @@ object TransferFiles {
             return "file"
         }
 
-        val stem = result.substringBefore('.')
+        val stem = result.substringBefore('.').trimEnd(' ') // "CON .txt" is the device, too
         return if (reservedNames.any { it.equals(stem, ignoreCase = true) }) "_$result" else result
+    }
+
+    private fun utf8Size(text: String) = text.toByteArray(Charsets.UTF_8).size
+
+    /** The first characters that fit into [maxBytes]; never half a character, no space or dot at the end. */
+    private fun shorten(text: String, maxBytes: Int): String {
+        var end = 0
+        var bytes = 0
+        while (end < text.length) {
+            val next = text.offsetByCodePoints(end, 1)
+            bytes += utf8Size(text.substring(end, next))
+            if (bytes > maxBytes) {
+                break
+            }
+            end = next
+        }
+        return text.substring(0, end).trimEnd('.', ' ')
     }
 
     /** Transfer ids are opaque tokens: 1–64 letters, digits, '-' or '_'. */

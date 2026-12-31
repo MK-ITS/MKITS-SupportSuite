@@ -344,7 +344,8 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Viewer_EndConfirm" xml:space="preserve"><value>Really end?</value></data>
   <data name="Viewer_EndsSoon" xml:space="preserve"><value>This session ends in {0} min – the longest a session may last on this server. To go on afterwards, start a new session.</value></data>
   <data name="Viewer_FileFailedBecause" xml:space="preserve"><value>File transfer failed: {0} – {1}</value></data>
-  <data name="Viewer_FileReason_io" xml:space="preserve"><value>the file could not be read or saved (disk full, no access?)</value></data>
+  <data name="Viewer_FileReason_io" xml:space="preserve"><value>the file could not be read or saved (no access?)</value></data>
+  <data name="Viewer_FileReason_disk_full" xml:space="preserve"><value>there is not enough space on the disk</value></data>
   <data name="Viewer_FileReason_checksum" xml:space="preserve"><value>it was damaged on the way, please try again</value></data>
   <data name="Viewer_FileReason_invalid_chunk" xml:space="preserve"><value>it was garbled on the way, please try again</value></data>
   <data name="Viewer_FileReason_timeout" xml:space="preserve"><value>the other side stopped answering</value></data>

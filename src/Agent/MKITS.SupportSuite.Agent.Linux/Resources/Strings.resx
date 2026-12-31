@@ -64,7 +64,8 @@ You can end the session at any time.</value></data>
   <data name="File_Received" xml:space="preserve"><value>File saved: {0}</value></data>
   <data name="File_Failed" xml:space="preserve"><value>File transfer failed: {0}</value></data>
   <data name="File_FailedBecause" xml:space="preserve"><value>File transfer failed: {0} – {1}</value></data>
-  <data name="File_Reason_io" xml:space="preserve"><value>the file could not be read or saved (disk full, no access?)</value></data>
+  <data name="File_Reason_io" xml:space="preserve"><value>the file could not be read or saved (no access?)</value></data>
+  <data name="File_Reason_disk_full" xml:space="preserve"><value>there is not enough space on the disk</value></data>
   <data name="File_Reason_checksum" xml:space="preserve"><value>it was damaged on the way, please try again</value></data>
   <data name="File_Reason_invalid_chunk" xml:space="preserve"><value>it was garbled on the way, please try again</value></data>
   <data name="File_Reason_timeout" xml:space="preserve"><value>the other side stopped answering</value></data>

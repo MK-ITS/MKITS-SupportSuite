@@ -43,7 +43,8 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     internal static readonly TimeSpan DecisionTimeout = TransferFiles.DecisionTimeout;
     internal static readonly TimeSpan QuestionTimeout = TransferFiles.QuestionTimeout;
 
-    private const string PartSuffix = TransferFiles.PartSuffix;
+    /// <summary>The viewer said no, left or did not answer: nothing more to explain.</summary>
+    private const string Declined = "";
     private const Common.Protocol.ViewerPermissions FilesPermission = Common.Protocol.ViewerPermissions.Files;
 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
@@ -57,7 +58,8 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     /// offers: a <c>FileCancel</c> or a departing viewer finds the offer in exactly one of the two.
     /// </summary>
     private readonly Lock _gate = new();
-    private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _pendingDecisions = new(StringComparer.Ordinal);
+    /// <summary>Viewers that were offered a file: <c>null</c> once accepted, otherwise why not (<see cref="Declined"/>, or a reason to show).</summary>
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<string?>> _pendingDecisions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Outgoing> _outgoing = new(StringComparer.Ordinal);
 
     public async Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)
@@ -100,7 +102,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
 
                 if (_pendingDecisions.TryRemove(Key(viewerId, payload.FileCancel.TransferId), out var waiting))
                 {
-                    waiting.TrySetResult(false);
+                    waiting.TrySetResult(string.IsNullOrEmpty(payload.FileCancel.Reason) ? Declined : payload.FileCancel.Reason); // accepted, but e.g. its disk is full
                 }
 
                 // The viewer gave up on a file it accepted (storage, checksum …): stop streaming it.
@@ -125,7 +127,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
                 // Only the viewer that was asked can answer for itself.
                 if (_pendingDecisions.TryRemove(Key(viewerId, payload.FileDecision.TransferId), out var decision))
                 {
-                    decision.TrySetResult(payload.FileDecision.Accepted);
+                    decision.TrySetResult(payload.FileDecision.Accepted ? null : Declined);
                 }
 
                 break;
@@ -166,7 +168,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         {
             if (_pendingDecisions.TryRemove(key, out var decision))
             {
-                decision.TrySetResult(false);
+                decision.TrySetResult(Declined);
             }
         }
 
@@ -232,17 +234,22 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
             var sent = false;
             foreach (var (target, decision) in decisions)
             {
-                bool accepted;
+                string? refusal;
                 try
                 {
-                    accepted = await decision.Task.WaitAsync(DecisionTimeout, _timeProvider, cancellationToken).ConfigureAwait(false);
+                    refusal = await decision.Task.WaitAsync(DecisionTimeout, _timeProvider, cancellationToken).ConfigureAwait(false);
                 }
                 catch (TimeoutException)
                 {
-                    accepted = false;
+                    refusal = Declined;
                 }
 
-                if (accepted && await StreamFileAsync(context, target, transferId, path, info.Length, cancellationToken).ConfigureAwait(false))
+                if (refusal is not null && refusal != Declined)
+                {
+                    ui.OnTransferFailed(info.Name, refusal);
+                }
+
+                if (refusal is null && await StreamFileAsync(context, target, transferId, path, info.Length, cancellationToken).ConfigureAwait(false))
                 {
                     sent = true;
                 }
@@ -259,9 +266,9 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         }
     }
 
-    private TaskCompletionSource<bool> RegisterDecision(string viewerId, string transferId)
+    private TaskCompletionSource<string?> RegisterDecision(string viewerId, string transferId)
     {
-        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var decision = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pendingDecisions[Key(viewerId, transferId)] = decision;
         return decision;
     }
@@ -396,7 +403,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
 
             bool withdrawn;
             var accepted = false;
-            var failed = false;
+            string? failure = null;
             lock (_gate)
             {
                 // Still ours only if no FileCancel or departing viewer took it meanwhile; the file is created in the same
@@ -404,8 +411,8 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
                 withdrawn = !_asking.TryRemove(KeyValuePair.Create(key, question));
                 if (!withdrawn && answer.Value)
                 {
-                    accepted = TryCreateIncoming(key, name, (long)offer.Size);
-                    failed = !accepted;
+                    failure = TryCreateIncoming(key, name, (long)offer.Size);
+                    accepted = failure is null;
                 }
             }
 
@@ -415,9 +422,12 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
                 return;
             }
 
-            if (failed)
+            if (failure is not null)
             {
-                ui.OnTransferFailed(name, "io"); // folder not writable, disk full: the viewer hears "no" at once
+                // Folder not writable, disk full: the viewer hears at once that and why nothing can be sent.
+                ui.OnTransferFailed(name, failure);
+                await context.SendAsync(viewerId, new SessionPayload { FileCancel = new FileCancel { TransferId = offer.TransferId, Reason = failure } }, cancellationToken).ConfigureAwait(false);
+                return;
             }
 
             await DecideAsync(context, viewerId, offer.TransferId, accepted, cancellationToken).ConfigureAwait(false);
@@ -474,22 +484,19 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         }
     }
 
-    /// <summary>Opens the temporary file; <c>false</c> if the download folder cannot be written. Called under <see cref="_gate"/>.</summary>
-    private bool TryCreateIncoming(string key, string name, long size)
+    /// <summary>Opens the temporary file; <c>null</c>, or why it cannot be stored. Called under <see cref="_gate"/>.</summary>
+    private string? TryCreateIncoming(string key, string name, long size)
     {
+        var directory = ui.DownloadDirectory;
         try
         {
-            var directory = ui.DownloadDirectory;
-            Directory.CreateDirectory(directory);
-            // The temporary name never contains peer-supplied characters beyond the sanitized file name.
-            var partPath = Path.Combine(directory, $"{name}.{Guid.NewGuid():N}{PartSuffix}");
-            var stream = new FileStream(partPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, ChunkSize, useAsync: true);
-            _incoming[key] = new Incoming(name, size, partPath, stream, directory);
-            return true;
+            var stream = TransferFiles.CreatePart(directory, name, size);
+            _incoming[key] = new Incoming(name, size, stream.Name, stream, directory);
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return TransferFiles.FailureReason(ex, directory, size);
         }
     }
 
@@ -513,7 +520,8 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Disk full, folder removed …: cancel this transfer instead of breaking the whole session.
-            await FailAsync(context, viewerId, chunk.TransferId, transfer, "io", cancellationToken).ConfigureAwait(false);
+            var reason = TransferFiles.FailureReason(ex, transfer.Directory, chunk.Data.Length);
+            await FailAsync(context, viewerId, chunk.TransferId, transfer, reason, cancellationToken).ConfigureAwait(false);
             return;
         }
 

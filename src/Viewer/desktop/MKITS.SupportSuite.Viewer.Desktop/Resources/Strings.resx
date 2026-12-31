@@ -103,7 +103,8 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_FileTooMany" xml:space="preserve"><value>Only the first {0} files were offered; drop the others again afterwards.</value></data>
   <data name="Viewer_FolderNotSent" xml:space="preserve"><value>Folders cannot be sent – pack them into a ZIP file first.</value></data>
   <data name="Viewer_FileFailedBecause" xml:space="preserve"><value>File transfer failed: {0} – {1}</value></data>
-  <data name="Viewer_FileReason_io" xml:space="preserve"><value>the file could not be read or saved (disk full, no access?)</value></data>
+  <data name="Viewer_FileReason_io" xml:space="preserve"><value>the file could not be read or saved (no access?)</value></data>
+  <data name="Viewer_FileReason_disk_full" xml:space="preserve"><value>there is not enough space on the disk</value></data>
   <data name="Viewer_FileReason_checksum" xml:space="preserve"><value>it was damaged on the way, please try again</value></data>
   <data name="Viewer_FileReason_invalid_chunk" xml:space="preserve"><value>it was garbled on the way, please try again</value></data>
   <data name="Viewer_FileReason_timeout" xml:space="preserve"><value>the other side stopped answering</value></data>

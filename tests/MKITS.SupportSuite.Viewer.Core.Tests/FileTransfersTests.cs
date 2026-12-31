@@ -219,7 +219,7 @@ public sealed class FileTransfersTests : IDisposable
         {
             await OfferAsync("t6", "a.bin", 10);
 
-            Assert.False(Next().FileDecision.Accepted);
+            Assert.Equal(("t6", "io"), Next().FileCancel is var cancel ? (cancel.TransferId, cancel.Reason) : default);
             Assert.Equal(("a.bin", "io"), Assert.Single(_ui.Failed));
         }
         finally

@@ -103,7 +103,8 @@ Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Se
   <data name="Viewer_FileTooMany" xml:space="preserve"><value>Nur die ersten {0} Dateien wurden angeboten; ziehen Sie die übrigen danach erneut hierher.</value></data>
   <data name="Viewer_FolderNotSent" xml:space="preserve"><value>Ordner können nicht gesendet werden – packen Sie sie zuerst in eine ZIP-Datei.</value></data>
   <data name="Viewer_FileFailedBecause" xml:space="preserve"><value>Dateiübertragung fehlgeschlagen: {0} – {1}</value></data>
-  <data name="Viewer_FileReason_io" xml:space="preserve"><value>die Datei konnte nicht gelesen oder gespeichert werden (Datenträger voll, kein Zugriff?)</value></data>
+  <data name="Viewer_FileReason_io" xml:space="preserve"><value>die Datei konnte nicht gelesen oder gespeichert werden (kein Zugriff?)</value></data>
+  <data name="Viewer_FileReason_disk_full" xml:space="preserve"><value>auf dem Datenträger ist nicht genug Platz</value></data>
   <data name="Viewer_FileReason_checksum" xml:space="preserve"><value>sie wurde unterwegs beschädigt, bitte erneut versuchen</value></data>
   <data name="Viewer_FileReason_invalid_chunk" xml:space="preserve"><value>sie kam unterwegs durcheinander, bitte erneut versuchen</value></data>
   <data name="Viewer_FileReason_timeout" xml:space="preserve"><value>die Gegenseite hat nicht mehr geantwortet</value></data>

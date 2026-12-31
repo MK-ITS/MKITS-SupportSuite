@@ -75,6 +75,9 @@ class FileTransferHandlerTest {
         val long = TransferFiles.sanitizeFileName("a".repeat(300) + ".pdf")
         assertEquals(200, long.length)
         assertTrue(long.endsWith(".pdf"))
+        val chinese = TransferFiles.sanitizeFileName("\u6587".repeat(100) + ".pdf") // 3 bytes each
+        assertEquals("\u6587".repeat(65) + ".pdf", chinese)
+        assertEquals("_CON .txt", TransferFiles.sanitizeFileName("CON .txt"))
     }
 
     @Test

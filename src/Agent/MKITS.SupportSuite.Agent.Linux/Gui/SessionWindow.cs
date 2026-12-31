@@ -5,6 +5,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -255,21 +256,37 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
     /// Returns the text read by the clipboard timer: X11 clipboard access is asynchronous and needs the UI thread, so it
     /// is never done synchronously from the handler.
     /// </summary>
-    public string? GetText() => _clipboardText;
-
-    public void SetText(string text)
+    public bool TryGetText(out string? text)
     {
+        text = _clipboardText;
+        return true;
+    }
+
+    public Task<bool> SetTextAsync(string text)
+    {
+        var written = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         _clipboardText = text; // no echo back to the supporter
         Interlocked.Increment(ref _clipboardVersion);
         Post(async () =>
         {
-            if (Clipboard is { } clipboard)
+            var success = false;
+            try
             {
-                await clipboard.SetTextAsync(text);
+                if (Clipboard is { } clipboard)
+                {
+                    await clipboard.SetTextAsync(text);
+                    success = true;
+                }
+            }
+            catch (Exception)
+            {
+                // the desktop refused it: the handler tries again
             }
 
             Interlocked.Increment(ref _clipboardVersion); // also discard reads that started before the write landed
+            written.TrySetResult(success);
         });
+        return written.Task;
     }
 
     // ------------------------------------------------------------------ IFileTransferUi
@@ -300,7 +317,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
             PlaceBottomRight();
         }
 
-        // The clipboard is read asynchronously, so GetText() serves a cache. Prime it before the session runs and keep it
+        // The clipboard is read asynchronously, so TryGetText() serves a cache. Prime it before the session runs and keep it
         // fresh from now on: ClipboardHandler records the current content as "already known" when a viewer becomes
         // ready, and an empty cache would make the user's existing clipboard look like a new change and leak it.
         await RefreshClipboardAsync();
@@ -454,9 +471,10 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
     {
         if (Clipboard is { } clipboard)
         {
-            // A read that overlaps SetText would restore the old content and send it back as a "change".
+            // A read that overlaps SetTextAsync would restore the old content and send it back as a "change".
             var version = Volatile.Read(ref _clipboardVersion);
-            var text = await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(clipboard);
+            using var data = await clipboard.TryGetDataAsync();
+            var text = data is null || SecretClipboard.IsMarked(data.Formats) ? null : await data.TryGetTextAsync();
             if (version == Volatile.Read(ref _clipboardVersion))
             {
                 _clipboardText = text;

@@ -232,6 +232,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - A clipboard held open by another program (Windows) is reported in the desktop viewer instead of failing silently;
   copying the customer's clipboard confirms that it worked.
 - *End session* on a dead connection reports it as lost after 8 seconds (up to 90 before), with *Open again*.
+- Received files carry Windows' mark for files from the internet, as downloads of the browser viewer do: Windows asks before
+  it starts such a program, and Office opens such a document in the protected view.
 
 ### Windows client and agent
 
@@ -268,6 +270,11 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   Before, a computer went to sleep in the middle of a long installation that the supporter only watched.
 - Administrator mode of an ad-hoc session works in the Windows session of the customer. When the customer worked over Remote
   Desktop, the supporter saw and controlled the desktop at the physical console instead, possibly another user's.
+- Clipboard: a text the customer copied before the session, or before the supporter sent one, is no longer sent when another
+  program holds the clipboard at that moment. Copied passwords that a password manager marks as secret are not sent (also on
+  Linux). A text from the supporter is tried again while the clipboard is in use.
+- Files: a disk without enough space is noticed before the first byte is sent, and both sides say so. Long names in
+  scripts such as Chinese or Cyrillic can be stored on Linux.
 
 ### Linux client and agent
 

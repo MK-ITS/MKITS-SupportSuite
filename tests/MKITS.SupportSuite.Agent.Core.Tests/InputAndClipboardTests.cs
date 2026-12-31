@@ -148,7 +148,6 @@ public sealed class InputAndClipboardTests
     {
         var clipboard = new FakeClipboard { Text = "local secret" };
         var handler = new ClipboardHandler(clipboard);
-        await handler.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
 
         await handler.PollAsync(_context, CancellationToken.None);
         Assert.Empty(_context.Sent); // existing clipboard content is not pushed to a new supporter
@@ -163,6 +162,100 @@ public sealed class InputAndClipboardTests
         var (viewerId, payload) = Assert.Single(_context.Sent);
         Assert.Null(viewerId);
         Assert.Equal("copied by customer", payload.ClipboardText.Text);
+    }
+
+    [Fact]
+    public async Task Clipboard_LockedWhenTheSupporterWrites_DoesNotSendTheCustomersOldText()
+    {
+        // The write failed, and the next check took the old content for a change: the supporter got a text the customer
+        // had copied before the session.
+        var clipboard = new FakeClipboard { Text = "local secret" };
+        var handler = new ClipboardHandler(clipboard, retryDelay: TimeSpan.FromMilliseconds(1));
+        await handler.PollAsync(_context, CancellationToken.None);
+
+        clipboard.Locked = true;
+        await handler.HandleAsync(_context, "v1", new SessionPayload { ClipboardText = new ClipboardText { Text = "from supporter" } }, CancellationToken.None);
+        for (var i = 0; i < 500 && clipboard.Attempts < ClipboardHandler.SetAttempts; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await Task.Delay(50);
+        await handler.PollAsync(_context, CancellationToken.None);
+        clipboard.Locked = false;
+        await handler.PollAsync(_context, CancellationToken.None);
+        Assert.Empty(_context.Sent);
+
+        clipboard.Text = "copied by customer";
+        await handler.PollAsync(_context, CancellationToken.None);
+        Assert.Equal("copied by customer", Assert.Single(_context.Sent).Payload.ClipboardText.Text);
+    }
+
+    [Fact]
+    public async Task Clipboard_LockedWhenTheSupporterConnects_DoesNotSendWhatWasThere()
+    {
+        var clipboard = new FakeClipboard { Text = "local secret", Locked = true };
+        var handler = new ClipboardHandler(clipboard);
+        await handler.PollAsync(_context, CancellationToken.None);
+
+        clipboard.Locked = false;
+        await handler.PollAsync(_context, CancellationToken.None);
+        await handler.PollAsync(_context, CancellationToken.None);
+
+        Assert.Empty(_context.Sent);
+    }
+
+    [Fact]
+    public async Task Clipboard_IsCheckedWhileTheSupportersTextIsStillWritten_SendsNothing()
+    {
+        var writing = new TaskCompletionSource();
+        var clipboard = new FakeClipboard { Text = "one", Slow = writing.Task };
+        var handler = new ClipboardHandler(clipboard);
+        await handler.PollAsync(_context, CancellationToken.None);
+
+        clipboard.Text = "two"; // copied just before
+        await handler.HandleAsync(_context, "v1", new SessionPayload { ClipboardText = new ClipboardText { Text = "from supporter" } }, CancellationToken.None);
+        await handler.PollAsync(_context, CancellationToken.None);
+
+        Assert.Empty(_context.Sent);
+        writing.SetResult();
+    }
+
+    [Fact]
+    public async Task Clipboard_NewerTextWhileTheOlderIsStillWritten_EndsUpOnTheClipboard()
+    {
+        var writing = new TaskCompletionSource();
+        var clipboard = new FakeClipboard { Slow = writing.Task };
+        var handler = new ClipboardHandler(clipboard);
+        foreach (var text in new[] { "first", "second", "third" })
+        {
+            await handler.HandleAsync(_context, "v1", new SessionPayload { ClipboardText = new ClipboardText { Text = text } }, CancellationToken.None);
+        }
+
+        Assert.Equal(1, clipboard.Attempts); // never two writes at once
+        writing.SetResult();
+        for (var i = 0; i < 500 && clipboard.Writes < 2; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.Equal(("third", 2), (clipboard.Text, clipboard.Writes)); // the one in between was never needed
+    }
+
+    [Fact]
+    public async Task Clipboard_TextIsGoneAndComesBack_IsSentAgain()
+    {
+        var clipboard = new FakeClipboard();
+        var handler = new ClipboardHandler(clipboard);
+        await handler.PollAsync(_context, CancellationToken.None);
+        clipboard.Text = "a";
+        await handler.PollAsync(_context, CancellationToken.None);
+        clipboard.Text = null; // e.g. a password that its program marked
+        await handler.PollAsync(_context, CancellationToken.None);
+        clipboard.Text = "a";
+        await handler.PollAsync(_context, CancellationToken.None);
+
+        Assert.Equal(["a", "a"], _context.Sent.Select(s => s.Payload.ClipboardText.Text));
     }
 
     [Fact]

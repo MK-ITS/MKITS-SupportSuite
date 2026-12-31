@@ -35,6 +35,7 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
 
     private readonly ChatHandler _chat;
     private readonly ClipboardHandler _clipboard;
+    private readonly Platform.WindowsClipboard _systemClipboard = new();
     private readonly FileTransferHandler _files;
     private readonly ShellHandler _shells;
     private readonly KeepAwakeHandler _awake = new(Platform.PowerRequest.HoldAsync);
@@ -238,19 +239,24 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
         }
     });
 
-    public string? GetText() => InvokeOnUi(() => Clipboard.ContainsText() ? Clipboard.GetText() : null);
-
-    public void SetText(string text) => OnUi(() =>
+    public bool TryGetText(out string? text)
     {
-        try
+        var (readable, current) = InvokeOnUi(() => (_systemClipboard.TryGetText(out var t), t));
+        text = current;
+        return readable;
+    }
+
+    /// <summary>Posted: the receive loop must never wait for the UI thread.</summary>
+    public Task<bool> SetTextAsync(string text)
+    {
+        var written = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!OnUi(() => written.TrySetResult(Platform.WindowsClipboard.TrySetText(text))))
         {
-            Clipboard.SetText(text.Length == 0 ? " " : text);
+            written.TrySetResult(false); // the window is gone
         }
-        catch (System.Runtime.InteropServices.ExternalException)
-        {
-            // clipboard locked by another application
-        }
-    });
+
+        return written.Task;
+    }
 
     public string DownloadDirectory => MKITS.SupportSuite.Common.Files.DownloadsFolder.Resolve();
 
