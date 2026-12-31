@@ -42,7 +42,7 @@ Für Betreiber und Admins eines MKITS-SupportSuite-Servers. Installation: [insta
 - **Adhoc:** Ein Supporter legt eine Sitzung an und nennt dem Kunden einen 8-stelligen Code. Der Kunde gibt ihn im Portal ein, startet den heruntergeladenen Client und stimmt der Verbindung zu. Es bleibt nichts installiert.
 - **Dauerhaft:** Auf einem Gerät ist ein Agent installiert und einer **Gerätegruppe** zugeordnet. Berechtigte Supporter können sich jederzeit gemäß der **Zustimmungsrichtlinie** der Gruppe aufschalten. Die Einstellung **Aufzeichnung** der Gruppe entscheidet, ob ihre Sitzungen aufgezeichnet werden: *Aus*, *Optional* (der Supporter wählt *Verbinden und aufzeichnen*) oder *Immer*.
 
-**Zustimmungsrichtlinien** (je Gerätegruppe): *Fragen* (Benutzer am Gerät muss zustimmen), *Hinweis* (nur Banner), *Still* (keine Abfrage – nur wo rechtlich zulässig, z. B. unbeaufsichtigte Server). Adhoc-Sitzungen verwenden immer *Fragen*. Ein sichtbares Banner und die Schaltfläche *Sitzung beenden* sind am Endgerät immer vorhanden.
+**Zustimmungsrichtlinien** (je Gerätegruppe): *Fragen* (Benutzer am Gerät muss zustimmen), *Hinweis* (nur Banner), *Still* (keine Abfrage – nur wo rechtlich zulässig, z. B. unbeaufsichtigte Server). Adhoc-Sitzungen verwenden immer *Fragen*. Ein sichtbares Banner und die Schaltfläche *Sitzung beenden* sind am Endgerät immer vorhanden. Eine geänderte Richtlinie gilt für jede Sitzung, die danach beginnt; laufende Sitzungen behalten ihre.
 
 **Sicherheitsmodell in einem Satz:** Der gesamte Verkehr läuft über HTTPS/WSS 443 durch Ihren Server, die Sitzungsinhalte sind zwischen Agent und Viewer Ende-zu-Ende-verschlüsselt, sodass der Server sie nicht lesen kann – außer bei Sitzungen, die Sie ausdrücklich aufzeichnen (allen Beteiligten angekündigt).
 

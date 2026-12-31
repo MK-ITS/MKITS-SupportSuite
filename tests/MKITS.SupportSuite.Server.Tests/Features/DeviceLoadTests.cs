@@ -59,9 +59,16 @@ public sealed class DeviceLoadTests : IDisposable
             await Task.WhenAll(closing);
             Assert.All(devices, device => Assert.False(Hub.IsDeviceOnline(device.Id)));
 
-            await _factory.Services.GetRequiredService<DeviceSightings>().StoreAsync();
+            // Stored a moment later, all together (DeviceSightingWriter).
             await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
-            Assert.Equal(DeviceCount, await db.Devices.CountAsync(d => d.LastSeenAt != null && d.LastIp != null));
+            var stored = 0;
+            for (var i = 0; i < 100 && stored < DeviceCount; i++)
+            {
+                await Task.Delay(100);
+                stored = await db.Devices.CountAsync(d => d.LastSeenAt != null && d.LastIp != null);
+            }
+
+            Assert.Equal(DeviceCount, stored);
         }
         finally
         {

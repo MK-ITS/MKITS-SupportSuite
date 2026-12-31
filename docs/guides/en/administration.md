@@ -42,7 +42,7 @@ For operators and Admins of an MKITS-SupportSuite server. Installation: [install
 - **Ad-hoc:** a supporter creates a session and tells the customer an 8-digit code. The customer enters it on the portal, runs the downloaded client and approves the connection. Nothing stays installed.
 - **Permanent:** an agent is installed on a device and enrolled into a **device group**. Authorized supporters can connect at any time according to the group's **consent policy**. The group's **Recording** setting decides whether its sessions are recorded: *Off*, *Optional* (the supporter chooses *Connect and record*) or *Always*.
 
-**Consent policies** (per device group): *Ask* (end user must approve), *Notify* (banner only), *Silent* (no prompt – use only where legally permitted, e.g. unattended servers). Ad-hoc sessions always use *Ask*. A visible banner and an *End session* button are always present on the end device.
+**Consent policies** (per device group): *Ask* (end user must approve), *Notify* (banner only), *Silent* (no prompt – use only where legally permitted, e.g. unattended servers). Ad-hoc sessions always use *Ask*. A visible banner and an *End session* button are always present on the end device. A changed policy applies to every session that starts afterwards; running sessions keep theirs.
 
 **Security model in one sentence:** all traffic runs over HTTPS/WSS 443 through your server, session content is end-to-end encrypted between agent and viewer, so the server cannot read it – except for sessions you explicitly record (announced to all participants).
 

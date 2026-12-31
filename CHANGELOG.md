@@ -135,6 +135,13 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   shows it, e.g. *(1) Sessions*.
 - Web UI and all texts in English and German (a test checks that every text of the server, the agents and the desktop
   viewer exists in both, with the same placeholders).
+- Many devices at once no longer hold up running sessions. When all of 1000 installed devices came back together (a
+  restart of the server), or hundreds were enrolled at the same time, connections that were already there waited up to
+  three seconds for the database. *Last seen*, address and version are now stored together, and enrollments queue.
+- A changed consent policy of a device group applies to the next session, also on devices that are online; before, they
+  kept the old one until they connected again (security review F34).
+- *Last seen* of devices that are online is stored every 15 minutes, so it is not weeks old after a power failure of the
+  server.
 
 ### Browser viewer
 
