@@ -435,6 +435,16 @@ jobs:
           echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
           "$jdk/bin/java" -version
 
+      # Without it every run downloaded Gradle and all libraries again, and one hiccup of a repository failed the run.
+      - name: Cache Gradle and the libraries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/wrapper
+            ~/.gradle/caches/modules-2
+          key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/**') }}
+          restore-keys: gradle-
+
       - name: Test, lint and build
         working-directory: android
         run: ./gradlew --no-daemon --stacktrace :core:test :app:lintDebug :app:assembleDebug
