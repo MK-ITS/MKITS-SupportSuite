@@ -49,12 +49,16 @@ public interface IFileTransferUi
 public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<bool>> send, IFileTransferUi ui, TimeProvider? timeProvider = null) : IDisposable
 {
     internal const int MaxConcurrentIncoming = 3;
+
+    /// <summary>The customer said no or did not answer: nothing more to explain.</summary>
+    private const string Declined = "";
     internal static readonly TimeSpan DecisionTimeout = TransferFiles.DecisionTimeout;
     internal static readonly TimeSpan QuestionTimeout = TransferFiles.QuestionTimeout;
 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, Incoming> _incoming = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _decisions = new(StringComparer.Ordinal);
+    /// <summary>Offers to the customer: <c>null</c> once accepted, otherwise why not (<see cref="Declined"/>, or a reason to show).</summary>
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<string?>> _decisions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Upload> _uploads = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Question> _asking = new(StringComparer.Ordinal);
 
@@ -95,7 +99,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
             case SessionPayload.BodyOneofCase.FileDecision:
                 if (_decisions.TryRemove(payload.FileDecision.TransferId, out var decision))
                 {
-                    decision.TrySetResult(payload.FileDecision.Accepted);
+                    decision.TrySetResult(payload.FileDecision.Accepted ? null : Declined);
                 }
 
                 break;
@@ -122,7 +126,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
 
                 if (_decisions.TryRemove(payload.FileCancel.TransferId, out var waiting))
                 {
-                    waiting.TrySetResult(false);
+                    waiting.TrySetResult(string.IsNullOrEmpty(payload.FileCancel.Reason) ? Declined : CancelReason(payload.FileCancel.Reason)); // accepted, but e.g. the disk is full
                 }
 
                 // The customer's side gave up on a file it accepted (storage, checksum …): stop sending it.
@@ -153,7 +157,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
 
         var name = TransferFiles.SanitizeFileName(info.Name);
         var transferId = Guid.NewGuid().ToString("N");
-        var decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var decision = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         _decisions[transferId] = decision;
         try
         {
@@ -162,17 +166,22 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
                 return false;
             }
 
-            bool accepted;
+            string? refusal;
             try
             {
-                accepted = await decision.Task.WaitAsync(DecisionTimeout, _timeProvider, cancellationToken).ConfigureAwait(false);
+                refusal = await decision.Task.WaitAsync(DecisionTimeout, _timeProvider, cancellationToken).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
-                accepted = false;
+                refusal = Declined;
             }
 
-            return accepted && await StreamFileAsync(transferId, name, info, cancellationToken).ConfigureAwait(false);
+            if (refusal is not null && refusal != Declined)
+            {
+                ui.OnTransferFailed(name, refusal);
+            }
+
+            return refusal is null && await StreamFileAsync(transferId, name, info, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -198,7 +207,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         {
             if (_decisions.TryRemove(key, out var decision))
             {
-                decision.TrySetResult(false);
+                decision.TrySetResult(Declined);
             }
         }
 
@@ -218,7 +227,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
 
         foreach (var decision in _decisions.Values)
         {
-            decision.TrySetResult(false);
+            decision.TrySetResult(Declined);
         }
 
         foreach (var upload in _uploads.Values)
@@ -366,7 +375,8 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
                 return;
             }
 
-            bool withdrawn, timedOut = false, failed = false;
+            bool withdrawn, timedOut = false;
+            string? failure = null;
             lock (_gate)
             {
                 // Still ours only if no FileCancel took it meanwhile; the file is created in the same step, so a later
@@ -380,8 +390,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
 
                 if (!withdrawn && accepted)
                 {
-                    accepted = TryCreateIncoming(offer, name);
-                    failed = !accepted;
+                    failure = TryCreateIncoming(offer, name);
                 }
             }
 
@@ -395,9 +404,12 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
             {
                 ui.OnTransferFailed(name, "timeout");
             }
-            else if (failed)
+            else if (failure is not null)
             {
-                ui.OnTransferFailed(name, "io"); // the agent hears "no" at once
+                // The agent hears at once that and why nothing can be sent.
+                ui.OnTransferFailed(name, failure);
+                await send(new SessionPayload { FileCancel = new FileCancel { TransferId = offer.TransferId, Reason = failure } }, cancellationToken).ConfigureAwait(false);
+                return;
             }
 
             await send(new SessionPayload { FileDecision = new FileDecision { TransferId = offer.TransferId, Accepted = accepted } }, cancellationToken).ConfigureAwait(false);
@@ -439,22 +451,19 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         return transfers;
     }
 
-    /// <summary>Opens the temporary file; <c>false</c> if the Downloads folder cannot be written (the agent is told at once).</summary>
-    private bool TryCreateIncoming(FileOffer offer, string name)
+    /// <summary>Opens the temporary file; <c>null</c>, or why it cannot be stored.</summary>
+    private string? TryCreateIncoming(FileOffer offer, string name)
     {
+        var directory = ui.DownloadDirectory;
         try
         {
-            var directory = ui.DownloadDirectory;
-            Directory.CreateDirectory(directory);
-            // The temporary name contains nothing from the peer except the sanitized file name.
-            var partPath = Path.Combine(directory, $"{name}.{Guid.NewGuid():N}{TransferFiles.PartSuffix}");
-            var stream = new FileStream(partPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, TransferFiles.ChunkSize, useAsync: true);
-            _incoming[offer.TransferId] = new Incoming(name, (long)offer.Size, partPath, stream, directory);
-            return true;
+            var stream = TransferFiles.CreatePart(directory, name, (long)offer.Size);
+            _incoming[offer.TransferId] = new Incoming(name, (long)offer.Size, stream.Name, stream, directory);
+            return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return TransferFiles.FailureReason(ex, directory, (long)offer.Size);
         }
     }
 
@@ -477,7 +486,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            await FailAsync(chunk.TransferId, transfer, "io", cancellationToken).ConfigureAwait(false);
+            await FailAsync(chunk.TransferId, transfer, TransferFiles.FailureReason(ex, transfer.Directory, chunk.Data.Length), cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -517,6 +526,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
 
         try
         {
+            TransferFiles.MarkAsFromInternet(transfer.PartPath); // before it gets its name: never there without the mark
             var finalPath = TransferFiles.UniquePath(transfer.Directory, transfer.FileName);
             File.Move(transfer.PartPath, finalPath);
             transfer.Dispose();

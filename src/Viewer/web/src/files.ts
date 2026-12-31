@@ -92,7 +92,7 @@ export class FileTransfers {
   private readonly askingSizes = new Map<string, number>();
   /** Sizes of received files the page still holds (until it calls `release`). */
   private readonly held = new Map<object, number>();
-  private readonly decisions = new Map<string, (accepted: boolean) => void>();
+  private readonly decisions = new Map<string, (accepted: boolean, reason?: string) => void>();
   /** Uploads in progress; a reason once cancelled. */
   private readonly uploads = new Map<string, Upload>();
   /** Counts {@link reset}s: an offer answered after a reset belongs to keys that no longer exist. */
@@ -161,7 +161,7 @@ export class FileTransfers {
           this.incoming.delete(payload.body.value.transferId);
           this.ui.failed(transfer.name, reason);
         }
-        this.decisions.get(payload.body.value.transferId)?.(false);
+        this.decisions.get(payload.body.value.transferId)?.(false, payload.body.value.reason); // accepted, but e.g. the disk is full
         const upload = this.uploads.get(payload.body.value.transferId);
         if (upload && upload.cancelled === null) {
           upload.cancelled = reason; // the customer's side gave up after accepting (storage, checksum …)
@@ -201,10 +201,12 @@ export class FileTransfers {
   /** Offers a file to the customer; the customer must accept it. Returns false if declined or failed. */
   async upload(file: UploadSource): Promise<boolean> {
     const transferId = crypto.randomUUID().replaceAll("-", "");
+    let refusal = "";
     const decision = new Promise<boolean>((resolve) => {
       const timer = setTimeout(() => resolve(false), DECISION_TIMEOUT_MS);
-      this.decisions.set(transferId, (accepted) => {
+      this.decisions.set(transferId, (accepted, reason = "") => {
         clearTimeout(timer);
+        refusal = reason;
         resolve(accepted);
       });
     });
@@ -213,6 +215,9 @@ export class FileTransfers {
     const accepted = await decision;
     this.decisions.delete(transferId);
     if (!accepted) {
+      if (refusal) {
+        this.ui.failed(file.name, refusal);
+      }
       return false;
     }
 
@@ -412,7 +417,7 @@ function equal(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 /** Failure reasons with their own text (`Viewer_FileReason_<reason>`); the same codes the agents send in FileCancel. */
-export const FILE_FAILURE_REASONS: readonly string[] = ["io", "checksum", "invalid_chunk", "timeout", "connection", "cancelled"];
+export const FILE_FAILURE_REASONS: readonly string[] = ["io", "disk_full", "checksum", "invalid_chunk", "timeout", "connection", "cancelled"];
 
 /**
  * "File transfer failed: name – why" for the reasons the supporter can act on, just the name for any other. The reason

@@ -119,8 +119,9 @@ from the receiver, unanswered within two minutes counts as no (on both sides: th
 "accept" cannot start a transfer the sender gave up on; the same holds when the sender withdraws the offer with
 `FileCancel` or leaves while the receiver is still asking). A receiver has at most three open questions and incoming
 transfers together; further offers are declined without asking. A receiver that accepted but cannot create the file
-(folder not writable, disk full) answers `accepted: false` at once. Either side may send `FileCancel{reason}` at any time –
-also after accepting (e.g. `io` when the receiver cannot store the file, `checksum`, `invalid_chunk`); the sender then
+answers with `FileCancel{reason}` instead of a decision at once: `io` (folder not writable) or `disk_full` (it reserves
+the space for the whole file first). Either side may send `FileCancel{reason}` at any time –
+also after accepting (e.g. `io` or `disk_full` when the receiver cannot store the file, `checksum`, `invalid_chunk`); the sender then
 stops streaming and does not send `FileComplete`. After `FileComplete` the receiver answers with
 `FileAck{saved: true}` once the checksum matched and the file has its final name (a free name: an existing file or
 folder of that name is never replaced), or with `FileCancel` (`checksum`, `io`); only then does the sender report the

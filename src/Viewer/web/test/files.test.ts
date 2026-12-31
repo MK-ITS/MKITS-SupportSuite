@@ -432,6 +432,19 @@ describe("FileTransfers", () => {
     expect(events).toEqual(["failed setup.exe io"]);
   });
 
+  it("says why a file the customer accepted cannot be stored there", async () => {
+    const { transfers, sent, events } = setup();
+    const upload = transfers.upload({ name: "image.iso", size: 1, slice: () => ({ arrayBuffer: async () => new ArrayBuffer(1) }) });
+    await new Promise((r) => setTimeout(r, 0));
+    const transferId = sent[0]?.body.case === "fileOffer" ? sent[0].body.value.transferId : "";
+
+    await transfers.handle(payload({ body: { case: "fileCancel", value: { transferId, reason: "disk_full" } } })); // instead of a decision
+
+    expect(await upload).toBe(false);
+    expect(events).toEqual(["failed image.iso disk_full"]);
+    expect(sent).toHaveLength(1);
+  });
+
   it("counts an upload as sent when the customer's side never confirms (before protocol 0.8)", async () => {
     vi.useFakeTimers();
     try {
@@ -507,6 +520,6 @@ describe("fileFailureText", () => {
   });
 
   it("covers every reason the agents send", () => {
-    expect([...FILE_FAILURE_REASONS].sort()).toEqual(["cancelled", "checksum", "connection", "invalid_chunk", "io", "timeout"]);
+    expect([...FILE_FAILURE_REASONS].sort()).toEqual(["cancelled", "checksum", "connection", "disk_full", "invalid_chunk", "io", "timeout"]);
   });
 });

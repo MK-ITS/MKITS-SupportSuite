@@ -153,12 +153,32 @@ public sealed class FakeClipboard : IClipboard
 
     public int Writes { get; private set; }
 
-    public string? GetText() => Text;
+    /// <summary>Another program holds the clipboard.</summary>
+    public bool Locked { get; set; }
 
-    public void SetText(string text)
+    /// <summary>When set, a text is written only once this completes.</summary>
+    public Task? Slow { get; set; }
+
+    public int Attempts { get; private set; }
+
+    public bool TryGetText(out string? text)
     {
+        text = Locked ? null : Text;
+        return !Locked;
+    }
+
+    public async Task<bool> SetTextAsync(string text)
+    {
+        Attempts++;
+        await (Slow ?? Task.CompletedTask);
+        if (Locked)
+        {
+            return false;
+        }
+
         Text = text;
         Writes++;
+        return true;
     }
 }
 

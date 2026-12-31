@@ -40,6 +40,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
     private FileTransferHandler? _files;
     private ShellHandler? _shells;
     private ClipboardHandler? _clipboard;
+    private readonly Platform.WindowsClipboard _systemClipboard = new();
     private ScreenSourceHolder? _screen;
     private Platform.SwitchableScreenSource? _screenSource;
     private Platform.SwitchableInputInjector? _inputInjector;
@@ -180,20 +181,24 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
 
     // ------------------------------------------------------------------ IClipboard (STA: UI thread only)
 
-    public string? GetText() => InvokeOnUi(() => Clipboard.ContainsText() ? Clipboard.GetText() : null);
-
-    /// <summary>Posted, not awaited: the receive loop must never wait for the UI thread.</summary>
-    public void SetText(string text) => OnUi(() =>
+    public bool TryGetText(out string? text)
     {
-        try
+        var (readable, current) = InvokeOnUi(() => (_systemClipboard.TryGetText(out var t), t));
+        text = current;
+        return readable;
+    }
+
+    /// <summary>Posted: the receive loop must never wait for the UI thread.</summary>
+    public Task<bool> SetTextAsync(string text)
+    {
+        var written = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!OnUi(() => written.TrySetResult(Platform.WindowsClipboard.TrySetText(text))))
         {
-            Clipboard.SetText(text.Length == 0 ? " " : text);
+            written.TrySetResult(false); // the window is gone
         }
-        catch (System.Runtime.InteropServices.ExternalException)
-        {
-            // clipboard locked by another application
-        }
-    });
+
+        return written.Task;
+    }
 
     // ------------------------------------------------------------------ IFileTransferUi
 

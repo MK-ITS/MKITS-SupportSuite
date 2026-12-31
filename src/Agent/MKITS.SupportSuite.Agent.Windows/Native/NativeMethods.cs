@@ -80,6 +80,37 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static unsafe partial bool GetTokenInformation(SafeAccessTokenHandle token, int informationClass, void* information, int length, out int returned);
 
+    [LibraryImport("user32.dll")]
+    internal static partial uint GetClipboardSequenceNumber();
+
+    [LibraryImport("user32.dll", EntryPoint = "RegisterClipboardFormatW", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial uint RegisterClipboardFormat(string name);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool IsClipboardFormatAvailable(uint format);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool OpenClipboard(nint newOwner);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool CloseClipboard();
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint GetClipboardData(uint format);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial nuint GlobalSize(nint memory);
+
+    [LibraryImport("kernel32.dll")]
+    internal static unsafe partial void* GlobalLock(nint memory);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool GlobalUnlock(nint memory);
+
     internal const uint PowerRequestContextSimpleString = 1;
     internal const int PowerRequestDisplayRequired = 0;
     internal const int PowerRequestSystemRequired = 1;

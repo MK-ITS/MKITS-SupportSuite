@@ -9,22 +9,45 @@ namespace MKITS.SupportSuite.Agent.Core.Features;
 /// <summary>Platform clipboard (text only; files go through file transfer).</summary>
 public interface IClipboard
 {
-    string? GetText();
+    /// <summary>
+    /// <c>false</c> if it cannot be read right now (another program holds it). <c>null</c> for no text, and for text that
+    /// its program marked as not meant for others (password managers do).
+    /// </summary>
+    bool TryGetText(out string? text);
 
-    void SetText(string text);
+    /// <summary><c>false</c> if it cannot be written right now. Must not block the caller.</summary>
+    Task<bool> SetTextAsync(string text);
 }
 
 /// <summary>
 /// Synchronizes clipboard text both ways: text from a viewer is placed on the local clipboard; local changes
-/// (polled with <see cref="PollAsync"/>) are sent to all ready viewers. Text that just arrived is not echoed back.
+/// (polled with <see cref="PollAsync"/>) are sent to all ready viewers. Only changes: what was there before a supporter
+/// connected or wrote to it is never sent, also when the clipboard is locked at that moment – the first content that
+/// can be read then only counts as the starting point. So text that just arrived is not echoed back either.
 /// </summary>
-public sealed class ClipboardHandler(IClipboard clipboard) : ISessionChannelHandler
+public sealed class ClipboardHandler(IClipboard clipboard, TimeSpan? retryDelay = null) : ISessionChannelHandler
 {
     /// <summary>Protocol limit (docs/protocol.md §5).</summary>
     internal const int MaxTextLength = 1024 * 1024;
 
-    private readonly object _lock = new();
+    /// <summary>How often a text from a viewer is tried while another program holds the clipboard.</summary>
+    internal const int SetAttempts = 4;
+
+    /// <summary>A window that is closing may never write; changes would be held back for ever.</summary>
+    private static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(10);
+
+    private readonly TimeSpan _retryDelay = retryDelay ?? TimeSpan.FromMilliseconds(500);
+    private readonly Lock _lock = new();
     private string? _lastKnown;
+
+    /// <summary><see cref="_lastKnown"/> is what the clipboard held; <c>false</c>: the next content is only noted.</summary>
+    private bool _known;
+
+    /// <summary>Texts from viewers that are being written.</summary>
+    private int _writing;
+
+    /// <summary>Counts the texts from viewers; only the newest one is written.</summary>
+    private int _version;
 
     public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)
     {
@@ -35,26 +58,14 @@ public sealed class ClipboardHandler(IClipboard clipboard) : ISessionChannelHand
             return Task.CompletedTask;
         }
 
-        // Never call the platform clipboard while holding the lock: implementations may marshal to a UI thread
-        // that is itself waiting for the lock (PollAsync runs on a UI timer on Windows).
+        int version;
         lock (_lock)
         {
-            _lastKnown = payload.ClipboardText.Text;
+            _writing++;
+            version = ++_version;
         }
 
-        clipboard.SetText(payload.ClipboardText.Text);
-        return Task.CompletedTask;
-    }
-
-    public Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)
-    {
-        // Do not push the current clipboard to a new supporter unasked – only later changes are shared.
-        var current = clipboard.GetText();
-        lock (_lock)
-        {
-            _lastKnown ??= current;
-        }
-
+        _ = WriteAsync(payload.ClipboardText.Text, version); // the receive loop does not wait for the clipboard
         return Task.CompletedTask;
     }
 
@@ -63,17 +74,68 @@ public sealed class ClipboardHandler(IClipboard clipboard) : ISessionChannelHand
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var text = clipboard.GetText();
+        int version;
         lock (_lock)
         {
-            if (string.IsNullOrEmpty(text) || text.Length > MaxTextLength || string.Equals(text, _lastKnown, StringComparison.Ordinal))
+            if (_writing > 0)
             {
                 return;
             }
 
+            version = _version;
+        }
+
+        // Never call the platform clipboard while holding the lock: implementations may marshal to a UI thread
+        // that is itself waiting for the lock (this runs on a UI timer on Windows).
+        if (!clipboard.TryGetText(out var text))
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            if (_writing > 0 || version != _version)
+            {
+                return; // read before a viewer's text arrived
+            }
+
+            var changed = _known && !string.Equals(text, _lastKnown, StringComparison.Ordinal);
+            _known = true;
             _lastKnown = text;
+            if (!changed || string.IsNullOrEmpty(text) || text.Length > MaxTextLength)
+            {
+                return;
+            }
         }
 
         await context.SendAsync(null, new SessionPayload { ClipboardText = new ClipboardText { Text = text } }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task WriteAsync(string text, int version)
+    {
+        try
+        {
+            for (var attempt = 1; Volatile.Read(ref _version) == version; attempt++)
+            {
+                if (await clipboard.SetTextAsync(text).WaitAsync(WriteTimeout).ConfigureAwait(false) || attempt == SetAttempts)
+                {
+                    return;
+                }
+
+                await Task.Delay(_retryDelay).ConfigureAwait(false);
+            }
+        }
+        catch (Exception)
+        {
+            // the window is closing, or the platform's clipboard failed
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                _writing--;
+                _known = false; // the viewer's text, or – if it could not be written – still the user's own
+            }
+        }
     }
 }

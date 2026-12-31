@@ -70,11 +70,92 @@ public static class TransferFiles
         "CON", "PRN", "AUX", "NUL",
         "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        "COM\u00B9", "COM\u00B2", "COM\u00B3", "LPT\u00B9", "LPT\u00B2", "LPT\u00B3", "CONIN$", "CONOUT$",
     };
 
     /// <summary>
+    /// Longest file name in UTF-8. Linux allows 255 <b>bytes</b>, and a file being received has an id and
+    /// <see cref="PartSuffix"/> behind its name: counted in characters, a name of 80 Chinese ones could not be stored.
+    /// </summary>
+    private const int MaxNameBytes = 200;
+
+    private const int MaxExtensionBytes = 20;
+
+    /// <summary>Why a file could not be stored, as sent to the other side: <c>disk_full</c> or <c>io</c>.</summary>
+    public const string DiskFullReason = "disk_full";
+
+    /// <summary>
+    /// Opens the temporary file for a file to receive, with all the space it needs: a full disk shows at once and not
+    /// after gigabytes, and without filling the disk of a running computer up to the last byte.
+    /// </summary>
+    /// <exception cref="IOException">The folder cannot be written, or the disk has too little space (<see cref="FailureReason"/>).</exception>
+    public static FileStream CreatePart(string directory, string sanitizedName, long size)
+    {
+        Directory.CreateDirectory(directory);
+        // The temporary name contains nothing from the peer except the sanitized file name.
+        return new FileStream(Path.Combine(directory, $"{sanitizedName}.{Guid.NewGuid():N}{PartSuffix}"), new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            BufferSize = ChunkSize,
+            Options = FileOptions.Asynchronous,
+            PreallocationSize = size,
+        });
+    }
+
+    /// <summary><see cref="DiskFullReason"/> if that is why <paramref name="error"/> happened, otherwise <c>io</c>.</summary>
+    /// <param name="error">What creating or writing the file threw.</param>
+    /// <param name="directory">The folder of the file.</param>
+    /// <param name="missing">Bytes that still had to be stored.</param>
+    public static string FailureReason(Exception error, string directory, long missing)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+
+        // ERROR_DISK_FULL and ERROR_HANDLE_DISK_FULL; ENOSPC and EDQUOT (a user's quota).
+        var full = OperatingSystem.IsWindows()
+            ? error.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027)
+            : error.HResult is 28 or 122;
+        if (!full && error is IOException)
+        {
+            // Reserving the space reports a full disk without a code.
+            try
+            {
+                full = new DriveInfo(Path.GetFullPath(directory)).AvailableFreeSpace < missing;
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                // a network folder, or it is gone
+            }
+        }
+
+        return full ? DiskFullReason : "io";
+    }
+
+    /// <summary>
+    /// Marks a received file as coming from another computer, as browsers do (Windows only, "Mark of the Web"): Windows
+    /// then asks before it starts such a program, and Office opens such a document in the protected view.
+    /// </summary>
+    public static void MarkAsFromInternet(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        try
+        {
+            File.WriteAllText(path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            // a file system without such marks (FAT, some network folders)
+        }
+    }
+
+    /// <summary>
     /// Makes a received name safe: no directories, no characters invalid on Windows or Linux, no reserved device
-    /// names, no trailing dots/spaces, at most 200 characters. Never returns an empty name.
+    /// names, no trailing dots/spaces, at most 200 bytes in UTF-8. Never returns an empty name.
     /// </summary>
     public static string SanitizeFileName(string? name)
     {
@@ -98,10 +179,13 @@ public static class TransferFiles
         }
 
         var result = builder.ToString().Trim().TrimEnd('.', ' ');
-        if (result.Length > 200)
+        if (Encoding.UTF8.GetByteCount(result) > MaxNameBytes)
         {
             var extension = Path.GetExtension(result);
-            result = extension.Length is > 0 and <= 20 ? result[..(200 - extension.Length)] + extension : result[..200];
+            var extensionBytes = Encoding.UTF8.GetByteCount(extension);
+            result = extensionBytes is > 0 and <= MaxExtensionBytes
+                ? Shorten(result[..^extension.Length], MaxNameBytes - extensionBytes) + extension
+                : Shorten(result, MaxNameBytes);
         }
 
         if (result.Length == 0 || result.All(c => c == '.'))
@@ -109,8 +193,27 @@ public static class TransferFiles
             return "file";
         }
 
-        var stem = result.Split('.')[0];
+        var stem = result.Split('.')[0].TrimEnd(' '); // "CON .txt" is the device, too
         return ReservedNames.Contains(stem) ? "_" + result : result;
+    }
+
+    /// <summary>The first characters that fit into <paramref name="maxBytes"/>; never half a character, no space or dot at the end.</summary>
+    private static string Shorten(string text, int maxBytes)
+    {
+        var bytes = 0;
+        var length = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            bytes += rune.Utf8SequenceLength;
+            if (bytes > maxBytes)
+            {
+                break;
+            }
+
+            length += rune.Utf16SequenceLength;
+        }
+
+        return text[..length].TrimEnd('.', ' ');
     }
 
     /// <summary>Transfer ids are opaque tokens: 1–64 letters, digits, '-' or '_'.</summary>

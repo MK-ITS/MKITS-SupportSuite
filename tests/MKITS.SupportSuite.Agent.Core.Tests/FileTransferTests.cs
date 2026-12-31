@@ -43,6 +43,9 @@ public sealed class FileTransferTests : IDisposable
     [InlineData(@"C:\Windows\System32\evil.dll", "evil.dll")]
     [InlineData("CON", "_CON")]
     [InlineData("com1.txt", "_com1.txt")]
+    [InlineData("CON .txt", "_CON .txt")]
+    [InlineData("COM\u00B9.log", "_COM\u00B9.log")]
+    [InlineData("conin$", "_conin$")]
     [InlineData("a<b>c:d\"e|f?g*h", "a_b_c_d_e_f_g_h")]
     [InlineData("name. . .", "name")]
     [InlineData("", "file")]
@@ -64,6 +67,42 @@ public sealed class FileTransferTests : IDisposable
 
         Assert.Equal(200, name.Length);
         Assert.EndsWith(".txt", name, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("\u6587", 100, ".pdf", 65)] // 3 bytes each: Linux file systems count bytes, not characters
+    [InlineData("\U0001F600", 100, ".txt", 49)] // 4 bytes, two UTF-16 units: never cut in half
+    [InlineData("\u6587", 100, "", 66)]
+    public void SanitizeFileName_LimitsTheBytes(string character, int count, string extension, int kept)
+    {
+        var name = FileTransferHandler.SanitizeFileName(string.Concat(Enumerable.Repeat(character, count)) + extension);
+
+        Assert.Equal(string.Concat(Enumerable.Repeat(character, kept)) + extension, name);
+    }
+
+    [Fact]
+    public async Task Receive_LongNameInAnotherScript_IsStored()
+    {
+        await OfferAsync("t1", new string('\u6587', 150) + ".txt", 3);
+        await SendContentAsync("t1", [1, 2, 3]);
+        await _handler.HandleAsync(_context, "v1", new SessionPayload { FileComplete = new FileComplete { TransferId = "t1", Sha256 = ByteString.CopyFrom(SHA256.HashData([1, 2, 3])) } }, CancellationToken.None);
+
+        Assert.Equal([1, 2, 3], await File.ReadAllBytesAsync(Assert.Single(_ui.Received)));
+    }
+
+    [Fact]
+    public async Task Send_ViewerCannotStoreTheFile_SaysWhy()
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "image.iso");
+        await File.WriteAllTextAsync(path, "x");
+        _context.AfterSend = (viewerId, payload) => payload.BodyCase == SessionPayload.BodyOneofCase.FileOffer
+            ? _handler.HandleAsync(_context, viewerId!, new SessionPayload { FileCancel = new FileCancel { TransferId = payload.FileOffer.TransferId, Reason = "disk_full" } }, CancellationToken.None)
+            : Task.CompletedTask;
+
+        Assert.False(await _handler.SendFileAsync(_context, null, path, CancellationToken.None));
+
+        Assert.Equal(("image.iso", "disk_full"), Assert.Single(_ui.Failures));
     }
 
     [Fact]
@@ -271,7 +310,8 @@ public sealed class FileTransferTests : IDisposable
         {
             await OfferAsync("t1", "x.bin", 10);
 
-            Assert.False(Decision("t1"));
+            var answer = Assert.Single(_context.Sent).Payload; // instead of a decision: the viewer can say why
+            Assert.Equal(("t1", "io"), (answer.FileCancel.TransferId, answer.FileCancel.Reason));
             Assert.Contains(("x.bin", "io"), _ui.Failures);
         }
         finally
