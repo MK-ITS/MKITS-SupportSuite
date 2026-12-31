@@ -9,8 +9,9 @@ namespace MKITS.SupportSuite.Agent.Linux.Tests;
 public sealed class FileFailureTextTests
 {
     [Theory]
-    [InlineData("en", "io", "disk full")]
-    [InlineData("de", "io", "Datenträger voll")]
+    [InlineData("en", "disk_full", "not enough space")]
+    [InlineData("de", "disk_full", "nicht genug Platz")]
+    [InlineData("en", "io", "could not be read or saved")]
     [InlineData("en", "too_large", "4 GB")]
     [InlineData("de", "timeout", "nicht mehr geantwortet")]
     [InlineData("en", "checksum", "damaged")]

@@ -148,7 +148,6 @@ public sealed class InputAndClipboardTests
     {
         var clipboard = new FakeClipboard { Text = "local secret" };
         var handler = new ClipboardHandler(clipboard);
-        await handler.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
 
         await handler.PollAsync(_context, CancellationToken.None);
         Assert.Empty(_context.Sent); // existing clipboard content is not pushed to a new supporter
@@ -197,7 +196,6 @@ public sealed class InputAndClipboardTests
     {
         var clipboard = new FakeClipboard { Text = "local secret", Locked = true };
         var handler = new ClipboardHandler(clipboard);
-        await handler.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
         await handler.PollAsync(_context, CancellationToken.None);
 
         clipboard.Locked = false;
