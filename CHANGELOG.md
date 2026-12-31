@@ -320,7 +320,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - X11: keys and buttons that are held when the user is switched are let go on the desktop that is left; buttons and wheel
   that the user renumbered (left-handed) work as the supporter means them; the mouse no longer waits for the picture.
 - X11: *Type clipboard* right after a single key (e.g. Caps Lock), or with many characters the layout does not have,
-  lost characters if the application was slow.
+  lost characters if the application was slow or looked up a key just as the keymap changed. Such text now takes a
+  moment longer.
 - Wayland: if the session ends at the very moment the desktop opens its sharing dialog, the dialog is closed again.
 
 ### Both installed agents

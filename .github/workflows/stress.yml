@@ -1,59 +1,91 @@
-name: Stress (temporary)
+name: Stress
+
+# By hand only (Actions → Stress → Run workflow): runs all tests several times on overloaded machines. Tests that fail
+# here but not in CI show code that relies on timing – in the test, or in the program on a slow computer
+# (docs/development.md).
 on:
-  pull_request:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: How often all tests run
+        default: "5"
+
 permissions:
   contents: read
-concurrency:
-  group: stress-${{ github.ref }}
-  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
 jobs:
   stress:
     name: Stress (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, ubuntu-24.04-arm]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: src/Viewer/web/package-lock.json
+
       - name: Browser viewer
         working-directory: src/Viewer/web
         run: npm ci --no-audit --no-fund && npm run build
-      - if: runner.os == 'Linux'
+
+      # The same as in ci.yml.
+      - name: Linux agent test dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends xvfb libxtst6 libxrandr2 libjpeg-turbo-progs \
             dbus pipewire wireplumber gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-ugly gstreamer1.0-tools
-      - run: dotnet build MKITS.SupportSuite.slnx -c Release
-      - name: Run under load
+
+      - name: Build
+        run: dotnet build MKITS.SupportSuite.slnx -c Release
+
+      - name: Run the tests under load
         shell: python
+        env:
+          ROUNDS: ${{ inputs.rounds }}
         run: |
-          import subprocess, sys, os, glob, collections, xml.etree.ElementTree as ET
+          # Two busy loops per core, and all test projects at the same time.
+          import collections, glob, os, subprocess, sys
+          import xml.etree.ElementTree as ET
           ns = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
-          hogs = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range((os.cpu_count() or 2) * 2)]
-          seen = collections.Counter(); texts = {}
+          load = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range((os.cpu_count() or 2) * 2)]
+          failed, texts, broken = collections.Counter(), {}, False
           try:
-              for i in range(6):
-                  d = f"r{i}"
-                  p = subprocess.run(["dotnet", "test", "MKITS.SupportSuite.slnx", "-c", "Release", "--no-build", "--logger", "trx", "--results-directory", d], capture_output=True, text=True, errors="replace")
-                  for l in p.stdout.splitlines():
-                      if "Failed!" in l or "crashed" in l or "aborted" in l: print(i, l.strip()[:300], flush=True)
-                  for path in glob.glob(d + "/**/*.trx", recursive=True):
-                      for r in ET.parse(path).getroot().iterfind(".//t:UnitTestResult", ns):
-                          if r.get("outcome") == "Failed":
-                              n = r.get("testName"); seen[n] += 1
-                              t = " | ".join("".join(e.itertext()).strip().replace("\n", " ") for e in r.iterfind(".//t:ErrorInfo/*", ns))
-                              texts.setdefault(n, t[:900])
-                  print("round", i, "rc", p.returncode, dict(seen), flush=True)
+              for number in range(1, int(os.environ["ROUNDS"]) + 1):
+                  results = f"round{number}"
+                  run = subprocess.run(
+                      ["dotnet", "test", "MKITS.SupportSuite.slnx", "-c", "Release", "--no-build", "--logger", "trx", "--results-directory", results],
+                      capture_output=True, text=True, errors="replace")
+                  broken |= run.returncode != 0
+                  for line in run.stdout.splitlines():
+                      if "Failed!" in line or "crashed" in line or "aborted" in line:
+                          print(line.strip()[:300], flush=True)
+                  for path in glob.glob(results + "/**/*.trx", recursive=True):
+                      for result in ET.parse(path).getroot().iterfind(".//t:UnitTestResult", ns):
+                          if result.get("outcome") == "Failed":
+                              name = result.get("testName")
+                              failed[name] += 1
+                              text = " | ".join("".join(e.itertext()).strip() for e in result.iterfind(".//t:ErrorInfo/*", ns))
+                              texts.setdefault(name, text[:1800])
+                  print(f"round {number}: exit code {run.returncode}", flush=True)
           finally:
-              for h in hogs: h.kill()
-          for n, c in seen.most_common():
-              print(f"STRESS {c}x {n} :: {texts[n]}", flush=True)
-              print(f"::warning title=STRESS {c}x {n}::{texts[n][:700]}")
+              for process in load:
+                  process.kill()
+          for name, count in failed.most_common():
+              print(f"::error title=Failed {count}x under load: {name}::" + texts[name].replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+          sys.exit(1 if broken else 0)

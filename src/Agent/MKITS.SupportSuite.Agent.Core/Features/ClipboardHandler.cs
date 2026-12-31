@@ -50,6 +50,18 @@ public sealed class ClipboardHandler(IClipboard clipboard, TimeSpan? retryDelay 
     private string _toWrite = string.Empty;
     private bool _writing;
 
+    /// <summary>Whether a viewer's text is still being written (for tests).</summary>
+    internal bool IsWriting
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _writing;
+            }
+        }
+    }
+
     /// <summary>Counts the texts from viewers.</summary>
     private int _version;
 

@@ -64,6 +64,17 @@ gh api repos/MK-ITS/MKITS-SupportSuite/actions/jobs/<id> --jq '.steps[] | "\(.na
 - Compiler errors and analyzer findings appear as annotations automatically.
 - Failed tests are turned into annotations by the step *Report failed tests as annotations* (parses the TRX files).
 
+## Tests that fail now and then
+
+Do not run a job again until it is green: every such failure so far had a reason, and about half of them were bugs that
+users with a slow computer would have seen. The workflow **Stress** (*Actions → Stress → Run workflow*, any branch) runs
+all tests several times on overloaded machines and lists what failed, how often and why.
+
+- A time limit in a test only matters when something is broken: make it generous (60 s), and wait for the event itself,
+  never for a fixed time.
+- .NET compiles code when it runs for the first time. Under load that can take longer than what the test wants to measure.
+- On Windows a virus scanner may hold a program that was just written: delete test folders with `TestFolders.Delete`.
+
 ## Test helpers
 
 | Helper | Use |
