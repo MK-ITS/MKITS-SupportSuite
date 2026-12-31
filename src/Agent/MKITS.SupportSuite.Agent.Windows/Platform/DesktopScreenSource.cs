@@ -76,9 +76,9 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
     /// <summary>The monitors that can be captured: all of them, unless captures have been failing for a while.</summary>
     public IReadOnlyList<MonitorDescriptor> GetMonitors()
     {
-        var displays = _displays();
         lock (_gate)
         {
+            var displays = AttachedDisplays();
             var now = _time.GetUtcNow();
             if (_disposed || _failingSince is not { } since || now - since < FailingAfter)
             {
@@ -235,13 +235,8 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
             return null;
         }
 
-        if (_displays().FirstOrDefault(d => d.Monitor.Id == monitorId) is not { } display)
+        if (AttachedDisplays().FirstOrDefault(d => d.Monitor.Id == monitorId) is not { } display)
         {
-            if (_frames.Remove(monitorId, out var unplugged))
-            {
-                unplugged.Dispose(); // tens of megabytes for a large monitor
-            }
-
             return null;
         }
 
@@ -257,6 +252,19 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
         }
 
         return frame;
+    }
+
+    /// <summary>The monitors right now; releases the images of unplugged ones, tens of megabytes each (caller holds the lock).</summary>
+    private IReadOnlyList<DesktopDisplay> AttachedDisplays()
+    {
+        var displays = _displays();
+        foreach (var id in _frames.Keys.Where(id => displays.All(d => d.Monitor.Id != id)).ToList())
+        {
+            _frames.Remove(id, out var unplugged);
+            unplugged?.Dispose();
+        }
+
+        return displays;
     }
 
     private FrameBuffer? GrabDisplay(DesktopDisplay display)

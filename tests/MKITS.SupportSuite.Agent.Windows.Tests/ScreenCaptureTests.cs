@@ -101,6 +101,25 @@ public sealed class ScreenCaptureTests
     }
 
     [Fact]
+    public void UnplugMonitor_ReleasesItsImage()
+    {
+        var second = new DesktopDisplay(new MonitorDescriptor(2, "2", 64, 0, 64, 48, false), @"\\.\DISPLAY2");
+        DesktopDisplay[] displays = [Monitor1, second];
+        var grabber = new FakeGrabber(succeed: true);
+        using var source = new DesktopScreenSource([grabber], () => displays);
+        Assert.NotNull(source.Capture(2, 60, CancellationToken.None));
+        var before = grabber.LastFrame;
+
+        displays = [Monitor1]; // the streamer goes on with the other monitor and never asks for this one again
+        Assert.NotNull(source.Capture(1, 60, CancellationToken.None));
+        displays = [Monitor1, second];
+        Assert.NotNull(source.Capture(2, 60, CancellationToken.None));
+
+        Assert.NotNull(before);
+        Assert.NotSame(before, grabber.LastFrame);
+    }
+
+    [Fact]
     public void AttachedMonitors_MatchWindowsForms()
     {
         var expected = Screen.AllScreens.Select(s => (s.DeviceName, s.Bounds, s.Primary));
@@ -193,6 +212,8 @@ public sealed class ScreenCaptureTests
     {
         public bool Succeed { get; set; } = succeed;
 
+        public FrameBuffer? LastFrame { get; private set; }
+
         /// <summary>A device that never delivers.</summary>
         public string? Broken { get; init; }
 
@@ -211,6 +232,7 @@ public sealed class ScreenCaptureTests
                 return false;
             }
 
+            LastFrame = frame;
             frame.Pixels.Fill(0x80);
             frame.HasContent = true;
             return true;
