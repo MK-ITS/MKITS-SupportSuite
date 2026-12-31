@@ -48,9 +48,15 @@ public sealed class DeviceLoadTests : IDisposable
         {
             Assert.All(devices, device => Assert.True(Hub.IsDeviceOnline(device.Id)));
 
-            // Every connection closed within the time RelayShutdown has before Docker kills the server.
+            // Agents answer when the server closes. All of that within the time RelayShutdown has.
+            var closing = peers.Select(async peer =>
+            {
+                Assert.Null(await peer.ReceiveAsync());
+                await peer.DisposeAsync();
+            }).ToList();
             using var timeout = new CancellationTokenSource(RelayShutdown.Timeout);
             await Hub.ShutdownAsync(timeout.Token);
+            await Task.WhenAll(closing);
             Assert.All(devices, device => Assert.False(Hub.IsDeviceOnline(device.Id)));
 
             await _factory.Services.GetRequiredService<DeviceSightings>().StoreAsync();
