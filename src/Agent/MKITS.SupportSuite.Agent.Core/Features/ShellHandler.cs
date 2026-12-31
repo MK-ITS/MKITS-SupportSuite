@@ -185,10 +185,18 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
         var token = shell.Stopping.Token;
         try
         {
-            long sent = 0;
+            long sent = 0, afterExit = 0;
             while (true)
             {
+                // Once the shell has exited only a remainder is left, which goes out without waiting for the viewer – unless
+                // a program in the background goes on writing: that must not keep the terminal open.
                 await shell.WaitForWindowAsync(sent, token).ConfigureAwait(false);
+                var exited = shell.Process.Exited.IsCompleted;
+                if (exited && afterExit >= OutputWindow)
+                {
+                    break;
+                }
+
                 var read = await ReadAsync(shell.Process, buffer, token).ConfigureAwait(false);
                 if (read <= 0)
                 {
@@ -200,6 +208,7 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
                     ShellData = new ShellData { ShellId = shellId, Data = ByteString.CopyFrom(buffer, 0, read) },
                 }, token).ConfigureAwait(false);
                 sent += read;
+                afterExit += exited ? read : 0;
             }
 
             int exitCode;
@@ -333,10 +342,13 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
             }
         }
 
-        /// <summary>Waits until less than <see cref="OutputWindow"/> of <paramref name="sent"/> is unacknowledged (no timeout: the shell just waits).</summary>
+        /// <summary>
+        /// Waits until less than <see cref="OutputWindow"/> of <paramref name="sent"/> is unacknowledged (no timeout: the shell
+        /// just waits) or the shell has exited.
+        /// </summary>
         public async Task WaitForWindowAsync(long sent, CancellationToken cancellationToken)
         {
-            while (sent - Interlocked.Read(ref _acknowledged) >= OutputWindow)
+            while (sent - Interlocked.Read(ref _acknowledged) >= OutputWindow && !Process.Exited.IsCompleted)
             {
                 var progress = Volatile.Read(ref _progress);
                 if (sent - Interlocked.Read(ref _acknowledged) < OutputWindow)
@@ -344,7 +356,7 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
                     break;
                 }
 
-                await progress.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await Task.WhenAny(progress.Task, Process.Exited).WaitAsync(cancellationToken).ConfigureAwait(false);
             }
         }
 

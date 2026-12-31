@@ -140,7 +140,7 @@ fills the relay's queue for the receiver until the relay disconnects it (16 MiB,
 than **512 KiB** are unacknowledged; otherwise the shell waits (as over SSH). There is no timeout – the shell is closed
 when the viewer closes it or leaves. Input waits in the agent while the shell does not read it; more than 8 MiB of it
 ends the shell with code **129**. The exit code is also sent when a program started in the background keeps the terminal
-open: two seconds after the last output.
+open: two seconds after the last output, or after 512 KiB more. This remainder does not wait for acknowledgments.
 
 **Shells and transfers in the user's session (installed agents):** when the agent's process in the user's session goes
 away during a session (the user logged off, it crashed), the service reports its open shells as ended with code
