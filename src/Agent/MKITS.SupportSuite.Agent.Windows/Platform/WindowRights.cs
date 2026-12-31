@@ -16,9 +16,9 @@ internal static class WindowRights
 {
     private static readonly uint Own = LevelOf((uint)Environment.ProcessId) ?? uint.MaxValue;
 
-    public static bool RefusesInput(bool pointer)
+    public static bool RefusesInput(bool atPointer)
     {
-        var window = !pointer ? GetForegroundWindow() : GetCursorPos(out var position) ? WindowFromPoint(position) : 0;
+        var window = !atPointer ? GetForegroundWindow() : GetCursorPos(out var position) ? WindowFromPoint(position) : 0;
         return window != 0
             && GetWindowThreadProcessId(window, out var process) != 0
             && process != (uint)Environment.ProcessId

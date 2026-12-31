@@ -85,5 +85,5 @@ public sealed class SwitchableInputInjector(IInputInjector initial) : IInputInje
 
     public void Special(SpecialKeyKind kind) => _current.Special(kind);
 
-    public bool IsRefused(bool pointer) => _current.IsRefused(pointer);
+    public bool IsRefused(bool atPointer) => _current.IsRefused(atPointer);
 }

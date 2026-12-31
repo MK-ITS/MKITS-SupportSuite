@@ -92,7 +92,7 @@ public sealed class SendInputInjectorTests
     {
         Assert.InRange(WindowRights.LevelOf((uint)Environment.ProcessId) ?? 0, 0x2000u, 0x4000u);
         Assert.Null(WindowRights.LevelOf(3)); // process ids are multiples of four
-        Assert.False(WindowRights.RefusesInput(pointer: true));
+        Assert.False(WindowRights.RefusesInput(atPointer: true));
     }
 
     [Fact]

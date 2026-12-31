@@ -144,7 +144,7 @@ public sealed class RecordingInjector : IInputInjector
     /// <summary>The next click or key goes to a window that ignores it.</summary>
     public bool Refused { get; set; }
 
-    public bool IsRefused(bool pointer) => Refused;
+    public bool IsRefused(bool atPointer) => Refused;
 }
 
 public sealed class FakeClipboard : IClipboard

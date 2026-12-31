@@ -180,7 +180,7 @@ public sealed class SendInputInjector : IInputInjector
         }
     }
 
-    public bool IsRefused(bool pointer) => WindowRights.RefusesInput(pointer);
+    public bool IsRefused(bool atPointer) => WindowRights.RefusesInput(atPointer);
 
     /// <summary>Releases everything that is still held: the program that asked for it is gone.</summary>
     internal void ReleaseAll()

@@ -45,11 +45,11 @@ public interface IInputInjector
     void Special(SpecialKeyKind kind);
 
     /// <summary>
-    /// Whether the window that gets the next click (<paramref name="pointer"/>: the one under the pointer) or key press (the
+    /// Whether the window that gets the next click (<paramref name="atPointer"/>: the one under the pointer) or key press (the
     /// active one) will ignore it, because it belongs to a program with more rights than the agent has. The supporter is
     /// told then – otherwise nothing explains why the mouse moves but no click works.
     /// </summary>
-    bool IsRefused(bool pointer) => false;
+    bool IsRefused(bool atPointer) => false;
 }
 
 /// <summary>
@@ -167,7 +167,7 @@ public sealed class InputHandler(IInputInjector injector, IScreenSource screens)
         injector.MovePointer(x, y);
         if ((buttons & ~state.Buttons) != 0)
         {
-            state.Refused = injector.IsRefused(pointer: true);
+            state.Refused = injector.IsRefused(atPointer: true);
         }
 
         SetButtons(state, buttons);
@@ -198,7 +198,7 @@ public sealed class InputHandler(IInputInjector injector, IScreenSource screens)
         {
             if (key.Down && !string.IsNullOrEmpty(key.Key) && key.Key.Length <= MaxTextLength)
             {
-                state.Refused = injector.IsRefused(pointer: false);
+                state.Refused = injector.IsRefused(atPointer: false);
                 injector.Text(key.Key);
             }
 
@@ -224,7 +224,7 @@ public sealed class InputHandler(IInputInjector injector, IScreenSource screens)
 
         if (key.Down)
         {
-            state.Refused = injector.IsRefused(pointer: false);
+            state.Refused = injector.IsRefused(atPointer: false);
         }
 
         injector.Key(key.Code, key.Down);
