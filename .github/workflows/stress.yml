@@ -40,7 +40,7 @@ jobs:
           hogs = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range((os.cpu_count() or 2) * 2)]
           seen = collections.Counter(); texts = {}
           try:
-              for i in range(5):
+              for i in range(5 if sys.platform == 'win32' else 1):
                   d = f"r{i}"
                   p = subprocess.run(["dotnet", "test", "MKITS.SupportSuite.slnx", "-c", "Release", "--no-build", "--logger", "trx", "--results-directory", d], capture_output=True, text=True, errors="replace")
                   for l in p.stdout.splitlines():
@@ -50,7 +50,7 @@ jobs:
                           if r.get("outcome") == "Failed":
                               n = r.get("testName"); seen[n] += 1
                               t = " | ".join("".join(e.itertext()).strip().replace("\n", " ") for e in r.iterfind(".//t:ErrorInfo/*", ns))
-                              texts.setdefault(n, t[:900])
+                              texts.setdefault(n, t[:60000])
                   print("round", i, "rc", p.returncode, dict(seen), flush=True)
           finally:
               for h in hogs: h.kill()

@@ -32,6 +32,9 @@ internal sealed partial class X11TextWindow
         Assert.True(_ready.Task.Wait(TimeSpan.FromSeconds(20)), "the window did not appear");
     }
 
+    /// <summary>What happened when (milliseconds), for a failed test.</summary>
+    public StringBuilder Trace { get; } = new();
+
     /// <summary>What arrived until Escape.</summary>
     public (string Text, IReadOnlyList<uint> Buttons) WaitForEnd()
     {
@@ -62,7 +65,9 @@ internal sealed partial class X11TextWindow
             switch (*(int*)xevent)
             {
                 case MappingNotify:
+                    var before = System.Diagnostics.Stopwatch.GetTimestamp();
                     _ = XRefreshKeyboardMapping(xevent);
+                    Trace.Append(CultureInfo.InvariantCulture, $"{Environment.TickCount64 % 100000} M{*((int*)xevent + 11)} {System.Diagnostics.Stopwatch.GetElapsedTime(before).TotalMilliseconds:F0}ms q{XQLength(display)}; ");
                     break;
                 case ButtonPress:
                     _buttons.Add(*(uint*)((byte*)xevent + 84)); // XButtonEvent.button
@@ -71,6 +76,7 @@ internal sealed partial class X11TextWindow
                     Thread.Sleep(delay);
                     nuint keysym = 0;
                     _ = XLookupString(xevent, buffer, 64, &keysym, 0);
+                    Trace.Append(CultureInfo.InvariantCulture, $"{Environment.TickCount64 % 100000} K{*(uint*)((byte*)xevent + 84)}={keysym:x} q{XQLength(display)}; ");
                     if (keysym == Escape)
                     {
                         _ = XCloseDisplay(display);
@@ -111,6 +117,9 @@ internal sealed partial class X11TextWindow
 
     [LibraryImport(LibX11, StringMarshalling = StringMarshalling.Utf8)]
     private static partial nint XOpenDisplay(string name);
+
+    [LibraryImport(LibX11)]
+    private static partial int XQLength(nint display);
 
     [LibraryImport(LibX11)]
     private static partial int XCloseDisplay(nint display);

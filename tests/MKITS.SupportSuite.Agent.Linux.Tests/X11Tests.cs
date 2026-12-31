@@ -148,7 +148,9 @@ public sealed class X11Tests(XvfbFixture xvfb)
             input.Key("KeyA", down: false);
             Escape(input);
 
-            Assert.Equal("Secret äA", window.WaitForEnd().Text);
+            var end = Environment.TickCount64 % 100000;
+            var got = window.WaitForEnd().Text;
+            Assert.True(got == "Secret äA", $"{got} | typed until {end} | {window.Trace}");
         }
         finally
         {
@@ -169,7 +171,9 @@ public sealed class X11Tests(XvfbFixture xvfb)
         input.Text(text);
         Escape(input);
 
-        Assert.Equal(text, window.WaitForEnd().Text);
+        var end = Environment.TickCount64 % 100000;
+        var got = window.WaitForEnd().Text;
+        Assert.True(got == text, $"{got.Length} | typed until {end} | {window.Trace}");
         input.Release();
     }
 
