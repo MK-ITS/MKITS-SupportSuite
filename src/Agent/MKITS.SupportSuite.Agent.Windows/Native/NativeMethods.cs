@@ -45,12 +45,43 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll")]
     internal static partial int GetSystemMetrics(int index);
 
+    internal const uint MonitorInfoPrimary = 1;
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static unsafe partial bool EnumDisplayMonitors(
+        nint deviceContext, nint clip, delegate* unmanaged[Stdcall]<nint, nint, NativeRect*, nint, int> callback, nint data);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static unsafe partial bool GetMonitorInfo(nint monitor, MonitorInfo* info);
+
     /// <summary>DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: real pixel coordinates on scaled monitors.</summary>
     internal const nint DpiAwarenessPerMonitorV2 = -4;
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool SetProcessDpiAwarenessContext(nint context);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    /// <summary>MONITORINFOEXW.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public uint Flags;
+        public fixed char Device[32];
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Input

@@ -166,6 +166,25 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ScreenGoneForAWhile_ViewerKeepsItsMonitor()
+    {
+        // A UAC prompt or the lock screen: afterwards the supporter was looking at the primary monitor.
+        await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await _streamer.HandleAsync(_context, "v1", new SessionPayload { SelectMonitor = new SelectMonitor { MonitorId = 2 } }, CancellationToken.None);
+        var all = _screen.Monitors.ToList();
+
+        _screen.Monitors.Clear();
+        await TickAsync(ScreenStreamer.MonitorCheckInterval);
+        _screen.Monitors.AddRange(all);
+        _screen.Content++;
+        await TickAsync(ScreenStreamer.MonitorCheckInterval);
+
+        var lists = _context.Sent.Where(s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.MonitorList).Select(s => s.Payload.MonitorList.Monitors.Count);
+        Assert.Equal([2, 0, 2], lists);
+        Assert.Equal(2u, _context.Frames("v1")[^1].MonitorId);
+    }
+
+    [Fact]
     public async Task UnchangedMonitors_SendNoNewList()
     {
         await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);

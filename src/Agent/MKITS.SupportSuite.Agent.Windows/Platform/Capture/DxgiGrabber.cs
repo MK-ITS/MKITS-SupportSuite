@@ -85,6 +85,7 @@ internal sealed class DxgiGrabber(TimeProvider? timeProvider = null) : IDesktopG
         private nint _context;
         private nint _duplication;
         private nint _staging;
+        private bool _worked;
 
         private Duplication(nint device, nint context, nint duplication, nint staging, int width, int height)
         {
@@ -158,7 +159,9 @@ internal sealed class DxgiGrabber(TimeProvider? timeProvider = null) : IDesktopG
         {
             if (frame.Width != Width || frame.Height != Height)
             {
-                return GrabResult.Failed; // the process sees scaled coordinates, or the mode is changing
+                // It worked before: the resolution has just changed, set it up again. Otherwise the process sees scaled
+                // coordinates, and that would not help.
+                return _worked ? GrabResult.Lost : GrabResult.Failed;
             }
 
             var hr = AcquireNextFrame(_duplication, frame.HasContent ? 0 : FirstFrameTimeoutMilliseconds, out var info, out var resource);
@@ -282,6 +285,7 @@ internal sealed class DxgiGrabber(TimeProvider? timeProvider = null) : IDesktopG
                 }
 
                 frame.HasContent = true;
+                _worked = true;
                 return GrabResult.Ok;
             }
             finally

@@ -65,6 +65,53 @@ public sealed class ScreenCaptureTests
     }
 
     [Fact]
+    public void GetMonitors_WhileNothingCanBeCaptured_IsEmpty_AndComesBack()
+    {
+        // A UAC prompt or the lock screen, seen from a program without administrator rights.
+        var time = new ManualTime();
+        var grabber = new FakeGrabber(succeed: true);
+        using var source = new DesktopScreenSource([grabber], () => [Monitor1], timeProvider: time);
+        Assert.NotNull(source.Capture(1, 60, CancellationToken.None));
+
+        grabber.Succeed = false;
+        Assert.Null(source.Capture(1, 60, CancellationToken.None));
+        Assert.Single(source.GetMonitors()); // a desktop switch takes a moment
+        time.Advance(DesktopScreenSource.FailingAfter);
+        Assert.Null(source.Capture(1, 60, CancellationToken.None));
+        Assert.Empty(source.GetMonitors());
+
+        grabber.Succeed = true; // nobody captures while there is no monitor: it is tried here
+        time.Advance(DesktopScreenSource.ProbeInterval);
+        Assert.Single(source.GetMonitors());
+        Assert.NotNull(source.Capture(1, 60, CancellationToken.None));
+    }
+
+    [Fact]
+    public void GetMonitors_OneMonitorCannotBeCaptured_ListsTheOther()
+    {
+        var time = new ManualTime();
+        var second = new DesktopDisplay(new MonitorDescriptor(2, "2", 64, 0, 64, 48, false), @"\\.\DISPLAY2");
+        var grabber = new FakeGrabber(succeed: true) { Broken = second.DeviceName };
+        using var source = new DesktopScreenSource([grabber], () => [Monitor1, second], timeProvider: time);
+
+        Assert.Null(source.Capture(2, 60, CancellationToken.None));
+        time.Advance(DesktopScreenSource.FailingAfter);
+
+        Assert.Equal(1u, Assert.Single(source.GetMonitors()).Id);
+    }
+
+    [Fact]
+    public void AttachedMonitors_MatchWindowsForms()
+    {
+        var expected = Screen.AllScreens.Select(s => (s.DeviceName, s.Bounds, s.Primary));
+
+        var actual = AttachedMonitors.Current()
+            .Select(d => (d.DeviceName, new Rectangle(d.Monitor.Left, d.Monitor.Top, d.Monitor.Width, d.Monitor.Height), d.Monitor.Primary));
+
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
     public void Capture_MonitorResized_FrameIsReallocatedAndStartsEmpty()
     {
         var grabber = new FakeGrabber(succeed: true);
@@ -144,6 +191,11 @@ public sealed class ScreenCaptureTests
 
     private sealed class FakeGrabber(bool succeed) : IDesktopGrabber
     {
+        public bool Succeed { get; set; } = succeed;
+
+        /// <summary>A device that never delivers.</summary>
+        public string? Broken { get; init; }
+
         public int Calls { get; private set; }
 
         public List<bool> HadContent { get; } = [];
@@ -154,13 +206,14 @@ public sealed class ScreenCaptureTests
         {
             Calls++;
             HadContent.Add(frame.HasContent);
-            if (succeed)
+            if (!Succeed || display.DeviceName == Broken)
             {
-                frame.Pixels.Fill(0x80);
-                frame.HasContent = true;
+                return false;
             }
 
-            return succeed;
+            frame.Pixels.Fill(0x80);
+            frame.HasContent = true;
+            return true;
         }
 
         public void Dispose() => Disposed = true;

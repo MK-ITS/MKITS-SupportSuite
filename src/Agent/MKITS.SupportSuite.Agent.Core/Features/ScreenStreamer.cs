@@ -206,13 +206,8 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
             case SessionPayload.BodyOneofCase.QualitySettings:
                 viewer.Fps = Math.Clamp(payload.QualitySettings.MaxFps == 0 ? DefaultFps : payload.QualitySettings.MaxFps, 1, MaxFps);
                 viewer.Quality = payload.QualitySettings.PreferQuality ? 85 : 60;
-                var codec = ChooseCodec(payload.QualitySettings.Codecs);
-                if (codec != viewer.Codec && viewer.Codec != VideoCodec.Jpeg)
-                {
-                    _source.ReleaseStream(viewerId);
-                }
-
-                viewer.Codec = codec;
+                viewer.AcceptedCodecs = [.. payload.QualitySettings.Codecs];
+                UpdateCodec(viewerId, viewer);
                 viewer.ForceNextFrame();
                 break;
             default:
@@ -220,6 +215,17 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
         }
 
         return Task.CompletedTask;
+    }
+
+    private void UpdateCodec(string viewerId, ViewerStream viewer)
+    {
+        var codec = ChooseCodec(viewer.AcceptedCodecs);
+        if (codec != viewer.Codec && viewer.Codec != VideoCodec.Jpeg)
+        {
+            _source.ReleaseStream(viewerId);
+        }
+
+        viewer.Codec = codec;
     }
 
     private static MonitorDescriptor? Primary(IReadOnlyList<MonitorDescriptor> monitors) =>
@@ -267,9 +273,18 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
             }
 
             viewer.MonitorLayout = layout;
-            if (!monitors.Any(m => m.Id == viewer.MonitorId))
+            if (monitors.Count > 0)
             {
-                viewer.MonitorId = primary?.Id ?? 0;
+                // A source that had no screen when the viewer joined could not say what it can encode either: without
+                // this, the viewer got JPEG for the rest of the session.
+                UpdateCodec(viewerId, viewer);
+            }
+
+            // Without any monitor there is nothing to switch to: after a UAC prompt or the lock screen the viewer goes on
+            // with the monitor it was watching.
+            if (monitors.Count > 0 && !monitors.Any(m => m.Id == viewer.MonitorId))
+            {
+                viewer.MonitorId = primary!.Id;
                 if (viewer.Codec != VideoCodec.Jpeg)
                 {
                     _source.ReleaseStream(viewerId); // a new encoder for the other monitor

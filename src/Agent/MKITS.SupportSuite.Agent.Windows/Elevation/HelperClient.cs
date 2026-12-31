@@ -21,6 +21,12 @@ internal sealed partial class HelperClient : IScreenSource, IInputInjector, IDis
 {
     private static readonly TimeSpan MonitorCacheTime = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// How long a request may take. A helper that hangs (e.g. in the graphics driver) counts as broken then and is
+    /// replaced; waiting for it for ever would stop the service's whole connection, input is handled there.
+    /// </summary>
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
+
     private readonly Stream _pipe;
     private readonly SemaphoreSlim _lock = new(1, 1);
     private IReadOnlyList<MonitorDescriptor> _monitors = [];
@@ -28,8 +34,15 @@ internal sealed partial class HelperClient : IScreenSource, IInputInjector, IDis
     private DateTime _monitorsLoaded;
     private int _broken;
 
+    private readonly TimeSpan _requestTimeout;
+
     /// <param name="pipe">The connected pipe (internal for tests).</param>
-    internal HelperClient(Stream pipe) => _pipe = pipe;
+    /// <param name="requestTimeout">Default <see cref="RequestTimeout"/>.</param>
+    internal HelperClient(Stream pipe, TimeSpan? requestTimeout = null)
+    {
+        _pipe = pipe;
+        _requestTimeout = requestTimeout ?? RequestTimeout;
+    }
 
     public event EventHandler? Disconnected;
 
@@ -302,10 +315,16 @@ internal sealed partial class HelperClient : IScreenSource, IInputInjector, IDis
         _lock.Wait();
         try
         {
-            HelperProtocol.WriteAsync(_pipe, message, CancellationToken.None).GetAwaiter().GetResult();
-            return expectResponse ? HelperProtocol.ReadAsync(_pipe, CancellationToken.None).GetAwaiter().GetResult() ?? Break() : null;
+            if (Volatile.Read(ref _broken) != 0)
+            {
+                return null; // broke while this request waited for its turn
+            }
+
+            using var limit = new CancellationTokenSource(_requestTimeout);
+            HelperProtocol.WriteAsync(_pipe, message, limit.Token).GetAwaiter().GetResult();
+            return expectResponse ? HelperProtocol.ReadAsync(_pipe, limit.Token).GetAwaiter().GetResult() ?? Break() : null;
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidDataException or EndOfStreamException)
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidDataException or EndOfStreamException or OperationCanceledException)
         {
             return Break();
         }
@@ -319,6 +338,7 @@ internal sealed partial class HelperClient : IScreenSource, IInputInjector, IDis
     {
         if (Interlocked.Exchange(ref _broken, 1) == 0)
         {
+            _pipe.Dispose(); // half a message may be under way; a helper that only hung sees the end and exits
             Disconnected?.Invoke(this, EventArgs.Empty);
         }
 

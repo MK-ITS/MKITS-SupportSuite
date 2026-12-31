@@ -2,7 +2,6 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Drawing.Imaging;
-using System.Globalization;
 using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Windows.Platform.Capture;
 using MKITS.SupportSuite.Agent.Windows.Platform.MediaFoundation;
@@ -14,7 +13,8 @@ namespace MKITS.SupportSuite.Agent.Windows.Platform;
 /// The screen of the desktop this process runs on: captured with DXGI Desktop Duplication where possible, otherwise
 /// with GDI (8.1), and sent as JPEG or as H.264 streams through Media Foundation (one encoder per stream, ADR-0027).
 /// One image per monitor is shared by all viewers and codecs. The secure desktop (UAC, lock screen) cannot be captured
-/// from a user process – the service helper (Phase 8.4) covers that.
+/// from a user process – the service helper (Phase 8.4) covers that. Without it, no monitor is listed as long as nothing can
+/// be captured, so the viewers can say so instead of showing the last picture as if nothing happened on the screen.
 /// </summary>
 public sealed class DesktopScreenSource : IScreenSource, IDisposable
 {
@@ -32,21 +32,30 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
     /// </summary>
     private readonly Dictionary<(int Width, int Height), int> _refusals = [];
     private readonly Lock _gate = new();
+    private readonly TimeProvider _time;
     private bool _disposed;
 
+    /// <summary>Since when captures have been failing; <c>null</c> after the last one worked.</summary>
+    private DateTimeOffset? _failingSince;
+    private DateTimeOffset _nextProbe;
+    private HashSet<uint> _capturable = [];
+
     public DesktopScreenSource()
-        : this([new DxgiGrabber(), new GdiGrabber()], Displays)
+        : this([new DxgiGrabber(), new GdiGrabber()], AttachedMonitors.Current)
     {
     }
 
     /// <param name="grabbers">Capture methods, preferred first.</param>
     /// <param name="displays">The monitors (internal for tests).</param>
     /// <param name="createEncoder">Creates an H.264 encoder (width, height, bitrate; tests pass their own).</param>
+    /// <param name="timeProvider">The clock.</param>
     internal DesktopScreenSource(
-        IReadOnlyList<IDesktopGrabber> grabbers, Func<IReadOnlyList<DesktopDisplay>> displays, Func<int, int, int, H264Encoder>? createEncoder = null)
+        IReadOnlyList<IDesktopGrabber> grabbers, Func<IReadOnlyList<DesktopDisplay>> displays, Func<int, int, int, H264Encoder>? createEncoder = null,
+        TimeProvider? timeProvider = null)
     {
         _grabbers = grabbers;
         _displays = displays;
+        _time = timeProvider ?? TimeProvider.System;
         _createEncoder = createEncoder ?? ((width, height, bitrate) => new H264Encoder(width, height, bitrate));
     }
 
@@ -55,7 +64,40 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
 
     public IReadOnlyCollection<VideoCodec> StreamCodecs => H264Encoder.IsAvailable ? [VideoCodec.H264] : [];
 
-    public IReadOnlyList<MonitorDescriptor> GetMonitors() => _displays().Select(d => d.Monitor).ToList();
+    /// <summary>
+    /// How long captures may fail before the monitors count as not available. Switching to another desktop or resolution
+    /// takes a moment and is not worth a message.
+    /// </summary>
+    internal static readonly TimeSpan FailingAfter = TimeSpan.FromSeconds(2);
+
+    /// <summary>How often a screen that is not available is tried again.</summary>
+    internal static readonly TimeSpan ProbeInterval = TimeSpan.FromSeconds(1);
+
+    /// <summary>The monitors that can be captured: all of them, unless captures have been failing for a while.</summary>
+    public IReadOnlyList<MonitorDescriptor> GetMonitors()
+    {
+        var displays = _displays();
+        lock (_gate)
+        {
+            var now = _time.GetUtcNow();
+            if (_disposed || _failingSince is not { } since || now - since < FailingAfter)
+            {
+                return displays.Select(d => d.Monitor).ToList();
+            }
+
+            if (now >= _nextProbe)
+            {
+                _nextProbe = now + ProbeInterval;
+                _capturable = displays.Where(d => GrabDisplay(d) is not null).Select(d => d.Monitor.Id).ToHashSet();
+                if (_capturable.Count == displays.Count)
+                {
+                    _failingSince = null;
+                }
+            }
+
+            return displays.Where(d => _capturable.Contains(d.Monitor.Id)).Select(d => d.Monitor).ToList();
+        }
+    }
 
     public EncodedFrame? Capture(uint monitorId, int quality, CancellationToken cancellationToken)
     {
@@ -185,54 +227,49 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
     internal static int Bitrate(int width, int height, int quality) =>
         (int)Math.Clamp((long)width * height * (quality >= 80 ? 4 : 2), 500_000, 40_000_000);
 
-    /// <summary>The monitors as Windows reports them, numbered from 1 in its order.</summary>
-    private static IReadOnlyList<DesktopDisplay> Displays() =>
-        Screen.AllScreens
-            .Select((screen, index) => new DesktopDisplay(
-                new MonitorDescriptor(
-                    StableId(screen.DeviceName, index),
-                    (index + 1).ToString(CultureInfo.InvariantCulture), // the viewer shows "primary" itself (localized)
-                    screen.Bounds.Left,
-                    screen.Bounds.Top,
-                    screen.Bounds.Width,
-                    screen.Bounds.Height,
-                    screen.Primary),
-                screen.DeviceName))
-            .ToList();
-
-    /// <summary>
-    /// The monitor's id from its device name (<c>\\.\DISPLAY3</c> → 3): unlike the position in the list it stays the same
-    /// when another monitor is unplugged, so a viewer never silently ends up watching a different screen.
-    /// </summary>
-    internal static uint StableId(string deviceName, int index)
-    {
-        var end = deviceName.Length;
-        var start = end;
-        while (start > 0 && char.IsAsciiDigit(deviceName[start - 1]))
-        {
-            start--;
-        }
-
-        return start < end
-            && uint.TryParse(deviceName.AsSpan(start, end - start), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
-            && number > 0
-                ? number
-                : (uint)(index + 1);
-    }
-
     /// <summary>The current image of a monitor, from the first grabber that can deliver it (caller holds the lock).</summary>
     private FrameBuffer? Grab(uint monitorId)
     {
-        var display = _displays().FirstOrDefault(d => d.Monitor.Id == monitorId);
-        if (_disposed || display is null || display.Monitor.Width <= 0 || display.Monitor.Height <= 0)
+        if (_disposed)
         {
             return null;
         }
 
-        if (!_frames.TryGetValue(monitorId, out var frame))
+        if (_displays().FirstOrDefault(d => d.Monitor.Id == monitorId) is not { } display)
+        {
+            if (_frames.Remove(monitorId, out var unplugged))
+            {
+                unplugged.Dispose(); // tens of megabytes for a large monitor
+            }
+
+            return null;
+        }
+
+        var frame = GrabDisplay(display);
+        if (frame is not null)
+        {
+            _failingSince = null;
+        }
+        else if (_failingSince is null)
+        {
+            _failingSince = _time.GetUtcNow();
+            _nextProbe = default;
+        }
+
+        return frame;
+    }
+
+    private FrameBuffer? GrabDisplay(DesktopDisplay display)
+    {
+        if (display.Monitor.Width <= 0 || display.Monitor.Height <= 0)
+        {
+            return null;
+        }
+
+        if (!_frames.TryGetValue(display.Monitor.Id, out var frame))
         {
             frame = new FrameBuffer();
-            _frames[monitorId] = frame;
+            _frames[display.Monitor.Id] = frame;
         }
 
         frame.EnsureSize(display.Monitor.Width, display.Monitor.Height);

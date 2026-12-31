@@ -308,7 +308,7 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Viewer_ClipboardTooLarge" xml:space="preserve"><value>Die Zwischenablage ist zu groß zum Senden.</value></data>
   <data name="Viewer_ClipboardEmpty" xml:space="preserve"><value>Ihre Zwischenablage enthält keinen Text – kopieren Sie zuerst Text.</value></data>
   <data name="Viewer_NotConnected" xml:space="preserve"><value>Noch nicht mit dem Computer des Kunden verbunden – versuchen Sie es erneut, sobald die Verbindung steht.</value></data>
-  <data name="Viewer_NoScreen" xml:space="preserve"><value>Verbunden, aber der Computer des Kunden stellt gerade keinen Bildschirm bereit. Auf manchen Systemen muss der Kunde ihn erst freigeben.</value></data>
+  <data name="Viewer_NoScreen" xml:space="preserve"><value>Verbunden, aber gerade ohne Bild. Vielleicht ist eine Windows-Sicherheitsabfrage (UAC) oder der Sperrbildschirm offen, oder der Kunde hat den Bildschirm noch nicht freigegeben.</value></data>
   <data name="Viewer_ScreenLabel" xml:space="preserve"><value>Entfernter Bildschirm – zum Steuern anklicken</value></data>
   <data name="Viewer_Chat" xml:space="preserve"><value>Chat</value></data>
   <data name="Viewer_ChatSend" xml:space="preserve"><value>Senden</value></data>

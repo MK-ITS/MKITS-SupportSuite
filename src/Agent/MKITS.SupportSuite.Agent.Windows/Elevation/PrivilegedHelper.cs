@@ -6,7 +6,6 @@ using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using MKITS.SupportSuite.Agent.Windows.Platform;
-using static MKITS.SupportSuite.Agent.Windows.Native.ServiceNative;
 
 namespace MKITS.SupportSuite.Agent.Windows.Elevation;
 
@@ -48,8 +47,11 @@ internal static partial class PrivilegedHelper
             return 3; // somebody else connected – refuse to serve
         }
 
-        using var desktopThread = new DesktopThread(new HelperShells(config.ClientProcessId));
-        return ServeAsync(pipe, desktopThread).GetAwaiter().GetResult();
+        using var shells = new HelperShells(config.ClientProcessId);
+        using var screen = new DesktopScreenSource();
+        using var desktopThread = new DesktopThread(); // stops first: it uses the two above
+        var handler = new HelperRequestHandler(screen, new SendInputInjector(), SasClient.Request, shells);
+        return ServeAsync(pipe, desktopThread, handler).GetAwaiter().GetResult();
     }
 
     private static NamedPipeServerStream CreatePipe(ElevatedSessionConfig config)
@@ -64,7 +66,7 @@ internal static partial class PrivilegedHelper
             PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance, 0, 0, security);
     }
 
-    private static async Task<int> ServeAsync(NamedPipeServerStream pipe, DesktopThread desktop)
+    private static async Task<int> ServeAsync(NamedPipeServerStream pipe, DesktopThread desktop, HelperRequestHandler handler)
     {
         while (true)
         {
@@ -89,7 +91,7 @@ internal static partial class PrivilegedHelper
                 response = await desktop.InvokeAsync(() =>
                 {
                     desktop.FollowInputDesktop();
-                    return desktop.Handler.Handle(message);
+                    return handler.Handle(message);
                 }).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or ArgumentException)
@@ -112,88 +114,4 @@ internal static partial class PrivilegedHelper
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint clientProcessId);
-
-    /// <summary>
-    /// One thread that owns no windows, so it may switch desktops (<c>SetThreadDesktop</c>) to follow the input desktop
-    /// (Default ↔ Winlogon) before every capture or injection.
-    /// </summary>
-    private sealed class DesktopThread : IDisposable
-    {
-        private readonly System.Collections.Concurrent.BlockingCollection<Action> _work = [];
-        private readonly Thread _thread;
-        private readonly HelperShells _shells;
-        private nint _desktop;
-        private HelperRequestHandler? _handler;
-
-        public DesktopThread(HelperShells shells)
-        {
-            _shells = shells;
-            _thread = new Thread(() =>
-            {
-                foreach (var action in _work.GetConsumingEnumerable())
-                {
-                    action();
-                }
-            })
-            { IsBackground = true, Name = "MKITS desktop" };
-            _thread.SetApartmentState(ApartmentState.STA);
-            _thread.Start();
-        }
-
-        public DesktopScreenSource Screen { get; } = new();
-
-        public SendInputInjector Input { get; } = new();
-
-        public HelperRequestHandler Handler => _handler ??= new HelperRequestHandler(Screen, Input, SasClient.Request, _shells);
-
-        public Task<T> InvokeAsync<T>(Func<T> func)
-        {
-            var result = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _work.Add(() =>
-            {
-                try
-                {
-                    result.SetResult(func());
-                }
-                catch (Exception ex)
-                {
-                    result.SetException(ex);
-                }
-            });
-            return result.Task;
-        }
-
-        /// <summary>Attaches the thread to the desktop that currently receives input.</summary>
-        public void FollowInputDesktop()
-        {
-            var desktop = OpenInputDesktop(0, false, MaximumAllowed);
-            if (desktop == 0)
-            {
-                return;
-            }
-
-            if (SetThreadDesktop(desktop))
-            {
-                if (_desktop != 0)
-                {
-                    _ = CloseDesktop(_desktop);
-                }
-
-                _desktop = desktop;
-            }
-            else
-            {
-                _ = CloseDesktop(desktop);
-            }
-        }
-
-        public void Dispose()
-        {
-            _work.CompleteAdding();
-            _thread.Join(TimeSpan.FromSeconds(5));
-            Screen.Dispose();
-            _shells.Dispose();
-            _work.Dispose();
-        }
-    }
 }
