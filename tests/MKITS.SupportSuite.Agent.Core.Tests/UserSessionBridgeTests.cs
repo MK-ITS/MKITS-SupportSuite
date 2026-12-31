@@ -586,7 +586,7 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         for (var i = 0; i < 20; i++)
         {
             await using var connector = new LoopbackConnector();
-            await using var bridge = new UserSessionBridge(connector, _fallback);
+            var bridge = new UserSessionBridge(connector, _fallback);
             var handler = new RecordingHandler();
             var arriving = Task.Run(async () =>
             {
