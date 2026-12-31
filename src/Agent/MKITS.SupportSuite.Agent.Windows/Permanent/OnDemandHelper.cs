@@ -199,7 +199,7 @@ internal sealed class OnDemandHelper : IScreenSource, IInputInjector, IDisposabl
         config.Save(directory);
 
         var sas = new CancellationTokenSource();
-        _ = Task.Run(() => SasServer.ServeAsync(id, sas.Token));
+        _ = Task.Run(() => SasServer.ServeAsync(id, static () => true, sas.Token));
 
         var started = ConsoleSessionLauncher.Start(AgentPaths.Executable, $"--agent-helper {id}");
         if (started is not { } helper)

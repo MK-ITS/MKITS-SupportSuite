@@ -46,6 +46,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
 
     private readonly ChatHandler _chat;
     private readonly FileTransferHandler _files;
+    private readonly KeepAwakeHandler _awake = new(SleepInhibitor.HoldSessionAsync);
     private readonly ClipboardHandler _clipboard;
     private readonly bool _bridged;
     private readonly Func<SessionWindow, ISessionHost> _createHost;
@@ -119,7 +120,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
     }
 
     /// <summary>The handlers that run with the user's rights in this process.</summary>
-    private ISessionChannelHandler[] UserHandlers => [_clipboard, _chat, _files];
+    private ISessionChannelHandler[] UserHandlers => [_clipboard, _chat, _files, _awake];
 
     /// <summary>
     /// Installed agent: runs the bridge right away without showing the window (it appears with the session assignment
@@ -154,6 +155,7 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
     public void Dispose()
     {
         _clipboardTimer.Stop();
+        _awake.Dispose();
         _closing.Dispose();
         if (Interlocked.Exchange(ref _session, null) is { } session)
         {

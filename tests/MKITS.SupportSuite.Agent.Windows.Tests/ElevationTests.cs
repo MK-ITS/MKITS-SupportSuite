@@ -33,6 +33,18 @@ public sealed class ElevationTests
     }
 
     [Fact]
+    public void ClientSession_IsTheSessionTheClientRunsIn()
+    {
+        // The helper starts there – not at the console, where somebody else may be logged on.
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        var started = ElevatedSessionConfig.StartTimeOf(self.Id)!.Value;
+
+        Assert.Equal((uint)self.SessionId, Config(self.Id, started).ClientSession());
+        Assert.Null(Config(self.Id, started - TimeSpan.TicksPerSecond).ClientSession());
+        Assert.Null(Config(int.MaxValue, started).ClientSession());
+    }
+
+    [Fact]
     public void Load_ConfigurationOfAnOlderVersion_NeverMatchesAClient()
     {
         var id = Guid.NewGuid().ToString("N");

@@ -20,7 +20,8 @@ console including the secure desktop; docs/architecture.md describes a service +
    session parameters (pipe name, client PID and start time, user SID – no session secrets),
 3. installs and starts a **temporary LocalSystem service** `MKITSSupport-<id>` (`--service`).
 
-The service starts a **privileged helper** (`--helper`) as SYSTEM in the active console session. The helper follows
+The service starts a **privileged helper** (`--helper`) as SYSTEM in the Windows session the client runs in
+(the console or a Remote Desktop session; until PR #275 always the console, where somebody else may be logged on). The helper follows
 the input desktop (Default ↔ Winlogon) with a thread that must never own a window (hence in COM's multithreaded
 apartment – Windows refuses to switch desktops otherwise) and performs capture and input injection; Ctrl+Alt+Del is forwarded to the
 service (SYSTEM-only pipe), which calls `SendSAS`.

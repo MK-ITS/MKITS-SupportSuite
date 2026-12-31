@@ -10,8 +10,8 @@ using static MKITS.SupportSuite.Agent.Windows.Native.ServiceNative;
 namespace MKITS.SupportSuite.Agent.Windows.Platform;
 
 /// <summary>
-/// Starts a process as SYSTEM in the active console session on the interactive desktop (service only): the
-/// service's own token is duplicated and moved into the console session.
+/// Starts a process as SYSTEM in the active console session, or a given one, on the interactive desktop (service only):
+/// the service's own token is duplicated and moved into that session.
 /// </summary>
 internal static class ConsoleSessionLauncher
 {
@@ -20,15 +20,16 @@ internal static class ConsoleSessionLauncher
     /// <summary>The session shown on the physical console, or <see cref="NoSession"/> during a session switch.</summary>
     public static uint ActiveSessionId => WTSGetActiveConsoleSessionId();
 
-    /// <summary>Returns the process and the session it runs in, or <c>null</c>.</summary>
+    /// <summary>Starts it in the console session. Returns the process and the session it runs in, or <c>null</c>.</summary>
     public static (Process Process, uint SessionId)? Start(string exe, string arguments)
     {
         var sessionId = WTSGetActiveConsoleSessionId();
-        if (sessionId == NoSession)
-        {
-            return null;
-        }
+        return sessionId != NoSession && StartIn(sessionId, exe, arguments) is { } process ? (process, sessionId) : null;
+    }
 
+    /// <summary>Starts it in the given session (the console or a Remote Desktop session).</summary>
+    public static Process? StartIn(uint sessionId, string exe, string arguments)
+    {
         if (!OpenProcessToken(Process.GetCurrentProcess().Handle, TokenAllAccess, out var own))
         {
             return null;
@@ -61,7 +62,7 @@ internal static class ConsoleSessionLauncher
 
                     _ = ConPtyNative.CloseHandle(info.Thread);
                     _ = ConPtyNative.CloseHandle(info.Process);
-                    return (Process.GetProcessById(info.ProcessId), sessionId);
+                    return Process.GetProcessById(info.ProcessId);
                 }
                 catch (Exception ex) when (ex is Win32Exception or ArgumentException)
                 {

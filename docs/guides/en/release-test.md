@@ -43,6 +43,10 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
   viewer says that Windows ignores the clicks; a click into another window takes the notice away.
 - [ ] Hold *Ctrl* in the viewer, open a UAC prompt on the customer's computer, let go of *Ctrl* and answer the prompt: a
   letter typed there afterwards is a letter, not a shortcut.
+- [ ] Set the customer's computer to sleep after one minute and only watch for five minutes: it stays on; two minutes after
+  the supporter has left it goes to sleep as usual. The same on an installed device and on Linux.
+- [ ] Start the client in a Remote Desktop session and choose *Restart with administrator rights*: the supporter still sees
+  the Remote Desktop session, not the login screen at the console.
 - [ ] Change the resolution, and unplug and plug in a second monitor, with and without administrator rights: the picture
   and the monitor list follow within a few seconds.
 - [ ] After an elevated session `sc query type= service state= all | findstr MKITSSupport-` shows nothing; then start

@@ -232,7 +232,9 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
         var streamer = new ScreenStreamer(_screenSource);
         var input = new InputHandler(_inputInjector, _screenSource);
 
-        _session = new AgentSession(_options, new ClientWebSocketConnector(), this, [streamer, input, _clipboard, _chat, _files, _shells]);
+        using var awake = new KeepAwakeHandler(Platform.PowerRequest.HoldAsync);
+
+        _session = new AgentSession(_options, new ClientWebSocketConnector(), this, [streamer, input, _clipboard, _chat, _files, _shells, awake]);
         try
         {
             var result = await _session.RunAsync(_closed);

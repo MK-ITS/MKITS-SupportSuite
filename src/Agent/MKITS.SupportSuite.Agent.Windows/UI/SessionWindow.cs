@@ -37,6 +37,7 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
     private readonly ClipboardHandler _clipboard;
     private readonly FileTransferHandler _files;
     private readonly ShellHandler _shells;
+    private readonly KeepAwakeHandler _awake = new(Platform.PowerRequest.HoldAsync);
     private readonly BridgeClient _client;
     private bool _visibleAllowed;
     private bool _endRequested;
@@ -48,7 +49,7 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
         _clipboard = new ClipboardHandler(this);
         _files = new FileTransferHandler(this);
         _shells = new ShellHandler(new Platform.ConPtyShellHost());
-        _client = new BridgeClient(pipe, this, [_chat, _clipboard, _files, _shells]);
+        _client = new BridgeClient(pipe, this, [_chat, _clipboard, _files, _shells, _awake]);
 
         Text = UiText.Get("App_Title");
         FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -163,6 +164,7 @@ internal sealed class SessionWindow : Form, IAgentUserInterface, IChatPresenter,
             _closing.Cancel();
             _clipboardTimer.Dispose();
             _shells.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            _awake.Dispose();
             _client.Dispose();
             _closing.Dispose();
         }

@@ -80,6 +80,22 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static unsafe partial bool GetTokenInformation(SafeAccessTokenHandle token, int informationClass, void* information, int length, out int returned);
 
+    internal const uint PowerRequestContextSimpleString = 1;
+    internal const int PowerRequestDisplayRequired = 0;
+    internal const int PowerRequestSystemRequired = 1;
+    internal const uint ExecutionStateSystemRequired = 0x1;
+    internal const uint ExecutionStateDisplayRequired = 0x2;
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static unsafe partial SafeFileHandle PowerCreateRequest(ReasonContext* context);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool PowerSetRequest(SafeFileHandle request, int type);
+
+    [LibraryImport("kernel32.dll")]
+    internal static partial uint SetThreadExecutionState(uint state);
+
     internal const uint MonitorInfoPrimary = 1;
 
     [LibraryImport("user32.dll")]
@@ -97,6 +113,17 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool SetProcessDpiAwarenessContext(nint context);
+
+    /// <summary>REASON_CONTEXT with a simple string; the rest is space for the longer form of the union.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct ReasonContext
+    {
+        public uint Version;
+        public uint Flags;
+        public nint Reason;
+        public nint Reserved1;
+        public nint Reserved2;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct NativePoint
