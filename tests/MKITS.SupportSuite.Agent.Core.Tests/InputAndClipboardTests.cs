@@ -222,6 +222,27 @@ public sealed class InputAndClipboardTests
     }
 
     [Fact]
+    public async Task Clipboard_NewerTextWhileTheOlderIsStillWritten_EndsUpOnTheClipboard()
+    {
+        var writing = new TaskCompletionSource();
+        var clipboard = new FakeClipboard { Slow = writing.Task };
+        var handler = new ClipboardHandler(clipboard);
+        foreach (var text in new[] { "first", "second", "third" })
+        {
+            await handler.HandleAsync(_context, "v1", new SessionPayload { ClipboardText = new ClipboardText { Text = text } }, CancellationToken.None);
+        }
+
+        Assert.Equal(1, clipboard.Attempts); // never two writes at once
+        writing.SetResult();
+        for (var i = 0; i < 500 && clipboard.Writes < 2; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.Equal(("third", 2), (clipboard.Text, clipboard.Writes)); // the one in between was never needed
+    }
+
+    [Fact]
     public async Task Clipboard_TextIsGoneAndComesBack_IsSentAgain()
     {
         var clipboard = new FakeClipboard();

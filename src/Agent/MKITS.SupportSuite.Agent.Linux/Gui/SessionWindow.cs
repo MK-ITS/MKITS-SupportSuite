@@ -269,18 +269,22 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
         Interlocked.Increment(ref _clipboardVersion);
         Post(async () =>
         {
+            var success = false;
             try
             {
                 if (Clipboard is { } clipboard)
                 {
                     await clipboard.SetTextAsync(text);
+                    success = true;
                 }
             }
-            finally
+            catch (Exception)
             {
-                Interlocked.Increment(ref _clipboardVersion); // also discard reads that started before the write landed
-                written.TrySetResult(true);
+                // the desktop refused it: the handler tries again
             }
+
+            Interlocked.Increment(ref _clipboardVersion); // also discard reads that started before the write landed
+            written.TrySetResult(success);
         });
         return written.Task;
     }

@@ -25,16 +25,18 @@ internal sealed class WindowsClipboard
     private bool _wasRead;
     private string? _text;
 
-    /// <summary><c>false</c> if another program holds the clipboard.</summary>
+    /// <summary><c>false</c> if another program holds the clipboard or is just changing it.</summary>
     public bool TryGetText(out string? text)
     {
         text = null;
-        var sequence = GetClipboardSequenceNumber(); // before reading: a change meanwhile is read again
+        var sequence = GetClipboardSequenceNumber();
         if (!_wasRead || sequence != _sequence || sequence == 0)
         {
             _wasRead = false;
-            if (!TryRead(out var current))
+            if (!TryRead(out var current) || GetClipboardSequenceNumber() != sequence)
             {
+                // Held by another program, or changed meanwhile: the text may be a password whose mark was not there yet
+                // when it was checked. The next call reads both anew.
                 return false;
             }
 

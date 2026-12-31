@@ -43,10 +43,14 @@ public sealed class ClipboardHandler(IClipboard clipboard, TimeSpan? retryDelay 
     /// <summary><see cref="_lastKnown"/> is what the clipboard held; <c>false</c>: the next content is only noted.</summary>
     private bool _known;
 
-    /// <summary>Texts from viewers that are being written.</summary>
-    private int _writing;
+    /// <summary>
+    /// The newest text from a viewer, and whether it is being written. One at a time: an older write that takes longer
+    /// must not end up on top of a newer text.
+    /// </summary>
+    private string _toWrite = string.Empty;
+    private bool _writing;
 
-    /// <summary>Counts the texts from viewers; only the newest one is written.</summary>
+    /// <summary>Counts the texts from viewers.</summary>
     private int _version;
 
     public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)
@@ -58,14 +62,19 @@ public sealed class ClipboardHandler(IClipboard clipboard, TimeSpan? retryDelay 
             return Task.CompletedTask;
         }
 
-        int version;
         lock (_lock)
         {
-            _writing++;
-            version = ++_version;
+            _toWrite = payload.ClipboardText.Text;
+            _version++;
+            if (_writing)
+            {
+                return Task.CompletedTask; // the write in progress goes on with this one
+            }
+
+            _writing = true;
         }
 
-        _ = WriteAsync(payload.ClipboardText.Text, version); // the receive loop does not wait for the clipboard
+        _ = WriteNewestAsync(); // the receive loop does not wait for the clipboard
         return Task.CompletedTask;
     }
 
@@ -77,7 +86,7 @@ public sealed class ClipboardHandler(IClipboard clipboard, TimeSpan? retryDelay 
         int version;
         lock (_lock)
         {
-            if (_writing > 0)
+            if (_writing)
             {
                 return;
             }
@@ -94,7 +103,7 @@ public sealed class ClipboardHandler(IClipboard clipboard, TimeSpan? retryDelay 
 
         lock (_lock)
         {
-            if (_writing > 0 || version != _version)
+            if (_writing || version != _version)
             {
                 return; // read before a viewer's text arrived
             }
@@ -111,13 +120,39 @@ public sealed class ClipboardHandler(IClipboard clipboard, TimeSpan? retryDelay 
         await context.SendAsync(null, new SessionPayload { ClipboardText = new ClipboardText { Text = text } }, cancellationToken).ConfigureAwait(false);
     }
 
+    private async Task WriteNewestAsync()
+    {
+        while (true)
+        {
+            string text;
+            int version;
+            lock (_lock)
+            {
+                text = _toWrite;
+                version = _version;
+            }
+
+            await WriteAsync(text, version).ConfigureAwait(false);
+            lock (_lock)
+            {
+                if (version == _version)
+                {
+                    _writing = false;
+                    _known = false; // now the viewer's text, or – if it could not be written – still the user's own
+                    return;
+                }
+            }
+        }
+    }
+
+    /// <summary>Tries a few times, unless a newer text has arrived.</summary>
     private async Task WriteAsync(string text, int version)
     {
         try
         {
-            for (var attempt = 1; Volatile.Read(ref _version) == version; attempt++)
+            for (var attempt = 1; attempt <= SetAttempts && Volatile.Read(ref _version) == version; attempt++)
             {
-                if (await clipboard.SetTextAsync(text).WaitAsync(WriteTimeout).ConfigureAwait(false) || attempt == SetAttempts)
+                if (await clipboard.SetTextAsync(text).WaitAsync(WriteTimeout).ConfigureAwait(false))
                 {
                     return;
                 }
@@ -128,14 +163,6 @@ public sealed class ClipboardHandler(IClipboard clipboard, TimeSpan? retryDelay 
         catch (Exception)
         {
             // the window is closing, or the platform's clipboard failed
-        }
-        finally
-        {
-            lock (_lock)
-            {
-                _writing--;
-                _known = false; // the viewer's text, or – if it could not be written – still the user's own
-            }
         }
     }
 }
