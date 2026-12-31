@@ -14,6 +14,9 @@ public static class ScanCodes
 {
     public const ushort ExtendedPrefix = 0xE000;
 
+    /// <summary>The first two bytes of the only key with an <c>0xE1</c> sequence (E1 1D 45); platforms press it by its name.</summary>
+    public const ushort Pause = 0xE11D;
+
     private static readonly FrozenDictionary<string, ushort> Map = new Dictionary<string, ushort>(StringComparer.Ordinal)
     {
         ["Escape"] = 0x01,
@@ -84,7 +87,8 @@ public static class ScanCodes
         ["F8"] = 0x42,
         ["F9"] = 0x43,
         ["F10"] = 0x44,
-        ["NumLock"] = 0xE045,
+        ["NumLock"] = 0x45, // not extended, although Windows reports it so: with the prefix it is no key at all
+        ["Pause"] = Pause,
         ["ScrollLock"] = 0x46,
         ["Numpad7"] = 0x47,
         ["Numpad8"] = 0x48,

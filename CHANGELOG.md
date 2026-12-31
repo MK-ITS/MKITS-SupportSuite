@@ -258,6 +258,12 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   nothing waits longer than 5 seconds for a new one.
 - After a change of the resolution the fast capture (DXGI) goes on at once instead of after 10 seconds, and the helper
   notices monitors that are plugged in or out.
+- When a click or key goes to a window that Windows protects (a program with administrator rights, while the client runs
+  without them), the viewer says so and what helps; before, clicks just did nothing.
+- A key or mouse button let go while a UAC prompt or the lock screen appeared no longer stays pressed on the customer's
+  computer.
+- The supporter's left click is a left click also where the user swapped the mouse buttons; the pointer reaches exactly the
+  pixel the supporter points at; *Num Lock* and *Pause* work.
 
 ### Linux client and agent
 

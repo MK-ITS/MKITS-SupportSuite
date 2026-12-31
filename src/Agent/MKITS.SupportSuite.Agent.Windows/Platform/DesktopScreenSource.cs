@@ -39,6 +39,7 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
     private DateTimeOffset? _failingSince;
     private DateTimeOffset _nextProbe;
     private HashSet<uint> _capturable = [];
+    private volatile IReadOnlyList<MonitorDescriptor>? _lastMonitors;
 
     public DesktopScreenSource()
         : this([new DxgiGrabber(), new GdiGrabber()], AttachedMonitors.Current)
@@ -76,27 +77,48 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
     /// <summary>The monitors that can be captured: all of them, unless captures have been failing for a while.</summary>
     public IReadOnlyList<MonitorDescriptor> GetMonitors()
     {
-        lock (_gate)
+        // Every mouse event asks: it must not wait for a capture or an encoder at work.
+        if (!_gate.TryEnter())
         {
-            var displays = AttachedDisplays();
-            var now = _time.GetUtcNow();
-            if (_disposed || _failingSince is not { } since || now - since < FailingAfter)
+            if (_lastMonitors is { } last)
             {
-                return displays.Select(d => d.Monitor).ToList();
+                return last;
             }
 
-            if (now >= _nextProbe)
-            {
-                _nextProbe = now + ProbeInterval;
-                _capturable = displays.Where(d => GrabDisplay(d) is not null).Select(d => d.Monitor.Id).ToHashSet();
-                if (_capturable.Count == displays.Count)
-                {
-                    _failingSince = null;
-                }
-            }
-
-            return displays.Where(d => _capturable.Contains(d.Monitor.Id)).Select(d => d.Monitor).ToList();
+            _gate.Enter();
         }
+
+        try
+        {
+            return _lastMonitors = CapturableMonitors();
+        }
+        finally
+        {
+            _gate.Exit();
+        }
+    }
+
+    /// <summary>Caller holds the lock.</summary>
+    private List<MonitorDescriptor> CapturableMonitors()
+    {
+        var displays = AttachedDisplays();
+        var now = _time.GetUtcNow();
+        if (_disposed || _failingSince is not { } since || now - since < FailingAfter)
+        {
+            return displays.Select(d => d.Monitor).ToList();
+        }
+
+        if (now >= _nextProbe)
+        {
+            _nextProbe = now + ProbeInterval;
+            _capturable = displays.Where(d => GrabDisplay(d) is not null).Select(d => d.Monitor.Id).ToHashSet();
+            if (_capturable.Count == displays.Count)
+            {
+                _failingSince = null;
+            }
+        }
+
+        return displays.Where(d => _capturable.Contains(d.Monitor.Id)).Select(d => d.Monitor).ToList();
     }
 
     public EncodedFrame? Capture(uint monitorId, int quality, CancellationToken cancellationToken)

@@ -47,6 +47,7 @@ message SessionPayload {
     ShellExit shell_exit = 19;
     FileAck file_ack = 20;
     ShellAck shell_ack = 21;
+    InputStatus input_status = 22;
   }
 }
 
@@ -123,6 +124,10 @@ enum SpecialKeyKind {
 }
 
 message SpecialKey { SpecialKeyKind kind = 1; }
+
+// Agent -> controlling viewer, on the DISPLAY channel, when it changes: the window that would get the viewer's clicks or
+// keys ignores them (Windows: it belongs to a program with administrator rights, the agent runs without them).
+message InputStatus { bool blocked = 1; }
 
 // ---- clipboard ----
 

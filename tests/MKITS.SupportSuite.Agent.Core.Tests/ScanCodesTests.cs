@@ -20,6 +20,8 @@ public sealed class ScanCodesTests
     [InlineData("NumpadComma", (ushort)0x7E, false)]
     [InlineData("Convert", (ushort)0x79, false)]
     [InlineData("OSLeft", (ushort)0xE05B, true)]
+    [InlineData("NumLock", (ushort)0x45, false)]
+    [InlineData("Pause", (ushort)0xE11D, false)]
     public void FromCode_KnownKeys(string code, ushort expected, bool extended)
     {
         var scanCode = ScanCodes.FromCode(code);

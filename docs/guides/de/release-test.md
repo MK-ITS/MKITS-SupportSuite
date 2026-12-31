@@ -45,6 +45,10 @@ Passwörtern.
   SYSTEM (`whoami`).
 - [ ] Ohne Administratorrechte eine UAC-Abfrage öffnen oder den Computer sperren (Win+L): Nach einigen Sekunden meldet
   der Viewer, dass es kein Bild gibt; danach kommt das Bild von selbst wieder, auf demselben Monitor.
+- [ ] Ohne Administratorrechte auf dem Kundencomputer den Task-Manager als Administrator starten und hineinklicken: Der
+  Viewer meldet, dass Windows die Klicks ignoriert; ein Klick in ein anderes Fenster nimmt den Hinweis weg.
+- [ ] Im Viewer *Strg* halten, auf dem Kundencomputer eine UAC-Abfrage öffnen, *Strg* loslassen und die Abfrage
+  beantworten: Ein dort getippter Buchstabe ist danach ein Buchstabe, kein Tastenkürzel.
 - [ ] Die Auflösung ändern sowie einen zweiten Monitor ab- und wieder anstecken, mit und ohne Administratorrechte: Bild
   und Monitorliste folgen innerhalb weniger Sekunden.
 - [ ] Nach einer Sitzung mit Administratorrechten zeigt `sc query type= service state= all | findstr MKITSSupport-`

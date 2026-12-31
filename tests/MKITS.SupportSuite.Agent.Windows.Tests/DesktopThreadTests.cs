@@ -17,8 +17,7 @@ public sealed class DesktopThreadTests
     [Fact]
     public async Task SwitchTo_AfterCapturingAndEncoding_StillWorks()
     {
-        var other = CreateDesktop($"mkits-test-{Guid.NewGuid():N}", 0, 0, 0, GenericAll, 0);
-        Assert.True(other != 0, $"CreateDesktop failed: {Marshal.GetLastPInvokeError()}");
+        var other = CreateTestDesktop();
         using var screen = new DesktopScreenSource();
         using var thread = new DesktopThread();
 
@@ -38,6 +37,13 @@ public sealed class DesktopThreadTests
         var switched = await thread.InvokeAsync(() => thread.SwitchTo(other));
 
         Assert.True(switched, $"SetThreadDesktop failed after capturing {captured} monitor(s)");
+    }
+
+    internal static nint CreateTestDesktop()
+    {
+        var desktop = CreateDesktop($"mkits-test-{Guid.NewGuid():N}", 0, 0, 0, GenericAll, 0);
+        Assert.True(desktop != 0, $"CreateDesktop failed: {Marshal.GetLastPInvokeError()}");
+        return desktop;
     }
 
     private const uint GenericAll = 0x10000000;

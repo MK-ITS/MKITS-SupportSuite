@@ -309,6 +309,7 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Viewer_ClipboardEmpty" xml:space="preserve"><value>Your clipboard holds no text – copy some text first.</value></data>
   <data name="Viewer_NotConnected" xml:space="preserve"><value>Not connected to the customer’s computer yet – try again once the connection is up.</value></data>
   <data name="Viewer_NoScreen" xml:space="preserve"><value>Connected, but the customer’s computer offers no picture right now. Perhaps a Windows security prompt (UAC) or the lock screen is open, or the customer still has to share the screen.</value></data>
+  <data name="Viewer_InputBlocked" xml:space="preserve"><value>Windows ignores your clicks and keys in this window: its program runs with administrator rights. Ask the customer to choose “Restart with administrator rights”.</value></data>
   <data name="Viewer_ScreenLabel" xml:space="preserve"><value>Remote screen – click to control</value></data>
   <data name="Viewer_Chat" xml:space="preserve"><value>Chat</value></data>
   <data name="Viewer_ChatSend" xml:space="preserve"><value>Send</value></data>

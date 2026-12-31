@@ -84,6 +84,7 @@ Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Se
   <data name="Viewer_ClipboardTooLarge" xml:space="preserve"><value>Die Zwischenablage ist zu groß zum Senden.</value></data>
   <data name="Viewer_NotConnected" xml:space="preserve"><value>Noch nicht mit dem Computer des Kunden verbunden – versuchen Sie es erneut, sobald die Verbindung steht.</value></data>
   <data name="Viewer_NoScreen" xml:space="preserve"><value>Verbunden, aber der Computer des Kunden liefert gerade kein Bild. Vielleicht ist eine Windows-Sicherheitsabfrage (UAC) oder der Sperrbildschirm offen, oder der Kunde muss den Bildschirm erst freigeben.</value></data>
+  <data name="Viewer_InputBlocked" xml:space="preserve"><value>Windows ignoriert Ihre Klicks und Tasten in diesem Fenster: Das Programm läuft mit Administratorrechten. Bitten Sie den Kunden, „Mit Administratorrechten neu starten“ zu wählen.</value></data>
   <data name="Viewer_ClipboardEmpty" xml:space="preserve"><value>Ihre Zwischenablage enthält keinen Text – kopieren Sie zuerst Text.</value></data>
   <data name="Viewer_ClipboardType" xml:space="preserve"><value>Zwischenablage tippen</value></data>
   <data name="Viewer_ClipboardTypeHint" xml:space="preserve"><value>Tippt den Text Ihrer Zwischenablage Zeichen für Zeichen auf dem entfernten Computer – für Anmeldebildschirme und Administratorabfragen, in die man nicht einfügen kann.</value></data>

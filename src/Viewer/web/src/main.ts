@@ -73,6 +73,9 @@ function start(): void {
   };
   /** The customer's computer offers no screen (not shared yet or any more, nobody logged on). */
   let noScreen = false;
+  /** The customer's Windows ignores input for the clicked window (a program with administrator rights). */
+  let inputBlocked = false;
+  const activeStatus = () => t(noScreen ? "Viewer_NoScreen" : inputBlocked ? "Viewer_InputBlocked" : "Viewer_Status_ACTIVE");
 
   // Set when the server explained why it closed (consent denied, session ended …): then no reconnect.
   // Every error the viewer can get is final for this page: the server refused (consent denied, session ended,
@@ -85,9 +88,10 @@ function start(): void {
       status: (s, endReason) => {
         reconnector?.connected();
         if (s !== SessionStatus.ACTIVE) {
-          noScreen = false; // announced anew with the next keys
+          noScreen = false; // both are announced anew with the next keys
+          inputBlocked = false;
         }
-        setStatus(s === SessionStatus.ACTIVE && noScreen ? t("Viewer_NoScreen") : t(`Viewer_Status_${SessionStatus[s]}`, SessionStatus[s]) + (endReason ? ` (${t(`Sessions_EndReason_${endReason}`, endReason)})` : ""));
+        setStatus(s === SessionStatus.ACTIVE ? activeStatus() : t(`Viewer_Status_${SessionStatus[s]}`, SessionStatus[s]) + (endReason ? ` (${t(`Sessions_EndReason_${endReason}`, endReason)})` : ""));
         root.dataset.status = SessionStatus[s];
       },
       securityCode: (value) => {
@@ -235,7 +239,7 @@ function start(): void {
         const shown = display.setMonitors(list);
         if (noScreen !== (list.length === 0)) {
           noScreen = list.length === 0;
-          setStatus(t(noScreen ? "Viewer_NoScreen" : "Viewer_Status_ACTIVE"));
+          setStatus(activeStatus());
           if (noScreen) {
             display.clear(); // the last picture would look like a screen on which nothing happens
           }
@@ -250,6 +254,10 @@ function start(): void {
         monitors.hidden = list.length < 2;
         break;
       }
+      case "inputStatus":
+        inputBlocked = payload.body.value.blocked;
+        setStatus(activeStatus());
+        break;
       case "chatMessage":
         addChat(payload.body.value.author, payload.body.value.text);
         unread.note();

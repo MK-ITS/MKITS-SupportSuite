@@ -24,6 +24,8 @@ public sealed class KeyCodesTests
     [InlineData("NonConvert", 94)]
     [InlineData("NumpadComma", 121)]
     [InlineData("OSLeft", 125)]
+    [InlineData("NumLock", 69)]
+    [InlineData("Pause", 119)]
     public void FromCode_MapsToTheEvdevKey(string code, int evdev) => Assert.Equal(evdev, KeyCodes.FromCode(code));
 
     [Fact]
