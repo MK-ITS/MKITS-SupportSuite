@@ -120,6 +120,23 @@ public sealed class PortalTests(PipeWireFixture bus) : IClassFixture<PipeWireFix
         await Eventually(() => _portal.Dialog!.Closed);
     }
 
+    [Fact]
+    public async Task Start_CanceledBeforeThePortalReplied_TakesTheDialogAway()
+    {
+        var reply = new TaskCompletionSource();
+        _portal!.AnswersStart = false;
+        _portal.StartReply = reply.Task;
+        using var ended = new CancellationTokenSource();
+        var starting = PortalSession.StartAsync(_client!, _portalConnection!.UniqueName!, null, persist: false, ended.Token);
+        await Eventually(() => _portal.Dialog is not null);
+
+        await ended.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => starting.WaitAsync(Timeout));
+        reply.SetResult(); // the dialog is open, and only now the agent would hear of it
+
+        await Eventually(() => _portal.Dialog!.Closed);
+    }
+
     private static async Task Eventually(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow + Timeout;
@@ -161,6 +178,9 @@ public sealed class PortalTests(PipeWireFixture bus) : IClassFixture<PipeWireFix
 
         /// <summary><c>false</c>: the user has not answered the dialog yet.</summary>
         public bool AnswersStart { get; set; } = true;
+
+        /// <summary>The reply to <c>Start</c> waits for this.</summary>
+        public Task StartReply { get; set; } = Task.CompletedTask;
 
         public FakeDialog? Dialog { get; private set; }
 
@@ -263,10 +283,11 @@ public sealed class PortalTests(PipeWireFixture bus) : IClassFixture<PipeWireFix
             {
                 var dialog = new FakeDialog(PortalSession.RequestPath(sender, token));
                 connection.AddMethodHandler(dialog);
+                Dialog = dialog;
+                StartReply.GetAwaiter().GetResult();
                 using var reply = context.CreateReplyWriter("o");
                 reply.WriteObjectPath(dialog.Path);
                 context.Reply(reply.CreateMessage());
-                Dialog = dialog;
                 return;
             }
 
