@@ -8,6 +8,8 @@ public static class DeviceSetup
 {
     public static IServiceCollection AddMkitsDevices(this IServiceCollection services)
     {
+        services.AddSingleton<DeviceSightings>();
+        services.AddHostedService<DeviceSightingWriter>();
         services.AddSingleton<DeviceService>();
         return services;
     }

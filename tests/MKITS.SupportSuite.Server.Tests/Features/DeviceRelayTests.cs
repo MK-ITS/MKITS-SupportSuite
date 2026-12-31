@@ -406,6 +406,27 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task ConsentPolicy_ChangedWhileTheDeviceIsOnline_AppliesToTheNextSession()
+    {
+        var groupId = await CreateGroupAsync(DeviceConsentPolicy.Silent);
+        Assert.Null(await Devices.SetPermissionAsync(_supporterId, groupId, _supporterId, DevicePermissions.Control));
+        var deviceId = await EnrollAsync(groupId);
+        var (device, _) = await ConnectDeviceAsync(deviceId);
+        await using var _ = device;
+
+        // The device may stay connected for weeks: the new rule must not wait for its next connection.
+        Assert.Null(await Devices.UpdateGroupAsync(_supporterId, groupId, "Asks now", null, DeviceConsentPolicy.Ask, requireApproval: false));
+        var (sessionId, _) = await Launcher.OpenAsync(_supporterId, isAdmin: false, deviceId);
+
+        Assert.NotNull(sessionId);
+        Assert.Equal(ConsentPolicy.Ask, (await device.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionAssigned)).SessionAssigned.ConsentPolicy);
+        var (viewer, auth) = await TestPeer.ConnectViewerAsync(_factory.Server, await TicketAsync(sessionId.Value));
+        await using var viewerHandle = viewer;
+        Assert.True(auth.Ok);
+        await device.ExpectEventuallyAsync(Frame.BodyOneofCase.ConsentRequest);
+    }
+
+    [Fact]
     public async Task SecondConnection_OfTheSameDevice_ClosesTheFirstWithSuperseded()
     {
         var deviceId = await EnrollAsync(await CreateGroupAsync(DeviceConsentPolicy.Silent));

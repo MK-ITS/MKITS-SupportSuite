@@ -156,3 +156,7 @@ Details: [session-lifecycle.md](session-lifecycle.md). Wire format: [protocol.md
 ## 6. Capacity assumptions
 
 Defaults sized for one server with ≤ 50 concurrent sessions and ≤ 1000 permanent devices (WORKPLAN Q18). Relay throughput is the limiting factor (~1–5 Mbit/s per active screen session). Idle permanent agents cost one WebSocket connection with a heartbeat every 30 s.
+
+Both numbers are covered by tests against the real server code in one process: `RelayLoadTests` (50 sessions with video) and `DeviceLoadTests` (1000 devices that connect at the same moment). They show that nothing blocks or gets lost; they do not replace a measurement on the operator's hardware and network.
+
+SQLite allows one writer at a time, and a waiting writer keeps its thread. Whatever many peers may do at the same moment therefore must not write one by one: *last seen*, address and version of devices are collected in memory and stored together every 2 seconds (`DeviceSightings`); enrollments queue without a thread (`DeviceService`), as the audit log does.

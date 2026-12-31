@@ -26,6 +26,7 @@ public sealed class SessionServiceTests : IDisposable
     private readonly AuditLog _auditLog;
     private readonly IpBanService _ipBans;
     private readonly ViewerTicketStore _tickets;
+    private readonly DeviceService _devices;
     private readonly SessionService _service;
     private readonly Guid _supporter;
     private readonly Guid _otherSupporter;
@@ -37,14 +38,16 @@ public sealed class SessionServiceTests : IDisposable
             _database, new StaticOptionsMonitor<IpBanOptions>(_banOptions), new FailureTracker(), _auditLog, _time,
             NullLogger<IpBanService>.Instance);
         _tickets = new ViewerTicketStore(_time);
+        _devices = new DeviceService(_database, _ipBans, _auditLog, _time, new DeviceSightings(_database));
         _service = new SessionService(
-            _database, new StaticOptionsMonitor<SessionOptions>(_options), _ipBans, _tickets, new DeviceService(_database, _ipBans, _auditLog, _time), _auditLog, _time);
+            _database, new StaticOptionsMonitor<SessionOptions>(_options), _ipBans, _tickets, _devices, _auditLog, _time);
         _supporter = AddUser("alice", "Alice Supporter");
         _otherSupporter = AddUser("bob", "Bob Supporter");
     }
 
     public void Dispose()
     {
+        _devices.Dispose();
         _auditLog.Dispose();
         _database.Dispose();
     }

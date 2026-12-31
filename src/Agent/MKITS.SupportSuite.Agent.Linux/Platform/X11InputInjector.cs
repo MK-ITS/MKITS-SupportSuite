@@ -117,6 +117,10 @@ internal sealed class X11InputInjector(X11Display display) : IInputInjector
             _ = down ? _heldKeys.Add(keycode) : _heldKeys.Remove(keycode);
             _ = X11Native.XTestFakeKeyEvent(display.Handle, keycode, down, 0);
             _ = X11Native.XFlush(display.Handle);
+            if (down)
+            {
+                _typer.NoteKeyPress();
+            }
         }
     }
 

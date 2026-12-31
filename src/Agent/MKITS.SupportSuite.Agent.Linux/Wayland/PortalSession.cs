@@ -357,23 +357,24 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
             }
         }
 
-        var handle = await connection.CallMethodAsync(CreateMessage(), (Message message, object? _) => message.GetBodyReader().ReadObjectPathAsString())
-            .WaitAsync(CallTimeout, cancellationToken).ConfigureAwait(false);
-        if (handle != path)
-        {
-            // Portals before 0.9 choose their own path; not supported (all current desktops use the predictable one).
-            throw new PortalRequestException(method + " (unexpected request path)", 2);
-        }
-
         uint code;
         Dictionary<string, VariantValue> results;
         try
         {
+            var handle = await connection.CallMethodAsync(CreateMessage(), (Message message, object? _) => message.GetBodyReader().ReadObjectPathAsString())
+                .WaitAsync(CallTimeout, cancellationToken).ConfigureAwait(false);
+            if (handle != path)
+            {
+                // Portals before 0.9 choose their own path; not supported (all current desktops use the predictable one).
+                throw new PortalRequestException(method + " (unexpected request path)", 2);
+            }
+
             (code, results) = await response.Task.WaitAsync(ResponseTimeout, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
         {
-            // Nobody waits for the answer any more (the session was ended): take the desktop's dialog away.
+            // Nobody waits for the answer any more (the session was ended): take the desktop's dialog away. It may be open
+            // even if the reply to the call has not arrived yet.
             Close(connection, destination, path, RequestInterface);
             throw;
         }

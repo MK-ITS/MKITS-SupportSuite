@@ -22,7 +22,7 @@ internal sealed class X11TextTyper(X11Display display)
     private const uint LockMask = 2;
 
     /// <summary>How long applications get to look up what was typed before the keymap changes: this and so much per character.</summary>
-    private static readonly TimeSpan SettlingTime = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan SettlingTime = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan SettlingTimePerCharacter = TimeSpan.FromMilliseconds(2);
 
     /// <summary>What this class put onto keys without a character: two each (without and with Shift).</summary>
@@ -32,7 +32,7 @@ internal sealed class X11TextTyper(X11Display display)
 
     /// <summary>
     /// Returns when everything is typed. Only text with many characters that the layout does not have takes noticeable
-    /// time (Chinese on a German layout: some five seconds per 1000).
+    /// time (Chinese on a German layout: some eight seconds per 1000).
     /// </summary>
     public void Type(string text)
     {
@@ -55,6 +55,16 @@ internal sealed class X11TextTyper(X11Display display)
                 Thread.Sleep(pause); // without the lock
             }
         }
+    }
+
+    /// <summary>
+    /// A single key went down (caller holds the lock). The application has to look it up as well: text right after it must
+    /// not change the keymap too early.
+    /// </summary>
+    public void NoteKeyPress()
+    {
+        _lastCount = Settling() > TimeSpan.Zero ? _lastCount + 1 : 1;
+        _lastTyped = Stopwatch.GetTimestamp();
     }
 
     /// <summary>Takes the characters off the borrowed keys (caller holds the lock; the display must not be broken).</summary>
@@ -95,8 +105,8 @@ internal sealed class X11TextTyper(X11Display display)
             wanted.TryAdd(shifted, new Stroke((byte)keycode, Shift: true, AltGr: false));
         }
 
-        // The keymap changes before the first character, and once unless there are more foreign ones than free keys: a program that still has key presses to look up
-        // when it changes may miss the change (libX11).
+        // The keymap changes before the first character, and once unless there are more foreign ones than free keys: a
+        // program that still has key presses to look up when it changes may miss the change (libX11).
         var next = Plan(keysyms, start, layout, wanted, strokes, []);
         if (next < keysyms.Count)
         {
