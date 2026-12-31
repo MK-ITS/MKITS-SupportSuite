@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
-using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using static MKITS.SupportSuite.Agent.Windows.Native.NativeMethods;
 
