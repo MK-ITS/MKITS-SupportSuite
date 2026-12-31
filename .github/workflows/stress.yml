@@ -71,7 +71,11 @@ jobs:
                   run = subprocess.run(
                       ["dotnet", "test", "MKITS.SupportSuite.slnx", "-c", "Release", "--no-build", "--logger", "trx", "--results-directory", results],
                       capture_output=True, text=True, errors="replace")
-                  broken |= run.returncode != 0
+                  viewer = subprocess.run("npm test", cwd="src/Viewer/web", shell=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
+                  broken |= run.returncode != 0 or viewer.returncode != 0
+                  if viewer.returncode != 0:
+                      failed["browser viewer"] += 1
+                      texts.setdefault("browser viewer", viewer.stdout[-1800:])
                   for line in run.stdout.splitlines():
                       if "Failed!" in line or "crashed" in line or "aborted" in line:
                           print(line.strip()[:300], flush=True)
@@ -82,7 +86,7 @@ jobs:
                               failed[name] += 1
                               text = " | ".join("".join(e.itertext()).strip() for e in result.iterfind(".//t:ErrorInfo/*", ns))
                               texts.setdefault(name, text[:1800])
-                  print(f"round {number}: exit code {run.returncode}", flush=True)
+                  print(f"round {number}: exit codes {run.returncode}, {viewer.returncode} (browser viewer)", flush=True)
           finally:
               for process in load:
                   process.kill()
