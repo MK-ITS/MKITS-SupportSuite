@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Server.Features.Devices;
+using MKITS.SupportSuite.Server.Features.Identity;
 using MKITS.SupportSuite.Server.Features.Relay;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
 using MKITS.SupportSuite.Server.Tests.TestSupport;
@@ -25,6 +26,8 @@ public sealed class DeviceLoadTests : IDisposable
     private const int DeviceCount = 1000;
 
     private readonly MkitsWebApplicationFactory _factory = new();
+
+    private readonly Guid _userId = Guid.NewGuid();
 
     public void Dispose() => _factory.Dispose();
 
@@ -83,7 +86,7 @@ public sealed class DeviceLoadTests : IDisposable
                 groupId = (await db.DeviceGroups.SingleAsync()).Id;
             }
 
-            var token = (await service.CreateTokenAsync(Guid.NewGuid(), groupId, null, TimeSpan.FromDays(1), 1000))!;
+            var token = (await service.CreateTokenAsync(_userId, groupId, null, TimeSpan.FromDays(1), 1000))!;
             await MeasureAsync("enroll", () => Task.WhenAll(Enumerable.Range(0, 300).Select(i => Task.Run(async () =>
             {
                 using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -159,6 +162,7 @@ public sealed class DeviceLoadTests : IDisposable
         var now = DateTimeOffset.UtcNow;
         var group = new DeviceGroup { Id = Guid.NewGuid(), Name = "load", CreatedAt = now };
         db.DeviceGroups.Add(group);
+        db.Users.Add(new MkitsUser { Id = _userId, UserName = "admin", Email = "admin@example.test", DisplayName = "Admin" });
         var devices = new List<(Guid, ECDsa)>();
         for (var i = 0; i < count; i++)
         {
