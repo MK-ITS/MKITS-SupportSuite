@@ -117,7 +117,7 @@ public sealed class X11Tests(XvfbFixture xvfb)
     [Fact]
     public void Text_RightAfterALayoutChange_ArrivesEveryTime()
     {
-        // Applications load the keymap anew with the first injected key; a change at that moment got lost now and then.
+        // Applications load the keymap anew then. A keymap that changed between the characters got lost most of the time.
         for (var i = 0; i < 8; i++)
         {
             SetLayout("us");

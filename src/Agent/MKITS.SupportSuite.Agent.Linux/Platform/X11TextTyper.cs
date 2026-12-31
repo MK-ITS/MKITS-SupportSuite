@@ -21,16 +21,18 @@ internal sealed class X11TextTyper(X11Display display)
     private const uint ShiftMask = 1;
     private const uint LockMask = 2;
 
-    /// <summary>How long applications get to look up typed characters before the keymap changes.</summary>
-    private static readonly TimeSpan ReusePause = TimeSpan.FromMilliseconds(100);
+    /// <summary>How long applications get to look up what was typed before the keymap changes: this and so much per character.</summary>
+    private static readonly TimeSpan SettlingTime = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan SettlingTimePerCharacter = TimeSpan.FromMilliseconds(2);
 
     /// <summary>What this class put onto keys without a character: two each (without and with Shift).</summary>
     private readonly Dictionary<int, (nuint Plain, nuint Shifted)> _borrowed = [];
     private long _lastTyped;
+    private int _lastCount;
 
     /// <summary>
     /// Returns when everything is typed. Only text with many characters that the layout does not have takes noticeable
-    /// time (Chinese on a German layout: some three seconds per 1000).
+    /// time (Chinese on a German layout: some five seconds per 1000).
     /// </summary>
     public void Type(string text)
     {
@@ -48,7 +50,10 @@ internal sealed class X11TextTyper(X11Display display)
                 next = TypeNext(keysyms, next, ref pause);
             }
 
-            Thread.Sleep(pause); // without the lock
+            if (pause > TimeSpan.Zero)
+            {
+                Thread.Sleep(pause); // without the lock
+            }
         }
     }
 
@@ -90,19 +95,18 @@ internal sealed class X11TextTyper(X11Display display)
             wanted.TryAdd(shifted, new Stroke((byte)keycode, Shift: true, AltGr: false));
         }
 
-        // First with what is on the keys already. If that is not enough for the next character, all of them get new ones.
+        // The keymap changes before the first character, and once unless there are more foreign ones than free keys: a program that still has key presses to look up
+        // when it changes may miss the change (libX11).
         var next = Plan(keysyms, start, layout, wanted, strokes, []);
-        if (next == start)
+        if (next < keysyms.Count)
         {
-            // Not right after other characters: slow applications have yet to look those up, and quick ones are just loading
-            // the keymap anew (the X server announces one with the first injected key) and then miss changes to it.
-            var elapsed = Stopwatch.GetElapsedTime(_lastTyped);
-            if (_lastTyped != 0 && elapsed < ReusePause)
+            pause = Settling();
+            if (pause > TimeSpan.Zero)
             {
-                pause = ReusePause - elapsed;
                 return start;
             }
 
+            strokes.Clear();
             wanted.Clear();
             next = Plan(keysyms, start, layout, wanted, strokes, free);
             if (next == start)
@@ -132,8 +136,12 @@ internal sealed class X11TextTyper(X11Display display)
         Tap(capsLock);
         _ = X11Native.XSync(display.Handle, 0);
         _lastTyped = Stopwatch.GetTimestamp();
+        _lastCount = strokes.Count;
         return next;
     }
+
+    private TimeSpan Settling() =>
+        _lastTyped == 0 ? TimeSpan.Zero : SettlingTime + (SettlingTimePerCharacter * _lastCount) - Stopwatch.GetElapsedTime(_lastTyped);
 
     /// <summary>
     /// Finds the keys for the characters from <paramref name="start"/> on, until one has none. Characters that the layout
