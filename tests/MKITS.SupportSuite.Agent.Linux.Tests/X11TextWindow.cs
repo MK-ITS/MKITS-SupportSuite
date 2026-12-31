@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -20,7 +21,7 @@ internal sealed partial class X11TextWindow
     private const nuint Escape = 0xFF1B;
 
     private readonly Thread _thread;
-    private readonly ManualResetEventSlim _ready = new();
+    private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly StringBuilder _text = new();
     private readonly List<uint> _buttons = [];
 
@@ -28,7 +29,7 @@ internal sealed partial class X11TextWindow
     {
         _thread = new Thread(() => Run(display, delay)) { IsBackground = true };
         _thread.Start();
-        Assert.True(_ready.Wait(TimeSpan.FromSeconds(20)), "the window did not appear");
+        Assert.True(_ready.Task.Wait(TimeSpan.FromSeconds(20)), "the window did not appear");
     }
 
     /// <summary>What arrived until Escape.</summary>
@@ -53,7 +54,7 @@ internal sealed partial class X11TextWindow
 
         _ = XSetInputFocus(display, window, 2, 0);
         _ = XSync(display, 0);
-        _ready.Set();
+        _ready.SetResult();
         var buffer = stackalloc byte[64];
         while (true)
         {
@@ -103,7 +104,7 @@ internal sealed partial class X11TextWindow
                 _text.Append(new Rune((uint)keysym - 0x01000000).ToString());
                 break;
             default:
-                _text.Append($"<{keysym:x}>");
+                _text.Append(CultureInfo.InvariantCulture, $"<{keysym:x}>");
                 break;
         }
     }
