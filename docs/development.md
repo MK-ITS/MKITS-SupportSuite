@@ -68,7 +68,8 @@ gh api repos/MK-ITS/MKITS-SupportSuite/actions/jobs/<id> --jq '.steps[] | "\(.na
 
 Do not run a job again until it is green: every such failure so far had a reason, and about half of them were bugs that
 users with a slow computer would have seen. The workflow **Stress** (*Actions → Stress → Run workflow*, any branch) runs
-all tests several times on overloaded machines and lists what failed, how often and why.
+the .NET and browser viewer tests (not the Android ones) several times on overloaded machines and lists what failed, how
+often and why.
 
 - A time limit in a test only matters when something is broken: make it generous (60 s), and wait for the event itself,
   never for a fixed time.

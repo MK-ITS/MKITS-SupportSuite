@@ -1,13 +1,13 @@
 name: Stress
 
-# By hand only (Actions → Stress → Run workflow): runs all tests several times on overloaded machines. Tests that fail
-# here but not in CI show code that relies on timing – in the test, or in the program on a slow computer
+# By hand only (Actions → Stress → Run workflow): runs the .NET and browser viewer tests (not Android's) several times on
+# overloaded machines. Tests that fail here but not in CI show code that relies on timing – in the test, or in the program on a slow computer
 # (docs/development.md).
 on:
   workflow_dispatch:
     inputs:
       rounds:
-        description: How often all tests run
+        description: How often the tests run
         default: "5"
 
 permissions:
