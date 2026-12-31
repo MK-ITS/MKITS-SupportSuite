@@ -77,7 +77,9 @@ jobs:
                       print("::error title=Build error::" + line.strip()[:1500].replace("%", "%25"))
 
       - name: Test
-        run: dotnet test MKITS.SupportSuite.slnx -c Release --no-build --logger trx --results-directory TestResults
+        # -m:1: one test project after the other. Many tests wait for real windows, sound, processes and timers; next to the
+        # server's load tests on the same few cores they failed now and then.
+        run: dotnet test MKITS.SupportSuite.slnx -c Release --no-build -m:1 --logger trx --results-directory TestResults
 
       - name: Report failed tests as annotations
         if: failure()
