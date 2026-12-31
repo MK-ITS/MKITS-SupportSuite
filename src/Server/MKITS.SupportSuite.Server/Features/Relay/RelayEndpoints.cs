@@ -209,6 +209,7 @@ public sealed partial class RelayConnectionHandler(
             return Fail(peer, ErrorCodes.AuthFailed, "device rejected");
         }
 
+        var changes = devices.Changes;
         var facts = await devices.AuthenticateAsync(
             deviceId, nonce, signature.Signature.ToByteArray(),
             new DeviceInfo(null, hello.Platform, null, null, hello.ProductVersion),
@@ -223,7 +224,14 @@ public sealed partial class RelayConnectionHandler(
             return Fail(peer, ErrorCodes.NotAuthorized, "device awaits approval");
         }
 
-        return await hub.AttachDeviceAsync(peer, facts, cancellationToken).ConfigureAwait(false);
+        var attached = await hub.AttachDeviceAsync(peer, facts, cancellationToken).ConfigureAwait(false);
+        if (attached && devices.Changes != changes)
+        {
+            // An Admin disabled, removed or moved a device in between: perhaps this one, which nobody could find yet.
+            await hub.ReevaluateDeviceAsync(deviceId).ConfigureAwait(false);
+        }
+
+        return attached;
     }
 
     private async Task<bool> ResumeAsync(PeerConnection peer, Resume resume, CancellationToken cancellationToken)
@@ -324,6 +332,7 @@ public sealed partial class RelayMaintenance(SessionHub hub, TimeProvider timePr
             {
                 await hub.TickAsync(stoppingToken).ConfigureAwait(false);
                 hub.TickIdleDevices();
+                hub.RecordPresence();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -59,6 +59,7 @@ public sealed partial class DeviceService(
     IpBanService ipBans,
     IAuditLog auditLog,
     TimeProvider timeProvider,
+    DeviceSightings sightings,
     AccessChanges? accessChanges = null,
     IAdminNotificationOutbox? notifications = null,
     ILogger<DeviceService>? logger = null)
@@ -85,6 +86,20 @@ public sealed partial class DeviceService(
     /// Handlers must not block.
     /// </summary>
     public event EventHandler<DeviceChangedEventArgs>? DeviceChanged;
+
+    private long _changes;
+
+    /// <summary>
+    /// How often <see cref="DeviceChanged"/> was raised. A device that is just connecting is not known to the handlers
+    /// yet: if the number moved between reading its facts and registering it, the facts must be checked again.
+    /// </summary>
+    public long Changes => Interlocked.Read(ref _changes);
+
+    private void RaiseDeviceChanged(Guid deviceId)
+    {
+        Interlocked.Increment(ref _changes);
+        DeviceChanged?.Invoke(this, new DeviceChangedEventArgs(deviceId));
+    }
 
     /// <summary>The permissions as wire names, e.g. <c>["view", "control"]</c>.</summary>
     public static IReadOnlyList<string> PermissionNames(DevicePermissions permissions) =>
@@ -434,7 +449,7 @@ public sealed partial class DeviceService(
 
     /// <summary>
     /// Verifies the device's signature (ECDSA P-256 / SHA-256, IEEE P1363 r‖s) over the handshake nonce and updates
-    /// what the device reports. Returns <c>null</c> for unknown devices, bad signatures and disabled devices.
+    /// what the device reports (<see cref="DeviceSightings"/>: a moment later). Returns <c>null</c> for unknown devices, bad signatures and disabled devices.
     /// </summary>
     public async Task<DeviceFacts?> AuthenticateAsync(
         Guid deviceId, byte[] nonce, byte[] signature, DeviceInfo? info, IPAddress? address, CancellationToken cancellationToken = default)
@@ -443,7 +458,10 @@ public sealed partial class DeviceService(
         ArgumentNullException.ThrowIfNull(signature);
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var device = await db.Devices.FirstOrDefaultAsync(d => d.Id == deviceId, cancellationToken).ConfigureAwait(false);
+        var device = await db.Devices.AsNoTracking()
+            .Where(d => d.Id == deviceId)
+            .Join(db.DeviceGroups, d => d.GroupId, g => g.Id, (d, g) => new { d.PublicKey, d.GroupId, d.Name, d.Status, g.ConsentPolicy })
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (device is null)
         {
             // Not counted for the IP ban service: a removed device keeps retrying and would otherwise ban the
@@ -462,31 +480,18 @@ public sealed partial class DeviceService(
             return null;
         }
 
-        device.LastSeenAt = timeProvider.GetUtcNow();
-        device.LastIp = address is null ? device.LastIp : IpNetworks.Normalize(address).ToString();
-        if (info is not null)
-        {
-            device.OsName = Clean(info.OsName, 100) ?? device.OsName;
-            device.OsVersion = Clean(info.OsVersion, 100) ?? device.OsVersion;
-            device.AgentVersion = Clean(info.AgentVersion, 50) ?? device.AgentVersion;
-        }
-
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        var policy = await db.DeviceGroups.Where(g => g.Id == device.GroupId).Select(g => g.ConsentPolicy).FirstAsync(cancellationToken).ConfigureAwait(false);
-        return new DeviceFacts(device.Id, device.GroupId, device.Name, device.Status, policy);
+        sightings.Add(
+            deviceId, timeProvider.GetUtcNow(), address is null ? null : IpNetworks.Normalize(address).ToString(),
+            Clean(info?.OsName, 100), Clean(info?.OsVersion, 100), Clean(info?.AgentVersion, 50));
+        return new DeviceFacts(deviceId, device.GroupId, device.Name, device.Status, device.ConsentPolicy);
     }
 
     /// <summary>
-    /// Records that the device was connected until now – called when its connection ends. Without it "last seen" stayed
-    /// at the moment it connected: a device online for weeks and then switched off looked as if it had been gone for weeks.
+    /// Records that the device is or was connected until now – called while it is online and when its connection ends.
+    /// Without it "last seen" stayed at the moment it connected: a device online for weeks and then switched off looked
+    /// as if it had been gone for weeks.
     /// </summary>
-    public async Task MarkSeenAsync(Guid deviceId, CancellationToken cancellationToken = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var now = timeProvider.GetUtcNow();
-        await db.Devices.Where(d => d.Id == deviceId)
-            .ExecuteUpdateAsync(set => set.SetProperty(d => d.LastSeenAt, now), cancellationToken).ConfigureAwait(false);
-    }
+    public void MarkSeen(Guid deviceId) => sightings.Add(deviceId, timeProvider.GetUtcNow());
 
     /// <summary>The enrolled public key (SPKI), e.g. for the viewer to verify the device's key exchange.</summary>
     public async Task<byte[]?> GetPublicKeyAsync(Guid deviceId, CancellationToken cancellationToken = default)
@@ -593,7 +598,7 @@ public sealed partial class DeviceService(
         db.Devices.Remove(device);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await AuditAsync(AuditEventTypes.DeviceRemoved, actorId, "device", deviceId, new() { ["name"] = device.Name }, cancellationToken).ConfigureAwait(false);
-        DeviceChanged?.Invoke(this, new DeviceChangedEventArgs(deviceId));
+        RaiseDeviceChanged(deviceId);
         return null;
     }
 
@@ -658,7 +663,7 @@ public sealed partial class DeviceService(
         await AuditAsync(auditType, actorId, "device", deviceId, details, cancellationToken).ConfigureAwait(false);
         if (before != (device.Status, device.GroupId))
         {
-            DeviceChanged?.Invoke(this, new DeviceChangedEventArgs(deviceId));
+            RaiseDeviceChanged(deviceId);
         }
 
         return null;

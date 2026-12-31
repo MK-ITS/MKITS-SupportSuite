@@ -24,6 +24,7 @@ public sealed class DeviceServiceTests : IDisposable
     private readonly IpBanOptions _banOptions = new();
     private readonly AuditLog _auditLog;
     private readonly IpBanService _ipBans;
+    private readonly DeviceSightings _sightings;
     private readonly DeviceService _service;
     private readonly Guid _admin;
     private readonly Guid _supporter;
@@ -35,7 +36,8 @@ public sealed class DeviceServiceTests : IDisposable
         _ipBans = new IpBanService(
             _database, new StaticOptionsMonitor<IpBanOptions>(_banOptions), new FailureTracker(), _auditLog, _time,
             NullLogger<IpBanService>.Instance);
-        _service = new DeviceService(_database, _ipBans, _auditLog, _time);
+        _sightings = new DeviceSightings(_database);
+        _service = new DeviceService(_database, _ipBans, _auditLog, _time, _sightings);
         _admin = AddUser("admin", "Admin");
         _supporter = AddUser("alice", "Alice Supporter");
     }
@@ -173,7 +175,7 @@ public sealed class DeviceServiceTests : IDisposable
     public async Task Enroll_AwaitingApproval_TellsTheAdmins_OncePerRollOut()
     {
         var outbox = new RecordingNotificationOutbox();
-        var service = new DeviceService(_database, _ipBans, _auditLog, _time, notifications: outbox);
+        var service = new DeviceService(_database, _ipBans, _auditLog, _time, _sightings, notifications: outbox);
         var strict = (await service.CreateGroupAsync(_admin, "Strict", null, DeviceConsentPolicy.Ask, requireApproval: true)).Id!.Value;
         var open = (await service.CreateGroupAsync(_admin, "Open", null, DeviceConsentPolicy.Ask, requireApproval: false)).Id!.Value;
         var strictToken = (await service.CreateTokenAsync(_admin, strict, null, TimeSpan.FromDays(1), 10))!;
@@ -291,12 +293,55 @@ public sealed class DeviceServiceTests : IDisposable
         _time.Advance(TimeSpan.FromMinutes(5));
 
         var facts = await _service.AuthenticateAsync(deviceId, nonce, Sign(nonce), Info with { AgentVersion = "0.2.0" }, Agent);
+        await _sightings.StoreAsync();
 
         Assert.NotNull(facts);
         Assert.Equal(DeviceConsentPolicy.Ask, facts.ConsentPolicy);
         var device = Assert.Single(await _service.ListDevicesAsync(_admin, isAdmin: true));
         Assert.Equal("0.2.0", device.AgentVersion);
         Assert.Equal(_time.GetUtcNow(), device.LastSeenAt);
+    }
+
+    [Fact]
+    public async Task Sightings_AreStoredTogether_AndKeepWhatIsNotReported()
+    {
+        var deviceId = await EnrollAsync();
+        var nonce = RandomNumberGenerator.GetBytes(32);
+        await _service.AuthenticateAsync(deviceId, nonce, Sign(nonce), new DeviceInfo(null, "windows", null, null, "0.3.0"), IPAddress.Parse("203.0.113.9"));
+        _time.Advance(TimeSpan.FromHours(3));
+
+        _service.MarkSeen(deviceId); // the end of the connection: neither address nor version
+        await _sightings.StoreAsync();
+
+        var device = Assert.Single(await _service.ListDevicesAsync(_admin, isAdmin: true));
+        Assert.Equal(_time.GetUtcNow(), device.LastSeenAt);
+        Assert.Equal("203.0.113.9", device.LastIp);
+        Assert.Equal("0.3.0", device.AgentVersion);
+        Assert.Equal(Info.OsName, device.OsName);
+    }
+
+    [Fact]
+    public async Task Sightings_TheDatabaseRefuses_AreStoredTheNextTime()
+    {
+        var deviceId = await EnrollAsync();
+        var refusing = new RefusingFactory(_database) { Refuse = true };
+        var sightings = new DeviceSightings(refusing);
+        var service = new DeviceService(_database, _ipBans, _auditLog, _time, sightings);
+        _time.Advance(TimeSpan.FromHours(1));
+        service.MarkSeen(deviceId);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sightings.StoreAsync());
+        refusing.Refuse = false;
+        await sightings.StoreAsync();
+
+        Assert.Equal(_time.GetUtcNow(), Assert.Single(await _service.ListDevicesAsync(_admin, isAdmin: true)).LastSeenAt);
+    }
+
+    private sealed class RefusingFactory(IDbContextFactory<MkitsDbContext> inner) : IDbContextFactory<MkitsDbContext>
+    {
+        public bool Refuse { get; set; }
+
+        public MkitsDbContext CreateDbContext() => Refuse ? throw new InvalidOperationException("database is locked") : inner.CreateDbContext();
     }
 
     [Fact]

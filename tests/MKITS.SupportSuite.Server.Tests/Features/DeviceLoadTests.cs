@@ -37,12 +37,22 @@ public sealed class DeviceLoadTests : IDisposable
         var failures = new ConcurrentBag<string>();
         try
         {
-            var witness = await ConnectAsync(devices[^1], index: 65_000);
-            using var stop = new CancellationTokenSource();
-            var watching = WatchAsync(witness, stop.Token);
+            await using var witness = await ConnectAsync(devices[^1], index: 65_000);
+            var report = new List<string>();
 
-            var clock = Stopwatch.StartNew();
-            await Task.WhenAll(devices.Take(DeviceCount).Select((device, index) => Task.Run(async () =>
+            async Task MeasureAsync(string name, Func<Task> work)
+            {
+                using var stop = new CancellationTokenSource();
+                var watching = WatchAsync(witness, stop.Token);
+                var clock = Stopwatch.StartNew();
+                await work();
+                var elapsed = clock.Elapsed;
+                await stop.CancelAsync();
+                var (slowest, count) = await watching;
+                report.Add($"{name} {elapsed.TotalSeconds:F1} s, slowest answer {slowest.TotalMilliseconds:F0} ms of {count}");
+            }
+
+            await MeasureAsync("connect", () => Task.WhenAll(devices.Take(DeviceCount).Select((device, index) => Task.Run(async () =>
             {
                 try
                 {
@@ -52,16 +62,42 @@ public sealed class DeviceLoadTests : IDisposable
                 {
                     failures.Add($"{ex.GetType().Name}: {ex.Message}");
                 }
-            })));
-            var connected = clock.Elapsed;
+            }))));
+            var hub = _factory.Services.GetRequiredService<SessionHub>();
+            await MeasureAsync("drop", async () =>
+            {
+                foreach (var peer in peers)
+                {
+                    peer.Abort();
+                }
 
-            clock.Restart();
-            await _factory.Services.GetRequiredService<SessionHub>().ShutdownAsync(new CancellationTokenSource(TimeSpan.FromSeconds(60)).Token);
-            var stopped = clock.Elapsed;
-            await stop.CancelAsync();
-            var (slowest, pings) = await watching;
+                for (var i = 0; i < 600 && devices.Take(DeviceCount).Any(d => hub.IsDeviceOnline(d.Id)); i++)
+                {
+                    await Task.Delay(50);
+                }
+            });
+            var service = _factory.Services.GetRequiredService<DeviceService>();
+            Guid groupId;
+            await using (var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync())
+            {
+                groupId = (await db.DeviceGroups.SingleAsync()).Id;
+            }
 
-            Assert.Fail($"connected {peers.Count} in {connected.TotalSeconds:F1} s, {failures.Count} failed ({failures.FirstOrDefault()}), slowest answer {slowest.TotalMilliseconds:F0} ms of {pings}, stopped in {stopped.TotalSeconds:F1} s");
+            var token = (await service.CreateTokenAsync(Guid.NewGuid(), groupId, null, TimeSpan.FromDays(1), 1000))!;
+            await MeasureAsync("enroll", () => Task.WhenAll(Enumerable.Range(0, 300).Select(i => Task.Run(async () =>
+            {
+                using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                try
+                {
+                    await service.EnrollAsync(token.Token, key.ExportSubjectPublicKeyInfo(), new DeviceInfo($"NEW-{i}", "windows", null, null, null), IPAddress.Parse("198.51.100.1"));
+                }
+                catch (Exception ex)
+                {
+                    failures.Add($"{ex.GetType().Name}: {ex.Message}");
+                }
+            }))));
+
+            Assert.Fail($"{peers.Count} connected; {string.Join("; ", report)}; {failures.Count} failed ({failures.FirstOrDefault()})");
         }
         finally
         {

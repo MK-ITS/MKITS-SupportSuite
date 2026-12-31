@@ -38,7 +38,7 @@ public sealed class SessionServiceTests : IDisposable
             NullLogger<IpBanService>.Instance);
         _tickets = new ViewerTicketStore(_time);
         _service = new SessionService(
-            _database, new StaticOptionsMonitor<SessionOptions>(_options), _ipBans, _tickets, new DeviceService(_database, _ipBans, _auditLog, _time), _auditLog, _time);
+            _database, new StaticOptionsMonitor<SessionOptions>(_options), _ipBans, _tickets, new DeviceService(_database, _ipBans, _auditLog, _time, new DeviceSightings(_database)), _auditLog, _time);
         _supporter = AddUser("alice", "Alice Supporter");
         _otherSupporter = AddUser("bob", "Bob Supporter");
     }

@@ -13,7 +13,7 @@ public sealed class TestPeer : IAsyncDisposable
 {
     private static readonly TimeSpan ReceiveTimeout = TimeSpan.FromSeconds(10);
 
-    private readonly byte[] _buffer = new byte[FrameCodec.MaxMessageSize + 1024];
+    private byte[] _buffer = new byte[4096]; // grows: a load test has a thousand peers
     private readonly WebSocket _socket;
 
     private TestPeer(WebSocket socket) => _socket = socket;
@@ -73,17 +73,21 @@ public sealed class TestPeer : IAsyncDisposable
     public async Task<Frame?> ReceiveAsync()
     {
         using var timeout = new CancellationTokenSource(ReceiveTimeout);
-        var buffer = _buffer; // one per peer: receives on a peer never overlap
         while (true)
         {
             var length = 0;
             bool endOfMessage;
             do
             {
+                if (length == _buffer.Length)
+                {
+                    Array.Resize(ref _buffer, _buffer.Length * 4); // one per peer: receives on a peer never overlap
+                }
+
                 ValueWebSocketReceiveResult result;
                 try
                 {
-                    result = await _socket.ReceiveAsync(buffer.AsMemory(length), timeout.Token);
+                    result = await _socket.ReceiveAsync(_buffer.AsMemory(length), timeout.Token);
                 }
                 catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException)
                 {
@@ -100,7 +104,7 @@ public sealed class TestPeer : IAsyncDisposable
             }
             while (!endOfMessage);
 
-            Assert.True(FrameCodec.TryDecode(buffer.AsSpan(0, length), out var frame), "server sent an undecodable frame");
+            Assert.True(FrameCodec.TryDecode(_buffer.AsSpan(0, length), out var frame), "server sent an undecodable frame");
             if (frame.BodyCase != Frame.BodyOneofCase.Ping)
             {
                 return frame;

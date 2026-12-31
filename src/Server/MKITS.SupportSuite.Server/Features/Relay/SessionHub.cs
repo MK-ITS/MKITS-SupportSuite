@@ -21,14 +21,6 @@ using WireStatus = MKITS.SupportSuite.Common.Protocol.V0.SessionStatus;
 
 namespace MKITS.SupportSuite.Server.Features.Relay;
 
-/// <summary>An online permanent device: its connection stays open between sessions (idle presence).</summary>
-public sealed class DeviceConnection(DeviceFacts facts, PeerConnection connection)
-{
-    public DeviceFacts Facts { get; } = facts;
-
-    public PeerConnection Connection { get; } = connection;
-}
-
 /// <summary>
 /// The session broker (docs/session-lifecycle.md §3, docs/protocol.md §4–5): attaches authenticated peers to
 /// sessions, drives the state machine (consent, suspend/resume, timeouts), and routes session-plane frames.
@@ -43,11 +35,14 @@ public sealed partial class SessionHub : IDisposable
 
     internal static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan HeartbeatTimeout = TimeSpan.FromSeconds(90);
+    internal static readonly TimeSpan PresenceInterval = TimeSpan.FromMinutes(15);
 
     private readonly ConcurrentDictionary<Guid, LiveSession> _sessions = new();
     private volatile bool _stopping;
     private readonly ConcurrentDictionary<string, LiveSession> _sessionByPeer = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<Guid, DeviceConnection> _devices = new();
+
+    /// <summary>The connections of the online permanent devices; they stay open between sessions (idle presence).</summary>
+    private readonly ConcurrentDictionary<Guid, PeerConnection> _devices = new();
     private readonly ConcurrentDictionary<string, Guid> _deviceByPeer = new(StringComparer.Ordinal);
 
     /// <summary>Serializes starting device sessions, so one device never gets two sessions at once.</summary>
@@ -65,6 +60,7 @@ public sealed partial class SessionHub : IDisposable
     /// <summary>Checks after an Admin's change that failed (database): done again by <see cref="TickAsync"/>.</summary>
     private readonly ConcurrentDictionary<Guid, byte> _devicesToReevaluate = new();
     private volatile bool _recheckViewers;
+    private DateTimeOffset _presenceRecorded;
 
     public SessionHub(
         SessionService sessionService, DeviceService deviceService, IOptionsMonitor<SessionOptions> options, IAuditLog auditLog,
@@ -125,13 +121,13 @@ public sealed partial class SessionHub : IDisposable
             return false;
         }
 
-        DeviceConnection? previous;
+        PeerConnection? previous;
         await _deviceSessionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             _deviceByPeer[agent.Id] = facts.Id;
             previous = _devices.TryGetValue(facts.Id, out var old) ? old : null;
-            _devices[facts.Id] = new DeviceConnection(facts, agent);
+            _devices[facts.Id] = agent;
             agent.Send(new Frame { AuthResult = new AuthResult { Ok = true, PeerId = agent.Id } });
             LogDeviceOnline(_logger, facts.Id);
 
@@ -166,10 +162,10 @@ public sealed partial class SessionHub : IDisposable
         {
             // Told why, so it does not reconnect at once: with two machines of the same identity (a cloned VM) they
             // would otherwise push each other out every second. Its frames are no longer routed (removed above).
-            _deviceByPeer.TryRemove(previous.Connection.Id, out _);
-            LogDeviceSuperseded(_logger, facts.Id, agent.RemoteAddress?.ToString(), previous.Connection.RemoteAddress?.ToString());
-            previous.Connection.Send(ErrorFrame(ErrorCodes.Superseded, "this device connected again"));
-            previous.Connection.Complete();
+            _deviceByPeer.TryRemove(previous.Id, out _);
+            LogDeviceSuperseded(_logger, facts.Id, agent.RemoteAddress?.ToString(), previous.RemoteAddress?.ToString());
+            previous.Send(ErrorFrame(ErrorCodes.Superseded, "this device connected again"));
+            previous.Complete();
         }
 
         return true;
@@ -177,7 +173,7 @@ public sealed partial class SessionHub : IDisposable
 
     /// <summary>Whether the online device announced <paramref name="capability"/> (e.g. <c>recording.v0</c>).</summary>
     public bool DeviceSupports(Guid deviceId, string capability) =>
-        _devices.TryGetValue(deviceId, out var device) && device.Connection.Capabilities.Contains(capability);
+        _devices.TryGetValue(deviceId, out var device) && device.Capabilities.Contains(capability);
 
     /// <summary>
     /// Binds the online, idle device to a new permanent session created by <see cref="DeviceSessionLauncher"/>.
@@ -196,11 +192,18 @@ public sealed partial class SessionHub : IDisposable
             return false;
         }
 
+        // Read now, not when the device connected, which may be weeks ago: an Admin who changed the group's consent policy
+        // expects it to apply from the next session on.
+        if (await _deviceService.GetFactsAsync(deviceId, cancellationToken).ConfigureAwait(false) is not { Status: DeviceStatus.Active } current)
+        {
+            return false;
+        }
+
         await _deviceSessionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (!_devices.TryGetValue(deviceId, out var device) || FindDeviceSession(deviceId) is not null
-                || (facts.Recorded && !device.Connection.Capabilities.Contains(RecordingSetup.Capability)))
+                || (facts.Recorded && !device.Capabilities.Contains(RecordingSetup.Capability)))
             {
                 return false;
             }
@@ -208,7 +211,7 @@ public sealed partial class SessionHub : IDisposable
             var live = new LiveSession(facts.Id, SessionKind.Permanent, facts.OwnerUserId, facts.Status, _timeProvider.GetUtcNow())
             {
                 DeviceId = deviceId,
-                ConsentPolicy = device.Facts.ConsentPolicy,
+                ConsentPolicy = current.ConsentPolicy,
                 OperatorName = operatorName,
                 Recording = facts.Recorded,
             };
@@ -217,7 +220,7 @@ public sealed partial class SessionHub : IDisposable
             try
             {
                 _sessions[live.Id] = live;
-                await ConnectAgentLockedAsync(live, device.Connection, resumed: false, sendAuthResult: false, cancellationToken).ConfigureAwait(false);
+                await ConnectAgentLockedAsync(live, device, resumed: false, sendAuthResult: false, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -473,11 +476,11 @@ public sealed partial class SessionHub : IDisposable
         // Only if this connection is still the device's presence: a newer one may replace it at any moment, and the
         // removal (by value) decides – not the look before it.
         if (_deviceByPeer.TryRemove(peer.Id, out var deviceId)
-            && _devices.TryGetValue(deviceId, out var device) && ReferenceEquals(device.Connection, peer)
-            && _devices.TryRemove(new KeyValuePair<Guid, DeviceConnection>(deviceId, device)))
+            && _devices.TryGetValue(deviceId, out var device) && ReferenceEquals(device, peer)
+            && _devices.TryRemove(new KeyValuePair<Guid, PeerConnection>(deviceId, device)))
         {
             LogDeviceOffline(_logger, deviceId);
-            await MarkSeenAsync(deviceId).ConfigureAwait(false);
+            _deviceService.MarkSeen(deviceId);
         }
 
         if (!_sessionByPeer.TryRemove(peer.Id, out var live))
@@ -651,7 +654,7 @@ public sealed partial class SessionHub : IDisposable
 
             foreach (var device in _devices.Values)
             {
-                device.Connection.Complete(); // the agents reconnect once the server is back; detaching removes them
+                device.Complete(); // the agents reconnect once the server is back; detaching removes them
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(50), cancellationToken).ConfigureAwait(false); // real time: a short poll
@@ -676,15 +679,34 @@ public sealed partial class SessionHub : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// From time to time "last seen" of the devices that are online: if the server crashes or loses power, nobody records
+    /// the end of their connections.
+    /// </summary>
+    public void RecordPresence()
+    {
+        var now = _timeProvider.GetUtcNow();
+        if (now - _presenceRecorded < PresenceInterval)
+        {
+            return;
+        }
+
+        _presenceRecorded = now;
+        foreach (var deviceId in _devices.Keys)
+        {
+            _deviceService.MarkSeen(deviceId);
+        }
+    }
+
     /// <summary>Heartbeat for devices that are online but in no session (those in a session are handled above).</summary>
     public void TickIdleDevices()
     {
         var now = _timeProvider.GetUtcNow();
         foreach (var device in _devices.Values)
         {
-            if (!_sessionByPeer.ContainsKey(device.Connection.Id))
+            if (!_sessionByPeer.ContainsKey(device.Id))
             {
-                Heartbeat(device.Connection, now, null);
+                Heartbeat(device, now, null);
             }
         }
     }
@@ -1102,20 +1124,15 @@ public sealed partial class SessionHub : IDisposable
     /// <summary>An Admin disabled, removed or moved a device: end its session and, unless it is still active, disconnect it.</summary>
     private void OnDeviceChanged(object? sender, DeviceChangedEventArgs e) => _ = ReevaluateDeviceAsync(e.DeviceId);
 
-    private async Task ReevaluateDeviceAsync(Guid deviceId)
+    /// <summary>Applies what the database says about a connected device now.</summary>
+    internal async Task ReevaluateDeviceAsync(Guid deviceId)
     {
         try
         {
             var facts = await _deviceService.GetFactsAsync(deviceId).ConfigureAwait(false);
             if (facts is { Status: DeviceStatus.Active })
             {
-                // Moved to another group: new sessions use the new policy, and the supporters in its session keep only
-                // what the new group grants them.
-                if (_devices.TryGetValue(deviceId, out var current))
-                {
-                    _devices.TryUpdate(deviceId, new DeviceConnection(facts, current.Connection), current);
-                }
-
+                // Moved to another group: the supporters in its session keep only what the new group grants them.
                 await RecheckViewersAsync().ConfigureAwait(false);
                 return;
             }
@@ -1127,8 +1144,8 @@ public sealed partial class SessionHub : IDisposable
 
             if (_devices.TryGetValue(deviceId, out var device))
             {
-                device.Connection.Send(ErrorFrame(ErrorCodes.NotAuthorized, "device disabled or removed"));
-                device.Connection.Complete();
+                device.Send(ErrorFrame(ErrorCodes.NotAuthorized, "device disabled or removed"));
+                device.Complete();
             }
         }
         catch (Exception ex) when (ex is ObjectDisposedException or OperationCanceledException)
@@ -1343,21 +1360,4 @@ public sealed partial class SessionHub : IDisposable
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Device {DeviceId} went offline")]
     private static partial void LogDeviceOffline(ILogger logger, Guid deviceId);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not record when device {DeviceId} was last seen")]
-    private static partial void LogMarkSeenFailed(ILogger logger, Exception exception, Guid deviceId);
-
-    /// <summary>"Last seen" = when the connection ended; a database problem must not stop the clean-up of the connection.</summary>
-    private async Task MarkSeenAsync(Guid deviceId)
-    {
-        try
-        {
-            await _deviceService.MarkSeenAsync(deviceId).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is Microsoft.EntityFrameworkCore.DbUpdateException or Microsoft.Data.Sqlite.SqliteException
-            or InvalidOperationException or ObjectDisposedException)
-        {
-            LogMarkSeenFailed(_logger, ex, deviceId);
-        }
-    }
 }
