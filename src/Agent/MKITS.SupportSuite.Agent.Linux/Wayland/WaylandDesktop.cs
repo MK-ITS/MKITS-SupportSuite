@@ -25,7 +25,7 @@ internal sealed class WaylandDesktop : ISharedDesktop
         _connection = connection;
         _session = session;
         _screen = screen;
-        Input = new PortalInputInjector(session);
+        Input = new PortalInputInjector(session, () => screen.Stopped);
     }
 
     public IScreenSource Screen => _screen;

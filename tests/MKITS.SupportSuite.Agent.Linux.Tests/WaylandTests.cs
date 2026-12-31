@@ -116,6 +116,31 @@ public sealed class WaylandTests(PipeWireFixture pipewire) : IClassFixture<PipeW
     }
 
     [Fact]
+    public void PortalInput_WithoutAPicture_OnlyReleases()
+    {
+        var portal = new RecordingPortal(TwoScreens);
+        var blind = false;
+        var input = new PortalInputInjector(portal, () => blind);
+        input.Key("KeyA", down: true);
+
+        blind = true;
+        input.MovePointer(10, 10);
+        input.SetButton(PointerButtons.Left, down: true);
+        input.Wheel(0, 1);
+        input.Key("KeyB", down: true);
+        input.Text("x");
+        input.Special(SpecialKeyKind.Win);
+        input.Key("KeyA", down: false);
+        input.SetButton(PointerButtons.Left, down: false);
+
+        Assert.DoesNotContain(portal.Calls, c => c.StartsWith("motion", StringComparison.Ordinal) || c.StartsWith("axis", StringComparison.Ordinal)
+            || c.StartsWith("keysym", StringComparison.Ordinal));
+        Assert.Equal("key 30 True", Assert.Single(portal.Calls, c => c.EndsWith("True", StringComparison.Ordinal)));
+        Assert.Contains("key 30 False", portal.Calls);
+        Assert.Contains("button 272 False", portal.Calls);
+    }
+
+    [Fact]
     public void PortalSession_RequestPath_FollowsThePortalConvention() =>
         Assert.Equal("/org/freedesktop/portal/desktop/request/1_42/mkits1", PortalSession.RequestPath(":1.42", "mkits1"));
 
