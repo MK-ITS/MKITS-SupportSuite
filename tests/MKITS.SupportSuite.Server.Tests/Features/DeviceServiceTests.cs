@@ -10,6 +10,7 @@ using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.Devices;
 using MKITS.SupportSuite.Server.Features.Identity;
 using MKITS.SupportSuite.Server.Features.IpBans;
+using MKITS.SupportSuite.Server.Infrastructure.Data;
 using MKITS.SupportSuite.Server.Tests.TestSupport;
 
 namespace MKITS.SupportSuite.Server.Tests.Features;
