@@ -168,6 +168,54 @@ internal static partial class X11Native
     [LibraryImport(LibX11)]
     internal static partial int XChangeKeyboardMapping(nint display, int firstKeycode, int keysymsPerKeycode, nuint[] keysyms, int count);
 
+    internal const int MappingNotify = 34;
+    internal const uint UseCoreKeyboard = 0x100; // XkbUseCoreKbd
+
+    /// <summary><c>XkbStateRec</c>.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct XkbState
+    {
+        public byte Group;
+        public byte LockedGroup;
+        public ushort BaseGroup;
+        public ushort LatchedGroup;
+        public byte Modifiers;
+        public byte BaseModifiers;
+        public byte LatchedModifiers;
+        public byte LockedModifiers;
+        public byte CompatState;
+        public byte GrabModifiers;
+        public byte CompatGrabModifiers;
+        public byte LookupModifiers;
+        public byte CompatLookupModifiers;
+        public ushort PointerButtons;
+    }
+
+    [LibraryImport(LibX11)]
+    internal static partial int XPending(nint display);
+
+    /// <summary><paramref name="xevent"/>: at least 24 longs (<c>XEvent</c>).</summary>
+    [LibraryImport(LibX11)]
+    internal static unsafe partial int XNextEvent(nint display, long* xevent);
+
+    [LibraryImport(LibX11)]
+    internal static unsafe partial int XRefreshKeyboardMapping(long* mappingEvent);
+
+    [LibraryImport(LibX11)]
+    internal static partial int XkbGetState(nint display, uint device, out XkbState state);
+
+    [LibraryImport(LibX11)]
+    internal static partial uint XkbKeysymToModifiers(nint display, nuint keysym);
+
+    /// <summary>The keysym a key gives with the modifiers (and, in bits 13 and 14, the layout) in <paramref name="state"/>.</summary>
+    [LibraryImport(LibX11)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool XkbLookupKeySym(nint display, byte keycode, uint state, out uint unusedModifiers, out nuint keysym);
+
+    /// <summary>Which button number the physical buttons 1, 2, … count as.</summary>
+    [LibraryImport(LibX11)]
+    internal static partial int XGetPointerMapping(nint display, [Out] byte[] map, int length);
+
     [LibraryImport(LibX11)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool XQueryPointer(

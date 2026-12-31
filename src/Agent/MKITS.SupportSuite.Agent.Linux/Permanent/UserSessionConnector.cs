@@ -42,6 +42,7 @@ internal sealed class UserSessionConnector(
         var start = CreateStartInfo(desktop, executable);
         try
         {
+            InheritedDescriptors.KeepPrivate();
             var process = Process.Start(start);
             if (process is null)
             {

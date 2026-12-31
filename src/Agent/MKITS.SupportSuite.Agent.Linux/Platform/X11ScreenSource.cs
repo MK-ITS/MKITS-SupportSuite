@@ -16,8 +16,14 @@ namespace MKITS.SupportSuite.Agent.Linux.Platform;
 /// </summary>
 /// <param name="display">The X connection (owned by the caller, disposed after this source).</param>
 /// <param name="sharedMemory">Use MIT-SHM if possible (tests switch it off to compare).</param>
-internal sealed class X11ScreenSource(X11Display display, bool sharedMemory = true) : IScreenSource, IDisposable
+/// <param name="control">
+/// Another connection to the same X server to ask for the monitors (default: <paramref name="display"/>). Every mouse
+/// event asks for them, and on the first connection it would wait until a picture is captured and encoded.
+/// </param>
+internal sealed class X11ScreenSource(X11Display display, bool sharedMemory = true, X11Display? control = null) : IScreenSource, IDisposable
 {
+    private readonly X11Display _control = control ?? display;
+
     /// <summary>Failed shared-memory captures in a row (e.g. during a resolution change) before it is given up.</summary>
     private const int MaxSharedMemoryFailures = 3;
 
@@ -43,9 +49,9 @@ internal sealed class X11ScreenSource(X11Display display, bool sharedMemory = tr
 
     public IReadOnlyList<MonitorDescriptor> GetMonitors()
     {
-        lock (display.Gate)
+        lock (_control.Gate)
         {
-            if (display.IsBroken)
+            if (_control.IsBroken)
             {
                 return [];
             }
@@ -54,7 +60,7 @@ internal sealed class X11ScreenSource(X11Display display, bool sharedMemory = tr
             nint list = 0;
             try
             {
-                list = X11Native.XRRGetMonitors(display.Handle, display.Root, getActive: true, out var count);
+                list = X11Native.XRRGetMonitors(_control.Handle, _control.Root, getActive: true, out var count);
                 for (var i = 0; i < count && list != 0; i++)
                 {
                     var info = Marshal.PtrToStructure<X11Native.XRRMonitorInfo>(list + (i * Marshal.SizeOf<X11Native.XRRMonitorInfo>()));
@@ -77,7 +83,7 @@ internal sealed class X11ScreenSource(X11Display display, bool sharedMemory = tr
                 }
             }
 
-            if (display.IsBroken)
+            if (_control.IsBroken)
             {
                 return []; // lost during the request: not "a screen without XRandR"
             }
@@ -85,7 +91,7 @@ internal sealed class X11ScreenSource(X11Display display, bool sharedMemory = tr
             if (monitors.Count == 0)
             {
                 monitors.Add(new MonitorDescriptor(
-                    1, "1", 0, 0, X11Native.XDisplayWidth(display.Handle, display.Screen), X11Native.XDisplayHeight(display.Handle, display.Screen), true));
+                    1, "1", 0, 0, X11Native.XDisplayWidth(_control.Handle, _control.Screen), X11Native.XDisplayHeight(_control.Handle, _control.Screen), true));
             }
             else if (!monitors.Any(m => m.Primary))
             {

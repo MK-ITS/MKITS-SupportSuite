@@ -307,6 +307,11 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - Terminals (Windows and Linux): a program that does not read its input – a large paste into a running command – no longer
   stops mouse, screen and everything else of the session. Closing a terminal does not hold them up either, and a terminal
   ends with its shell even if that left a program in the background.
+- X11: *Type clipboard* works. Almost no character arrived, because each one was taken off its key again before the
+  application had looked it up. Characters of the keyboard layout are typed with their own keys now, others are put onto
+  free ones; Caps Lock does not change them.
+- X11: keys and buttons that are held when the user is switched are let go on the desktop that is left; buttons and wheel
+  that the user renumbered (left-handed) work as the supporter means them; the mouse no longer waits for the picture.
 
 ### Both installed agents
 

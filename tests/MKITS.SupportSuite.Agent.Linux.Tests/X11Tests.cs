@@ -83,6 +83,211 @@ public sealed class X11Tests(XvfbFixture xvfb)
         }
     }
 
+    [Theory]
+    [InlineData("us", 0)]
+    [InlineData("us", 2)]
+    [InlineData("de", 1)] // z and y swapped, AltGr for @ and {, dead ^
+    [InlineData("us,ru", 0)]
+    public void Text_ArrivesInAnApplication_WhateverTheLayoutAndItsPace(string layout, int delayMilliseconds)
+    {
+        // Each character used to be put onto one spare key and taken off again at once: an application that asked for the
+        // meaning of the key a moment later got nothing.
+        const string text = "The quick brown fox!\t0123 @{[\\]}~^ zyZY äöüß€ Привет 中文 \U0001F600\nP4ss^w0rd";
+        SetLayout(layout);
+        try
+        {
+            using var display = X11Display.Open(xvfb.Name)!;
+            var input = new X11InputInjector(display);
+            var window = new X11TextWindow(xvfb.Name!, TimeSpan.FromMilliseconds(delayMilliseconds));
+
+            input.Text(text);
+            input.Text("again €"); // with what is on the keys already
+            Thread.Sleep(delayMilliseconds * 300);
+            Escape(input);
+
+            Assert.Equal(text + "again €", window.WaitForEnd().Text);
+            input.Release();
+        }
+        finally
+        {
+            SetLayout("us");
+        }
+    }
+
+    [Fact]
+    public void Text_RightAfterALayoutChange_ArrivesEveryTime()
+    {
+        // Applications load the keymap anew then. A keymap that changed between the characters got lost most of the time.
+        for (var i = 0; i < 8; i++)
+        {
+            SetLayout("us");
+            using var display = X11Display.Open(xvfb.Name)!;
+            var input = new X11InputInjector(display);
+            var window = new X11TextWindow(xvfb.Name!, TimeSpan.Zero);
+
+            input.Text("Grüße");
+            Escape(input);
+
+            Assert.Equal("Grüße", window.WaitForEnd().Text);
+            input.Release();
+        }
+    }
+
+    [Fact]
+    public void Text_WithCapsLockOn_KeepsItsCase()
+    {
+        using var display = X11Display.Open(xvfb.Name)!;
+        var input = new X11InputInjector(display);
+        var window = new X11TextWindow(xvfb.Name!, TimeSpan.Zero);
+        input.Key("CapsLock", down: true);
+        input.Key("CapsLock", down: false);
+        try
+        {
+            input.Text("Secret ä");
+            input.Key("KeyA", down: true); // Caps Lock is on again afterwards
+            input.Key("KeyA", down: false);
+            Escape(input);
+
+            Assert.Equal("Secret äA", window.WaitForEnd().Text);
+        }
+        finally
+        {
+            input.Key("CapsLock", down: true);
+            input.Key("CapsLock", down: false);
+            input.Release();
+        }
+    }
+
+    [Fact]
+    public void Text_WithMoreForeignCharactersThanFreeKeys_ArrivesCompletely()
+    {
+        using var display = X11Display.Open(xvfb.Name)!;
+        var input = new X11InputInjector(display);
+        var window = new X11TextWindow(xvfb.Name!, TimeSpan.Zero);
+        var text = string.Concat(Enumerable.Range(0x4E00, 300).Select(c => (char)c));
+
+        input.Text(text);
+        Escape(input);
+
+        Assert.Equal(text, window.WaitForEnd().Text);
+        input.Release();
+    }
+
+    [Fact]
+    public void Buttons_ArriveAsMeant_WhenTheUserRenumberedThem()
+    {
+        using var display = X11Display.Open(xvfb.Name)!;
+        var input = new X11InputInjector(display);
+        var map = new byte[256];
+        var count = X11Native.XGetPointerMapping(display.Handle, map, map.Length);
+        var original = map[..count];
+        byte[] changed = [3, 2, 1, 5, 4, .. original[5..]]; // left-handed, reversed wheel
+        Assert.Equal(0, X11TextWindow.XSetPointerMapping(display.Handle, changed, count));
+        try
+        {
+            var window = new X11TextWindow(xvfb.Name!, TimeSpan.Zero);
+            input.MovePointer(100, 100);
+            input.SetButton(PointerButtons.Left, down: true);
+            input.SetButton(PointerButtons.Left, down: false);
+            input.SetButton(PointerButtons.Right, down: true);
+            input.SetButton(PointerButtons.Right, down: false);
+            input.Wheel(0, 1);
+            Escape(input);
+
+            Assert.Equal([1u, 3u, 4u], window.WaitForEnd().Buttons);
+        }
+        finally
+        {
+            _ = X11TextWindow.XSetPointerMapping(display.Handle, original, count);
+        }
+    }
+
+    [Fact]
+    public void Release_LetsGoOfEverythingThatIsHeld()
+    {
+        // The X server keeps it pressed when the connection ends: the desktop the service leaves after a user switch.
+        var display = xvfb.RequireDisplay();
+        var input = new X11InputInjector(display);
+        input.Key("ShiftLeft", down: true);
+        input.SetButton(PointerButtons.Left, down: true);
+        Assert.NotEqual(0u, Held(display));
+
+        input.Release();
+
+        Assert.Equal(0u, Held(display));
+    }
+
+    [Fact]
+    public async Task Monitors_AreToldWhileAPictureIsTaken()
+    {
+        using var display = X11Display.Open(xvfb.Name)!;
+        using var control = X11Display.Open(xvfb.Name)!;
+        using var screen = new X11ScreenSource(display, control: control);
+        using var taken = new ManualResetEventSlim();
+        using var done = new ManualResetEventSlim();
+        var capture = Task.Run(() =>
+        {
+            lock (display.Gate) // as during a capture and its encoding
+            {
+                taken.Set();
+                done.Wait();
+            }
+        });
+        taken.Wait();
+
+        Assert.Single(await Task.Run(screen.GetMonitors).WaitAsync(TimeSpan.FromSeconds(10))); // every mouse event asks
+        done.Set();
+        await capture;
+    }
+
+    [Fact]
+    public void UsersPrograms_InheritNothingOfTheService()
+    {
+        using var display = X11Display.Open(xvfb.Name)!;
+        using var screen = new X11ScreenSource(display);
+        var id = screen.GetMonitors()[0].Id;
+        Assert.NotNull(screen.Capture(id, 60, CancellationToken.None));
+        _ = screen.CaptureStream(id, "v1", VideoCodec.H264, 60, keyframe: true, CancellationToken.None);
+
+        Permanent.InheritedDescriptors.KeepPrivate();
+        Assert.Empty(Inherited()); // the service starts programs as the logged-on user
+    }
+
+    /// <summary>What a program started now gets besides its standard streams.</summary>
+    private static HashSet<string> Inherited()
+    {
+        using var process = System.Diagnostics.Process.Start(
+            new System.Diagnostics.ProcessStartInfo("/bin/ls", "-l /proc/self/fd") { RedirectStandardOutput = true })!;
+        return process.StandardOutput.ReadToEnd().Split('\n')
+            .Where(line => line.Contains(" -> ", StringComparison.Ordinal) && !line.Contains("/proc/", StringComparison.Ordinal))
+            .Select(line => line.Split(" -> "))
+            .Where(parts => int.Parse(parts[0].Split(' ')[^1], System.Globalization.CultureInfo.InvariantCulture) > 2)
+            .Select(parts => parts[1])
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    private static uint Held(X11Display display)
+    {
+        lock (display.Gate)
+        {
+            _ = X11Native.XQueryPointer(display.Handle, display.Root, out _, out _, out _, out _, out _, out _, out var mask);
+            return mask & (0x1 | 0x100); // Shift, button 1
+        }
+    }
+
+    private static void Escape(X11InputInjector input)
+    {
+        input.Key("Escape", down: true);
+        input.Key("Escape", down: false);
+    }
+
+    private void SetLayout(string layout)
+    {
+        using var process = System.Diagnostics.Process.Start("setxkbmap", $"-display {xvfb.Name} {layout}");
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+    }
+
     [Fact]
     public void Buttons_Keys_TextAndSpecialKeys_CauseNoXErrors()
     {

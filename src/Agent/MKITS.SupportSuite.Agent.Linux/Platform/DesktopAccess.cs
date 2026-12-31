@@ -30,17 +30,29 @@ internal sealed class DesktopUnavailableException(string code, string message, E
 }
 
 /// <summary>X11: capture and XTest input on the given display (owned by the caller).</summary>
-internal sealed class X11DesktopAccess(X11Display display) : IDesktopAccess
+internal sealed class X11DesktopAccess : IDesktopAccess
 {
-    private readonly X11ScreenSource _screen = new(display);
+    /// <summary>For the input: it must not wait until a picture is captured and encoded.</summary>
+    private readonly X11Display? _control;
+    private readonly X11ScreenSource _screen;
+    private readonly X11InputInjector _input;
+
+    public X11DesktopAccess(X11Display display)
+    {
+        _control = X11Display.Open(display.Name);
+        _screen = new X11ScreenSource(display, control: _control);
+        _input = new X11InputInjector(_control ?? display);
+    }
 
     public IScreenSource Screen => _screen;
 
-    public IInputInjector Input { get; } = new X11InputInjector(display);
+    public IInputInjector Input => _input;
 
     public ValueTask DisposeAsync()
     {
+        _input.Release();
         _screen.Dispose();
+        _control?.Dispose();
         return ValueTask.CompletedTask;
     }
 }

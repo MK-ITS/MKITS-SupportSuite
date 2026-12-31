@@ -100,6 +100,7 @@ internal sealed class PtyShellProcess : IShellProcess
 
         try
         {
+            Permanent.InheritedDescriptors.KeepPrivate();
             Resize(master, columns, rows);
             // With a umask: a tiny sh sets it and replaces itself with the login shell (same process, no extra layer).
             string[] argv = umask is null

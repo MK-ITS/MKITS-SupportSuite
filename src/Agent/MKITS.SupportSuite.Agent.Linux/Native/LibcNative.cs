@@ -18,6 +18,8 @@ internal static partial class LibcNative
     internal const int AtEmptyPath = 0x1000;  // AT_EMPTY_PATH
     internal const uint StatxBasicStats = 0x7FF; // STATX_BASIC_STATS
     internal const ulong SetWindowSize = 0x5414; // TIOCSWINSZ (x86_64 and arm64)
+    internal const int SetDescriptorFlagsCommand = 2; // F_SETFD
+    internal const int DescriptorCloseOnExec = 1;      // FD_CLOEXEC
     internal const short PollIn = 0x1;
     internal const short PollOut = 0x4;
     internal const int ErrorInterrupted = 4;  // EINTR
@@ -72,6 +74,9 @@ internal static partial class LibcNative
 
     [LibraryImport(Libc, EntryPoint = "close", SetLastError = true)]
     internal static partial int Close(int fd);
+
+    [LibraryImport(Libc, EntryPoint = "fcntl", SetLastError = true)]
+    internal static partial int SetDescriptorFlags(int fd, int command, int flags);
 
     [LibraryImport(Libc, EntryPoint = "poll", SetLastError = true)]
     internal static partial int Poll(ref PollFd fd, ulong count, int timeoutMilliseconds);

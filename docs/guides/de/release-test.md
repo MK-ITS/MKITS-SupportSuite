@@ -49,6 +49,8 @@ Passwörtern.
   Viewer meldet, dass Windows die Klicks ignoriert; ein Klick in ein anderes Fenster nimmt den Hinweis weg.
 - [ ] Im Viewer *Strg* halten, auf dem Kundencomputer eine UAC-Abfrage öffnen, *Strg* loslassen und die Abfrage
   beantworten: Ein dort getippter Buchstabe ist danach ein Buchstabe, kein Tastenkürzel.
+- [ ] *Zwischenablage tippen* in einen Texteditor, mit einem Text mit Umlauten und einem Passwort mit Sonderzeichen:
+  Windows, Linux mit X11 und Linux mit Wayland.
 - [ ] Auf dem Kundencomputer den Ruhezustand nach einer Minute einstellen und fünf Minuten nur zuschauen: Er bleibt an;
   zwei Minuten nachdem der Supporter gegangen ist, schläft er wie gewohnt ein. Ebenso auf einem installierten Gerät und
   unter Linux.

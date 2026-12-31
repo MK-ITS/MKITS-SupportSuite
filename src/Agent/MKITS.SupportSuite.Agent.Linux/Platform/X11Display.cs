@@ -31,6 +31,9 @@ internal sealed class X11Display : IDisposable
         Screen = X11Native.XDefaultScreen(handle);
     }
 
+    /// <summary>What it was opened with (<c>null</c>: <c>$DISPLAY</c>).</summary>
+    public string? Name { get; private init; }
+
     public nint Handle { get; }
 
     public nuint Root { get; }
@@ -61,7 +64,7 @@ internal sealed class X11Display : IDisposable
                 return null;
             }
 
-            var display = new X11Display(handle);
+            var display = new X11Display(handle) { Name = name };
             display.PrepareExtensions();
             return display;
         }
@@ -107,7 +110,7 @@ internal sealed class X11Display : IDisposable
                 return null;
             }
 
-            var display = new X11Display(handle);
+            var display = new X11Display(handle) { Name = name };
             Survivable[handle] = display;
             if (!X11Native.TrySetIoErrorExitHandler(handle, &OnIoErrorExit))
             {

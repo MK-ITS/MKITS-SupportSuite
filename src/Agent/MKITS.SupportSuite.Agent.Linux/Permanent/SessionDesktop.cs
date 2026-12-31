@@ -33,34 +33,38 @@ internal sealed class SessionDesktop(
     {
     }
 
-    public IReadOnlyList<MonitorDescriptor> GetMonitors() => With(c => c.Screen.GetMonitors(), []);
+    public IReadOnlyList<MonitorDescriptor> GetMonitors() => WithInput(c => c.Screen.GetMonitors(), []);
 
     public EncodedFrame? Capture(uint monitorId, int quality, CancellationToken cancellationToken) =>
-        With(c => c.Screen.Capture(monitorId, quality, cancellationToken), null);
+        WithScreen(c => c.Screen.Capture(monitorId, quality, cancellationToken), null);
 
     /// <summary>Known without a desktop: the viewer negotiates the codec before anybody may be logged on.</summary>
     public IReadOnlyCollection<VideoCodec> StreamCodecs => H264Streams.Codecs;
 
     /// <summary>After a login or user switch the new desktop's source has no encoder for the stream: it starts with a keyframe.</summary>
     public EncodedFrame? CaptureStream(uint monitorId, string streamKey, VideoCodec codec, int quality, bool keyframe, CancellationToken cancellationToken) =>
-        With(c => c.Screen.CaptureStream(monitorId, streamKey, codec, quality, keyframe, cancellationToken), null);
+        WithScreen(c => c.Screen.CaptureStream(monitorId, streamKey, codec, quality, keyframe, cancellationToken), null);
 
-    public void ReleaseStream(string streamKey) => With(c => c.Screen.ReleaseStream(streamKey));
+    public void ReleaseStream(string streamKey) => WithScreen<object?>(c =>
+    {
+        c.Screen.ReleaseStream(streamKey);
+        return null;
+    }, null);
 
-    public void MovePointer(int x, int y) => With(c => c.Input.MovePointer(x, y));
+    public void MovePointer(int x, int y) => WithInput(c => c.Input.MovePointer(x, y));
 
-    public void SetButton(PointerButtons button, bool down) => With(c => c.Input.SetButton(button, down));
+    public void SetButton(PointerButtons button, bool down) => WithInput(c => c.Input.SetButton(button, down));
 
-    public void Wheel(int deltaX, int deltaY) => With(c => c.Input.Wheel(deltaX, deltaY));
+    public void Wheel(int deltaX, int deltaY) => WithInput(c => c.Input.Wheel(deltaX, deltaY));
 
     /// <summary>The X server auto-repeats a key held with XTest.</summary>
     public bool RepeatsHeldKeys => true;
 
-    public void Key(string code, bool down) => With(c => c.Input.Key(code, down));
+    public void Key(string code, bool down) => WithInput(c => c.Input.Key(code, down));
 
-    public void Text(string text) => With(c => c.Input.Text(text));
+    public void Text(string text) => WithInput(c => c.Input.Text(text));
 
-    public void Special(SpecialKeyKind kind) => With(c => c.Input.Special(kind));
+    public void Special(SpecialKeyKind kind) => WithInput(c => c.Input.Special(kind));
 
     public void Dispose()
     {
@@ -72,33 +76,40 @@ internal sealed class SessionDesktop(
         }
     }
 
-    private void With(Action<Connected> action) => With<object?>(c =>
+    private void WithInput(Action<Connected> action) => WithInput<object?>(c =>
     {
         action(c);
         return null;
     }, null);
 
-    /// <summary>
-    /// Runs <paramref name="action"/> on the current connection. One lock for capture and input: Xlib serializes calls on
-    /// a display anyway (<see cref="X11Display.Gate"/>), so this adds no contention.
-    /// </summary>
-    private T With<T>(Func<Connected, T> action, T fallback)
+    /// <summary>Input and the list of monitors, on their own connection: they never wait for a picture.</summary>
+    private T WithInput<T>(Func<Connected, T> action, T fallback) => With(static c => c.InputGate, action, fallback);
+
+    private T WithScreen<T>(Func<Connected, T> action, T fallback) => With(static c => c.ScreenGate, action, fallback);
+
+    private T With<T>(Func<Connected, Lock> gate, Func<Connected, T> action, T fallback)
     {
+        Connected connected;
         lock (_gate)
         {
-            if (_disposed || Current() is not { } connected)
+            if (_disposed || Current() is not { } current)
             {
                 return fallback;
             }
 
-            return action(connected);
+            connected = current;
+        }
+
+        lock (gate(connected))
+        {
+            return connected.Disposed ? fallback : action(connected); // replaced meanwhile: the next call gets the new one
         }
     }
 
     private Connected? Current()
     {
         var now = _time.GetUtcNow();
-        if (_current is { Display.IsBroken: false } current && now < _nextCheck)
+        if (_current is { IsBroken: false } current && now < _nextCheck)
         {
             return current;
         }
@@ -107,12 +118,12 @@ internal sealed class SessionDesktop(
         var session = findSession();
         if (_current is { } existing)
         {
-            if (!existing.Display.IsBroken && session?.Id == existing.SessionId)
+            if (!existing.IsBroken && session?.Id == existing.SessionId)
             {
                 return existing;
             }
 
-            AgentLog.Write(existing.Display.IsBroken ? "X connection lost" : "the graphical session changed");
+            AgentLog.Write(existing.IsBroken ? "X connection lost" : "the graphical session changed");
             existing.Dispose();
             _current = null;
         }
@@ -130,8 +141,10 @@ internal sealed class SessionDesktop(
         }
 
         var display = X11Display.OpenSurvivable(desktop.Display, desktop.Cookie);
-        if (display is null)
+        var control = display is null ? null : X11Display.OpenSurvivable(desktop.Display, desktop.Cookie);
+        if (display is null || control is null)
         {
+            display?.Dispose();
             Report(DesktopProblem.NoDisplay, $"cannot open X display {desktop.Display} of {desktop.User.Name}"
                 + (desktop.Cookie is null ? " (no X authority cookie found)" : string.Empty));
             return null;
@@ -139,7 +152,7 @@ internal sealed class SessionDesktop(
 
         AgentLog.Write($"connected to X display {desktop.Display} of {desktop.User.Name} (session {desktop.Session.Id})");
         _lastProblem = DesktopProblem.None;
-        _current = new Connected(desktop.Session.Id, display);
+        _current = new Connected(desktop.Session.Id, display, control);
         return _current;
     }
 
@@ -153,20 +166,38 @@ internal sealed class SessionDesktop(
         }
     }
 
-    private sealed class Connected(string sessionId, X11Display display) : IDisposable
+    /// <param name="sessionId">The graphical session.</param>
+    /// <param name="display">For capturing.</param>
+    /// <param name="control">For the input and the list of monitors.</param>
+    private sealed class Connected(string sessionId, X11Display display, X11Display control) : IDisposable
     {
         public string SessionId { get; } = sessionId;
 
-        public X11Display Display { get; } = display;
+        public Lock ScreenGate { get; } = new();
 
-        public X11ScreenSource Screen { get; } = new(display);
+        public Lock InputGate { get; } = new();
 
-        public X11InputInjector Input { get; } = new(display);
+        public bool Disposed { get; private set; }
+
+        public bool IsBroken => display.IsBroken || control.IsBroken;
+
+        public X11ScreenSource Screen { get; } = new(display, control: control);
+
+        public X11InputInjector Input { get; } = new(control);
 
         public void Dispose()
         {
-            Screen.Dispose();
-            Display.Dispose();
+            lock (ScreenGate)
+            {
+                lock (InputGate)
+                {
+                    Disposed = true;
+                    Input.Release(); // a user switch: the other user's desktop stays, with every key that is still held
+                    Screen.Dispose();
+                    control.Dispose();
+                    display.Dispose();
+                }
+            }
         }
     }
 }
