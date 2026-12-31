@@ -115,6 +115,25 @@ public sealed class X11Tests(XvfbFixture xvfb)
     }
 
     [Fact]
+    public void Text_RightAfterALayoutChange_ArrivesEveryTime()
+    {
+        // Applications load the keymap anew with the first injected key; a change at that moment got lost now and then.
+        for (var i = 0; i < 8; i++)
+        {
+            SetLayout("us");
+            using var display = X11Display.Open(xvfb.Name)!;
+            var input = new X11InputInjector(display);
+            var window = new X11TextWindow(xvfb.Name!, TimeSpan.Zero);
+
+            input.Text("Grüße");
+            Escape(input);
+
+            Assert.Equal("Grüße", window.WaitForEnd().Text);
+            input.Release();
+        }
+    }
+
+    [Fact]
     public void Text_WithCapsLockOn_KeepsItsCase()
     {
         using var display = X11Display.Open(xvfb.Name)!;
@@ -222,20 +241,20 @@ public sealed class X11Tests(XvfbFixture xvfb)
     }
 
     [Fact]
-    public void OtherPrograms_InheritNothingOfTheDesktop()
+    public void UsersPrograms_InheritNothingOfTheService()
     {
-        var before = InheritedDescriptors();
         using var display = X11Display.Open(xvfb.Name)!;
         using var screen = new X11ScreenSource(display);
         var id = screen.GetMonitors()[0].Id;
         Assert.NotNull(screen.Capture(id, 60, CancellationToken.None));
         _ = screen.CaptureStream(id, "v1", VideoCodec.H264, 60, keyframe: true, CancellationToken.None);
 
-        Assert.Empty(InheritedDescriptors().Except(before)); // the service starts programs as the logged-on user
+        Permanent.InheritedDescriptors.KeepPrivate();
+        Assert.Empty(Inherited()); // the service starts programs as the logged-on user
     }
 
     /// <summary>What a program started now gets besides its standard streams.</summary>
-    private static HashSet<string> InheritedDescriptors()
+    private static HashSet<string> Inherited()
     {
         using var process = System.Diagnostics.Process.Start(
             new System.Diagnostics.ProcessStartInfo("/bin/ls", "-l /proc/self/fd") { RedirectStandardOutput = true })!;

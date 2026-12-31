@@ -21,7 +21,7 @@ internal sealed class X11TextTyper(X11Display display)
     private const uint ShiftMask = 1;
     private const uint LockMask = 2;
 
-    /// <summary>How long applications get to read typed characters before their keys get other ones.</summary>
+    /// <summary>How long applications get to look up typed characters before the keymap changes.</summary>
     private static readonly TimeSpan ReusePause = TimeSpan.FromMilliseconds(100);
 
     /// <summary>What this class put onto keys without a character: two each (without and with Shift).</summary>
@@ -94,8 +94,10 @@ internal sealed class X11TextTyper(X11Display display)
         var next = Plan(keysyms, start, layout, wanted, strokes, []);
         if (next == start)
         {
+            // Not right after other characters: slow applications have yet to look those up, and quick ones are just loading
+            // the keymap anew (the X server announces one with the first injected key) and then miss changes to it.
             var elapsed = Stopwatch.GetElapsedTime(_lastTyped);
-            if (_borrowed.Count > 0 && elapsed < ReusePause)
+            if (_lastTyped != 0 && elapsed < ReusePause)
             {
                 pause = ReusePause - elapsed;
                 return start;
