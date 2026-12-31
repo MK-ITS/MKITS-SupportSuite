@@ -3,7 +3,6 @@
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text;
 using MKITS.SupportSuite.Agent.Linux.Native;
 
 namespace MKITS.SupportSuite.Agent.Linux.Platform;
@@ -139,7 +138,7 @@ internal sealed class X11TextTyper(X11Display display)
     /// does not have go onto <paramref name="free"/> keys, two each (into <paramref name="wanted"/>).
     /// </summary>
     private static int Plan(
-        List<nuint> keysyms, int start, Dictionary<nuint, Stroke> layout, Dictionary<nuint, Stroke> wanted, List<Stroke> strokes, IReadOnlyList<int> free)
+        List<nuint> keysyms, int start, Dictionary<nuint, Stroke> layout, Dictionary<nuint, Stroke> wanted, List<Stroke> strokes, List<int> free)
     {
         var used = 0;
         var next = start;
@@ -178,7 +177,7 @@ internal sealed class X11TextTyper(X11Display display)
     }
 
     /// <summary>Every character of the active layout (<paramref name="group"/>) with the key and modifiers that give it.</summary>
-    private Dictionary<nuint, Stroke> LayoutStrokes(int group, byte altGr, IReadOnlyList<int> free)
+    private Dictionary<nuint, Stroke> LayoutStrokes(int group, byte altGr, List<int> free)
     {
         var strokes = new Dictionary<nuint, Stroke>();
         var altGrMask = altGr == 0 ? 0 : X11Native.XkbKeysymToModifiers(display.Handle, AltGrKeysym);
