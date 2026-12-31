@@ -4,6 +4,7 @@ name: Stress
 # overloaded machines. Tests that fail here but not in CI show code that relies on timing – in the test, or in the
 # program on a slow computer (docs/development.md).
 on:
+  pull_request:
   workflow_dispatch:
     inputs:
       rounds:
@@ -57,7 +58,7 @@ jobs:
       - name: Run the tests under load
         shell: python
         env:
-          ROUNDS: ${{ inputs.rounds }}
+          ROUNDS: ${{ inputs.rounds || '5' }}
         run: |
           # Two busy loops per core, and all test projects at the same time.
           import collections, glob, os, subprocess, sys
