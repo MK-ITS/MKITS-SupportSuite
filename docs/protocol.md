@@ -120,7 +120,8 @@ from the receiver, unanswered within two minutes counts as no (on both sides: th
 `FileCancel` or leaves while the receiver is still asking). A receiver has at most three open questions and incoming
 transfers together; further offers are declined without asking. A receiver that accepted but cannot create the file
 answers with `FileCancel{reason}` instead of a decision at once: `io` (folder not writable) or `disk_full` (it reserves
-the space for the whole file first). Either side may send `FileCancel{reason}` at any time –
+the space for the whole file first). Senders treat both as a "no". The Android agent does not reserve space yet: it
+answers `accepted: false`, and a full disk shows as `io` while the file is written. Either side may send `FileCancel{reason}` at any time –
 also after accepting (e.g. `io` or `disk_full` when the receiver cannot store the file, `checksum`, `invalid_chunk`); the sender then
 stops streaming and does not send `FileComplete`. After `FileComplete` the receiver answers with
 `FileAck{saved: true}` once the checksum matched and the file has its final name (a free name: an existing file or
