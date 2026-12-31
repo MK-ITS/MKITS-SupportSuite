@@ -128,11 +128,11 @@ public sealed class AgentUpdateTests : IDisposable
     {
         // A whole fleet downloads after a server update: each download is slow, but it keeps receiving.
         var manifest = Manifest(200);
-        using var slow = new HttpClient(new SlowServer(_file, chunk: _file.Length / 10, pause: TimeSpan.FromMilliseconds(100)));
-        var client = new AgentUpdateClient(slow, Server, "windows-x64", 100, PublicKey) { StallTimeout = TimeSpan.FromMilliseconds(500) };
+        using var slow = new HttpClient(new SlowServer(_file, chunk: _file.Length / 10, pause: TimeSpan.FromMilliseconds(300)));
+        var client = new AgentUpdateClient(slow, Server, "windows-x64", 100, PublicKey) { StallTimeout = TimeSpan.FromSeconds(2) };
         var target = Path.Combine(_directory, "MKITS-Agent.exe");
 
-        Assert.True(await client.DownloadAsync(manifest, target, CancellationToken.None)); // about 1 s in all, longer than the stall timeout
+        Assert.True(await client.DownloadAsync(manifest, target, CancellationToken.None)); // about 3 s in all, longer than the stall timeout
 
         Assert.Equal(_file, await File.ReadAllBytesAsync(target));
     }
@@ -140,11 +140,11 @@ public sealed class AgentUpdateTests : IDisposable
     [Fact]
     public async Task Download_WithSlowHeaders_StillGetsTheFullStallWindowForTheBody()
     {
-        // Headers after 400 ms, the first piece of the body 300 ms later: both within the 500 ms stall window,
-        // which starts only with the body.
+        // Headers after 1.8 s, the first piece of the body 0.5 s later: both within the 2 s stall window, which starts
+        // only with the body.
         var manifest = Manifest(200);
-        using var slow = new HttpClient(new SlowServer(_file, chunk: _file.Length, pause: TimeSpan.FromMilliseconds(300), headerDelay: TimeSpan.FromMilliseconds(400)));
-        var client = new AgentUpdateClient(slow, Server, "windows-x64", 100, PublicKey) { StallTimeout = TimeSpan.FromMilliseconds(500) };
+        using var slow = new HttpClient(new SlowServer(_file, chunk: _file.Length, pause: TimeSpan.FromMilliseconds(500), headerDelay: TimeSpan.FromMilliseconds(1800)));
+        var client = new AgentUpdateClient(slow, Server, "windows-x64", 100, PublicKey) { StallTimeout = TimeSpan.FromSeconds(2) };
         var target = Path.Combine(_directory, "MKITS-Agent.exe");
 
         Assert.True(await client.DownloadAsync(manifest, target, CancellationToken.None));
