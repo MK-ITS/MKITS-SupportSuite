@@ -175,6 +175,39 @@ public sealed class X11Tests(XvfbFixture xvfb)
     }
 
     [Fact]
+    public async Task Text_WhileTheLayoutChanges_ArrivesCompletely()
+    {
+        // The new layout takes the characters off the keys between the two announcements.
+        SetLayout("us");
+        using var display = X11Display.Open(xvfb.Name)!;
+        var input = new X11InputInjector(display);
+        var window = new X11TextWindow(xvfb.Name!, TimeSpan.Zero);
+
+        var typing = Task.Run(() => input.Text("中文"));
+        while (!typing.IsCompleted && !IsOnAKey(0x01004E2D))
+        {
+            await Task.Delay(1);
+        }
+
+        SetLayout("us");
+        await typing;
+        Escape(input);
+
+        Assert.Equal("中文", window.WaitForEnd().Text);
+        input.Release();
+    }
+
+    /// <summary>Asks on a connection of its own, which has no old copy of the keymap.</summary>
+    private bool IsOnAKey(nuint keysym)
+    {
+        using var display = X11Display.Open(xvfb.Name)!;
+        lock (display.Gate)
+        {
+            return X11Native.XKeysymToKeycode(display.Handle, keysym) != 0;
+        }
+    }
+
+    [Fact]
     public void Text_WithMoreForeignCharactersThanFreeKeys_ArrivesCompletely()
     {
         using var display = X11Display.Open(xvfb.Name)!;

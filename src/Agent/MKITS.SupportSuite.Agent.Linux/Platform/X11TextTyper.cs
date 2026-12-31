@@ -38,6 +38,7 @@ internal sealed class X11TextTyper(X11Display display)
     /// fetch that began after the first announcement already has the new characters, and one from before is over by then.
     /// </summary>
     private static readonly TimeSpan RepeatAfter = TimeSpan.FromMilliseconds(100);
+    private const int MaxAnnouncements = 3;
 
     /// <summary>What this class put onto keys without a character: two each (without and with Shift).</summary>
     private readonly Dictionary<int, (nuint Plain, nuint Shifted)> _borrowed = [];
@@ -50,7 +51,7 @@ internal sealed class X11TextTyper(X11Display display)
     public void Type(string text)
     {
         var keysyms = text.EnumerateRunes().Where(r => r.Value != '\r').Select(X11InputInjector.KeysymFor).ToList();
-        var announced = false;
+        var announced = 0;
         for (var next = 0; next < keysyms.Count;)
         {
             var pause = TimeSpan.Zero;
@@ -91,9 +92,10 @@ internal sealed class X11TextTyper(X11Display display)
 
     /// <summary>
     /// Types as many characters as fit onto the keys at once; returns where to go on, after <paramref name="pause"/>. If
-    /// the keymap has to change first, nothing is typed yet: <paramref name="announced"/> says so to the next call.
+    /// the keymap has to change first, nothing is typed yet: <paramref name="announced"/> says so to the next call. It
+    /// counts, because somebody may change the layout at this moment, and the characters need other keys.
     /// </summary>
-    private int TypeNext(List<nuint> keysyms, int start, ref TimeSpan pause, ref bool announced)
+    private int TypeNext(List<nuint> keysyms, int start, ref TimeSpan pause, ref int announced)
     {
         RefreshKeymap();
         if (display.IsBroken || X11Native.XkbGetState(display.Handle, X11Native.UseCoreKeyboard, out var state) != 0)
@@ -121,19 +123,19 @@ internal sealed class X11TextTyper(X11Display display)
         // The keymap changes before the first character, and once unless there are more foreign ones than free keys: a
         // program that still has key presses to look up when it changes may miss the change (libX11).
         var next = Plan(keysyms, start, layout, wanted, strokes, []);
-        if (announced)
+        if (announced > 0 && next > start)
         {
-            announced = false;
+            announced = 0;
             AnnounceBorrowed();
             if (display.IsBroken)
             {
                 return keysyms.Count;
             }
-
-            if (next == start)
-            {
-                return start + 1; // somebody else took the key in the meantime: left out
-            }
+        }
+        else if (announced == MaxAnnouncements)
+        {
+            announced = 0;
+            return start + 1; // the keys are taken away again and again: left out
         }
         else if (next < keysyms.Count)
         {
@@ -152,7 +154,7 @@ internal sealed class X11TextTyper(X11Display display)
             }
 
             Borrow(wanted);
-            announced = true;
+            announced++;
             pause = RepeatAfter;
             return start;
         }
