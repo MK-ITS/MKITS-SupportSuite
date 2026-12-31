@@ -29,7 +29,7 @@ describe("display helpers", () => {
     expect(shownMonitor(both, 2)).toBe(2); // still there
     expect(shownMonitor([{ id: 1, primary: true }], 2)).toBe(1); // unplugged
     expect(shownMonitor([{ id: 3, primary: false }], 2)).toBe(3); // no primary reported
-    expect(shownMonitor([], 2)).toBe(0); // screen not available (locked)
+    expect(shownMonitor([], 2)).toBe(2); // screen not available (locked): it goes on with this one afterwards
   });
 
   it("maps quality presets and falls back to balanced", () => {

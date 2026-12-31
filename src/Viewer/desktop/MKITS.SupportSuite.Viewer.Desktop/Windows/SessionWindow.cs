@@ -502,7 +502,8 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
                 m.Primary ? $"{Truncate(m.Name, 60)} – {Ui.Get("Viewer_Primary")}" : Truncate(m.Name, 60),
                 m.Width.ToString(CultureInfo.CurrentCulture),
                 m.Height.ToString(CultureInfo.CurrentCulture))).ToList();
-            if (_monitorId == 0 || !_monitorIds.Contains(_monitorId))
+            // Without any monitor (UAC prompt, lock screen) the agent goes on with the current one afterwards.
+            if (monitors.Count > 0 && !_monitorIds.Contains(_monitorId))
             {
                 _monitorId = (monitors.FirstOrDefault(m => m.Primary) ?? monitors.FirstOrDefault())?.Id ?? 0;
             }

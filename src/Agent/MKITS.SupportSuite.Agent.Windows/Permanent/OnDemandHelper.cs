@@ -21,9 +21,34 @@ internal sealed class OnDemandHelper : IScreenSource, IInputInjector, IDisposabl
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(3);
 
+    /// <summary>
+    /// How long a caller waits for a helper that is starting (normally about a second). It goes on in the background
+    /// after that; callers that waited longer would hold up the service's connection, input is handled there.
+    /// </summary>
+    internal static readonly TimeSpan StartWait = TimeSpan.FromSeconds(5);
+
     private readonly Lock _gate = new();
+    private readonly Func<uint> _consoleSession;
+    private readonly Func<Running?> _start;
+    private readonly TimeSpan _startWait;
     private Running? _running;
+    private Task<Running?>? _starting;
+    private long _waitUntil; // Environment.TickCount64: a corrected clock must not make callers wait longer
     private DateTime _lastFailure = DateTime.MinValue;
+    private bool _disposed;
+
+    public OnDemandHelper()
+        : this(() => ConsoleSessionLauncher.ActiveSessionId, StartInConsole)
+    {
+    }
+
+    /// <summary>For tests.</summary>
+    internal OnDemandHelper(Func<uint> consoleSession, Func<Running?> start, TimeSpan? startWait = null)
+    {
+        _consoleSession = consoleSession;
+        _start = start;
+        _startWait = startWait ?? StartWait;
+    }
 
     public IReadOnlyList<MonitorDescriptor> GetMonitors() => Helper()?.GetMonitors() ?? [];
 
@@ -63,23 +88,38 @@ internal sealed class OnDemandHelper : IScreenSource, IInputInjector, IDisposabl
     public void Release()
     {
         Running? running;
+        Task<Running?>? starting;
         lock (_gate)
         {
             running = _running;
             _running = null;
+            starting = _starting;
+            _starting = null;
         }
 
-        running?.Dispose();
+        running?.Stop();
+        _ = starting?.ContinueWith(static t => t.Result?.Stop(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
-    public void Dispose() => Release();
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+        }
+
+        Release();
+    }
 
     /// <summary>A connected helper in the current console session, started if necessary; <c>null</c> if not possible right now.</summary>
     private HelperClient? Helper()
     {
+        Task<Running?> starting;
+        long wait;
         lock (_gate)
         {
-            var console = ConsoleSessionLauncher.ActiveSessionId;
+            Adopt();
+            var console = _consoleSession();
             if (_running is { } current)
             {
                 if (!current.Client.IsBroken && current.SessionId == console)
@@ -88,26 +128,67 @@ internal sealed class OnDemandHelper : IScreenSource, IInputInjector, IDisposabl
                 }
 
                 AgentLog.Write(current.Client.IsBroken ? "helper connection lost" : "console session changed – restarting helper");
-                current.Dispose();
                 _running = null;
+                _ = Task.Run(current.Stop); // takes a few seconds if it hangs
             }
 
-            if (console == ConsoleSessionLauncher.NoSession || DateTime.UtcNow - _lastFailure < RetryDelay)
+            if (_starting is null)
             {
-                return null;
+                if (_disposed || console == ConsoleSessionLauncher.NoSession || DateTime.UtcNow - _lastFailure < RetryDelay)
+                {
+                    return null;
+                }
+
+                _starting = Task.Run(Start);
+                _waitUntil = Environment.TickCount64 + (long)_startWait.TotalMilliseconds;
             }
 
-            _running = Start();
-            if (_running is null)
-            {
-                _lastFailure = DateTime.UtcNow;
-            }
+            starting = _starting;
+            wait = _waitUntil - Environment.TickCount64;
+        }
 
+        if (wait > 0)
+        {
+            _ = starting.Wait((int)wait);
+        }
+
+        lock (_gate)
+        {
+            Adopt();
             return _running?.Client;
         }
     }
 
-    private static Running? Start()
+    /// <summary>Takes over the helper that finished starting (caller holds the lock).</summary>
+    private void Adopt()
+    {
+        if (_starting is not { IsCompleted: true } finished)
+        {
+            return;
+        }
+
+        _starting = null;
+        _running = finished.Result; // never faulted, see Start
+        if (_running is null)
+        {
+            _lastFailure = DateTime.UtcNow;
+        }
+    }
+
+    private Running? Start()
+    {
+        try
+        {
+            return _start();
+        }
+        catch (Exception ex)
+        {
+            AgentLog.Write($"could not start the helper: {ex.GetType().Name}: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static Running? StartInConsole()
     {
         var id = Guid.NewGuid().ToString("N");
         var directory = AgentPaths.HelperDirectory(id);
@@ -139,7 +220,18 @@ internal sealed class OnDemandHelper : IScreenSource, IInputInjector, IDisposabl
         }
 
         AgentLog.Write($"helper started in console session {helper.SessionId}");
-        return new Running(client, helper.Process, helper.SessionId, directory, sas);
+        return new Running(client, helper.SessionId, () =>
+        {
+            client.Shutdown();
+            client.Dispose();
+            if (!helper.Process.WaitForExit(TimeSpan.FromSeconds(3)))
+            {
+                TryKill(helper.Process);
+            }
+
+            helper.Process.Dispose();
+            Cleanup(directory, sas);
+        });
     }
 
     private static void TryKill(Process process)
@@ -168,23 +260,6 @@ internal sealed class OnDemandHelper : IScreenSource, IInputInjector, IDisposabl
         }
     }
 
-    private sealed class Running(HelperClient client, Process process, uint sessionId, string directory, CancellationTokenSource sas) : IDisposable
-    {
-        public HelperClient Client { get; } = client;
-
-        public uint SessionId { get; } = sessionId;
-
-        public void Dispose()
-        {
-            Client.Shutdown();
-            Client.Dispose();
-            if (!process.WaitForExit(TimeSpan.FromSeconds(3)))
-            {
-                TryKill(process);
-            }
-
-            process.Dispose();
-            Cleanup(directory, sas);
-        }
-    }
+    /// <summary>A helper process and how to stop it.</summary>
+    internal sealed record Running(HelperClient Client, uint SessionId, Action Stop);
 }

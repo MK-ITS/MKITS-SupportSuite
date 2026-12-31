@@ -180,6 +180,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   took it for a lost connection and asked the customer again.
 - After a network switch the connection is checked at once (up to 90 seconds before), and an attempt to connect that hangs
   is given up after 20 seconds instead of blocking the others.
+- When the remote computer has no picture for a while (security prompt, lock screen), the viewers stay on the monitor the
+  supporter had chosen, and a session that started without a screen gets H.264 video once there is one.
 
 ### Desktop viewer
 
@@ -248,6 +250,14 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - An exception no handler caught in a window (a button, a timer) shows a short message and the program goes on, instead
   of WinForms' dialog with a stack trace. One on a background thread still ends the process; the service writes it to
   `agent.log` first.
+- UAC prompts, the lock screen and the logon screen are really shown and can be used in administrator mode and on installed
+  devices. Windows refused to switch the helper's thread to them once it had captured a picture.
+- Without administrator rights, the viewers say after a few seconds that there is no picture while a UAC prompt or the
+  lock screen is open, instead of showing the last picture as if nothing happened; afterwards it goes on by itself.
+- A helper that hangs or starts slowly no longer holds up the service's connection: it is replaced after 10 seconds, and
+  nothing waits longer than 5 seconds for a new one.
+- After a change of the resolution the fast capture (DXGI) goes on at once instead of after 10 seconds, and the helper
+  notices monitors that are plugged in or out.
 
 ### Linux client and agent
 

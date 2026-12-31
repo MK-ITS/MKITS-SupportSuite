@@ -14,5 +14,5 @@ public sealed class MonitorIdTests
     [InlineData("DISPLAY", 1, 2u)] // no number: position in the list
     [InlineData(@"\\.\DISPLAY0", 4, 5u)] // 0 is not a valid id
     public void StableId_ComesFromTheDeviceName(string deviceName, int index, uint expected) =>
-        Assert.Equal(expected, DesktopScreenSource.StableId(deviceName, index));
+        Assert.Equal(expected, AttachedMonitors.StableId(deviceName, index));
 }

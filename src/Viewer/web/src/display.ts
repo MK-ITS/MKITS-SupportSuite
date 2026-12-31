@@ -52,8 +52,8 @@ export type QualityPreset = "speed" | "balanced" | "best";
 
 /** The monitor to show after a new list: the current one if it still exists, otherwise the primary (as the agent does). */
 export function shownMonitor(monitors: readonly { id: number; primary: boolean }[], current: number): number {
-  if (monitors.some((m) => m.id === current)) {
-    return current;
+  if (monitors.length === 0 || monitors.some((m) => m.id === current)) {
+    return current; // without any monitor (UAC prompt, lock screen) the agent goes on with this one afterwards
   }
   return (monitors.find((m) => m.primary) ?? monitors[0])?.id ?? 0;
 }

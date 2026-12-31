@@ -166,6 +166,44 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ScreenGoneForAWhile_ViewerKeepsItsMonitor()
+    {
+        // A UAC prompt or the lock screen: afterwards the supporter was looking at the primary monitor.
+        await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await _streamer.HandleAsync(_context, "v1", new SessionPayload { SelectMonitor = new SelectMonitor { MonitorId = 2 } }, CancellationToken.None);
+        var all = _screen.Monitors.ToList();
+
+        _screen.Monitors.Clear();
+        await TickAsync(ScreenStreamer.MonitorCheckInterval);
+        _screen.Monitors.AddRange(all);
+        _screen.Content++;
+        await TickAsync(ScreenStreamer.MonitorCheckInterval);
+
+        var lists = _context.Sent.Where(s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.MonitorList).Select(s => s.Payload.MonitorList.Monitors.Count);
+        Assert.Equal([2, 0, 2], lists);
+        Assert.Equal(2u, _context.Frames("v1")[^1].MonitorId);
+    }
+
+    [Fact]
+    public async Task ViewerJoinsBeforeThereIsAScreen_GetsH264_OnceTheSourceCanDoIt()
+    {
+        // The helper still starts or the desktop is not shared yet: the source has neither monitors nor codecs.
+        var all = _screen.Monitors.ToList();
+        _screen.Monitors.Clear();
+        await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await AcceptAsync("v1", VideoCodec.H264, VideoCodec.Jpeg);
+        await TickAsync(TimeSpan.FromSeconds(1));
+
+        _screen.Monitors.AddRange(all);
+        _screen.Streams.Add(VideoCodec.H264);
+        await TickAsync(ScreenStreamer.MonitorCheckInterval);
+        await TickAsync(TimeSpan.FromSeconds(1));
+
+        var frame = _context.Frames("v1")[^1];
+        Assert.Equal((VideoCodec.H264, 1u), (frame.Codec, frame.MonitorId));
+    }
+
+    [Fact]
     public async Task UnchangedMonitors_SendNoNewList()
     {
         await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
