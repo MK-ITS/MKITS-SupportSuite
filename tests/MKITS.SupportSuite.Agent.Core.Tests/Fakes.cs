@@ -67,7 +67,11 @@ public sealed class FakeScreenSource : IScreenSource
             return null;
         }
 
-        var monitor = Monitors.Single(m => m.Id == monitorId);
+        if (Monitors.SingleOrDefault(m => m.Id == monitorId) is not { } monitor)
+        {
+            return null;
+        }
+
         if ((ImageSizeForQuality?.Invoke(quality) ?? ImageSize) is { } size and > 0)
         {
             var image = new byte[size];
@@ -106,7 +110,11 @@ public sealed class FakeScreenSource : IScreenSource
             return null;
         }
 
-        var monitor = Monitors.Single(m => m.Id == monitorId);
+        if (Monitors.SingleOrDefault(m => m.Id == monitorId) is not { } monitor)
+        {
+            return null;
+        }
+
         return StreamAsJpeg
             ? new EncodedFrame(VideoCodec.Jpeg, monitor.Width, monitor.Height, [Content, (byte)monitorId], Keyframe: true)
             : new EncodedFrame(codec, monitor.Width, monitor.Height, [Content, (byte)monitorId], keyframe);

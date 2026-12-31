@@ -454,6 +454,9 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
 
         public VideoCodec Codec { get; set; } = VideoCodec.Jpeg;
 
+        /// <summary>The codecs the viewer can decode, as it last told (the source may gain or lose support later).</summary>
+        public IReadOnlyList<VideoCodec> AcceptedCodecs { get; set; } = [];
+
         public int InFlight
         {
             get
