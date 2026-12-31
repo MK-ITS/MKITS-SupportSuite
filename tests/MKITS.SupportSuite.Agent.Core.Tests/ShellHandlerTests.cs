@@ -68,7 +68,7 @@ public sealed class ShellHandlerTests : IAsyncDisposable
         await Send(new SessionPayload { ShellOpen = new ShellOpen { ShellId = "b", Type = "sh", Cols = 80, Rows = 24 } });
 
         await Send(new SessionPayload { ShellExit = new ShellExit { ShellId = "a" } });
-        Assert.True(_host.Started[0].Disposed);
+        await EventuallyAsync(() => _host.Started[0].Disposed); // in the background
 
         _handler.OnViewerGone("v1");
         for (var i = 0; i < 100 && !_host.Started[1].Disposed; i++)
@@ -168,13 +168,13 @@ public sealed class ShellHandlerTests : IAsyncDisposable
         }
     }
 
-    private async Task<string> WaitForOutputAsync(string shellId)
+    private async Task<string> WaitForOutputAsync(string shellId, int length = 1)
     {
         for (var i = 0; i < 200; i++)
         {
             var output = string.Concat(_context.Sent.Where(s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.ShellData && s.Payload.ShellData.ShellId == shellId)
                 .Select(s => s.Payload.ShellData.Data.ToStringUtf8()));
-            if (output.Length > 0)
+            if (output.Length >= length)
             {
                 return output;
             }
@@ -187,7 +187,7 @@ public sealed class ShellHandlerTests : IAsyncDisposable
 
     private async Task<SessionPayload> WaitForAsync(SessionPayload.BodyOneofCase bodyCase)
     {
-        for (var i = 0; i < 200; i++)
+        for (var i = 0; i < 1000; i++)
         {
             var found = _context.Sent.FirstOrDefault(s => s.Payload.BodyCase == bodyCase);
             if (found.Payload is not null)
@@ -199,6 +199,104 @@ public sealed class ShellHandlerTests : IAsyncDisposable
         }
 
         throw new TimeoutException(bodyCase.ToString());
+    }
+
+    [Fact]
+    public async Task Input_NobodyReads_DoesNotHoldUpTheSession()
+    {
+        // A program that does not read its input, or whose output waits for the acknowledgment: that one arrives
+        // through the same loop as the input.
+        await Send(new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s1", Cols = 80, Rows = 24 } });
+        var shell = Assert.Single(_host.Started);
+        var reading = shell.HoldInput = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        for (var i = 0; i < 3; i++)
+        {
+            await Send(new SessionPayload { ShellData = new ShellData { ShellId = "s1", Data = ByteString.CopyFromUtf8($"{i}") } }).WaitAsync(Limit);
+        }
+
+        await Send(new SessionPayload { ShellResize = new ShellResize { ShellId = "s1", Cols = 100, Rows = 30 } }).WaitAsync(Limit);
+        Assert.Equal((100, 30), (shell.Columns, shell.Rows));
+
+        reading.SetResult();
+        Assert.Equal("012", await WaitForOutputAsync("s1", length: 3)); // in order
+    }
+
+    [Fact]
+    public async Task Input_TooMuchIsWaiting_EndsTheShell()
+    {
+        await Send(new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s1", Cols = 80, Rows = 24 } });
+        var shell = Assert.Single(_host.Started);
+        shell.HoldInput = new TaskCompletionSource();
+        var chunk = ByteString.CopyFrom(new byte[ShellHandler.MaxInputSize]);
+
+        for (long sent = 0; sent <= ShellHandler.MaxPendingInput; sent += chunk.Length)
+        {
+            await Send(new SessionPayload { ShellData = new ShellData { ShellId = "s1", Data = chunk } }).WaitAsync(Limit);
+        }
+
+        Assert.Equal(129, (await WaitForAsync(SessionPayload.BodyOneofCase.ShellExit)).ShellExit.ExitCode);
+        await EventuallyAsync(() => shell.Disposed);
+    }
+
+    [Fact]
+    public async Task Exit_BackgroundProgramKeepsTheTerminalOpen_IsReportedAnyway()
+    {
+        await Send(new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s1", Cols = 80, Rows = 24 } });
+        var shell = Assert.Single(_host.Started);
+
+        shell.ExitButKeepOutput(4);
+
+        Assert.Equal(4, (await WaitForAsync(SessionPayload.BodyOneofCase.ShellExit)).ShellExit.ExitCode);
+        await EventuallyAsync(() => shell.Disposed);
+    }
+
+    [Fact]
+    public async Task Exit_WhileTheViewerDoesNotAcknowledge_IsReported_EvenWithEndlessOutput()
+    {
+        await Send(new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s1", Type = "bash" } });
+        var shell = Assert.Single(_host.Started);
+        var chunk = ByteString.CopyFrom(new byte[ShellHandler.OutputChunkSize]);
+        var windowChunks = (int)(ShellHandler.OutputWindow / chunk.Length);
+        for (var i = 0; i < windowChunks * 4; i++) // the window is full, and a background program writes on
+        {
+            await Send(new SessionPayload { ShellData = new ShellData { ShellId = "s1", Data = chunk } });
+        }
+
+        await WaitForOutputChunksAsync(windowChunks);
+        shell.ExitButKeepOutput(6);
+
+        Assert.Equal(6, (await WaitForAsync(SessionPayload.BodyOneofCase.ShellExit)).ShellExit.ExitCode);
+        Assert.Equal(windowChunks * 2, OutputChunks()); // what was left, but not without end
+        await EventuallyAsync(() => shell.Disposed);
+    }
+
+    [Fact]
+    public async Task Close_ThatTakesLong_DoesNotHoldUpTheSession_NorRemoveANewShellWithTheSameId()
+    {
+        await Send(new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s1", Cols = 80, Rows = 24 } });
+        var closing = _host.Started[0].HoldDispose = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await Send(new SessionPayload { ShellExit = new ShellExit { ShellId = "s1" } }).WaitAsync(Limit);
+        await Send(new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s1", Cols = 80, Rows = 24 } }).WaitAsync(Limit);
+        closing.SetResult();
+        await EventuallyAsync(() => _host.Started[0].Disposed);
+        await Task.Delay(100);
+
+        await Send(new SessionPayload { ShellData = new ShellData { ShellId = "s1", Data = ByteString.CopyFromUtf8("new") } });
+        Assert.Equal("new", await WaitForOutputAsync("s1", length: 3));
+    }
+
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);
+
+    private static async Task EventuallyAsync(Func<bool> condition)
+    {
+        for (var i = 0; i < 500 && !condition(); i++)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.True(condition());
     }
 
     internal sealed class FakeShellHost : IShellHost
@@ -233,11 +331,24 @@ public sealed class ShellHandlerTests : IAsyncDisposable
 
         public Task<int> Exited => _exited.Task;
 
-        public Task WriteAsync(ReadOnlyMemory<byte> input, CancellationToken cancellationToken)
+        /// <summary>When set, writing blocks until it completes (as a full pipe does, also when canceled).</summary>
+        public TaskCompletionSource? HoldInput { get; set; }
+
+        /// <summary>When set, closing takes until it completes.</summary>
+        public TaskCompletionSource? HoldDispose { get; set; }
+
+        public async Task WriteAsync(ReadOnlyMemory<byte> input, CancellationToken cancellationToken)
         {
+            if (HoldInput is { } hold)
+            {
+                await hold.Task.ConfigureAwait(false);
+            }
+
             _output.Push(input.ToArray());
-            return Task.CompletedTask;
         }
+
+        /// <summary>A program in the background still holds the terminal.</summary>
+        public void ExitButKeepOutput(int code) => _exited.TrySetResult(code);
 
         public void Resize(int columns, int rows) => (Columns, Rows) = (columns, rows);
 
@@ -247,11 +358,15 @@ public sealed class ShellHandlerTests : IAsyncDisposable
             _output.Complete();
         }
 
-        public ValueTask DisposeAsync()
+        public async ValueTask DisposeAsync()
         {
+            if (HoldDispose is { } hold)
+            {
+                await hold.Task.ConfigureAwait(false);
+            }
+
             Disposed = true;
             Exit(-1);
-            return ValueTask.CompletedTask;
         }
     }
 

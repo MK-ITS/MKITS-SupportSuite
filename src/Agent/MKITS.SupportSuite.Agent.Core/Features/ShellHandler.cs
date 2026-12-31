@@ -60,6 +60,18 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
     /// <summary>Most output bytes sent ahead of the viewer's acknowledgment.</summary>
     internal const long OutputWindow = 512 * 1024;
 
+    /// <summary>Most input bytes that wait for a program which does not read them; more of it ends the shell.</summary>
+    internal const long MaxPendingInput = 8 * 1024 * 1024;
+
+    /// <summary>
+    /// How long output may stay away after the shell exited before it counts as complete: a program started in the
+    /// background can keep the terminal open for ever.
+    /// </summary>
+    internal static readonly TimeSpan DrainTime = TimeSpan.FromSeconds(2);
+
+    /// <summary>The shell ended without an exit code (128 + SIGHUP, "hung up").</summary>
+    private const int HungUp = 129;
+
     private readonly ConcurrentDictionary<string, RunningShell> _shells = new(StringComparer.Ordinal);
 
     public async Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)
@@ -75,7 +87,7 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
             case SessionPayload.BodyOneofCase.ShellData when payload.ShellData.Data.Length <= MaxInputSize:
                 if (_shells.TryGetValue(Key(viewerId, payload.ShellData.ShellId), out var target))
                 {
-                    await target.Process.WriteAsync(payload.ShellData.Data.Memory, cancellationToken).ConfigureAwait(false);
+                    target.Enqueue(payload.ShellData.Data.Memory);
                 }
 
                 break;
@@ -97,7 +109,7 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
                 // The viewer closed the terminal: terminate the shell.
                 if (_shells.TryRemove(Key(viewerId, payload.ShellExit.ShellId), out var closed))
                 {
-                    await closed.DisposeAsync().ConfigureAwait(false);
+                    _ = closed.DisposeAsync().AsTask(); // can take seconds: mouse, screen and other shells must not wait
                 }
 
                 break;
@@ -163,6 +175,7 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
         var shell = new RunningShell(process);
         _shells[key] = shell;
         shell.Pump = PumpAsync(context, viewerId, shellId, shell);
+        shell.Input = shell.WriteInputAsync();
     }
 
     /// <summary>Forwards output until the shell exits, then reports the exit code.</summary>
@@ -172,11 +185,19 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
         var token = shell.Stopping.Token;
         try
         {
-            long sent = 0;
+            long sent = 0, afterExit = 0;
             while (true)
             {
+                // Once the shell has exited only a remainder is left, which goes out without waiting for the viewer – unless
+                // a program in the background goes on writing: that must not keep the terminal open.
                 await shell.WaitForWindowAsync(sent, token).ConfigureAwait(false);
-                var read = await shell.Process.Output.ReadAsync(buffer, token).ConfigureAwait(false);
+                var exited = shell.Process.Exited.IsCompleted;
+                if (exited && afterExit >= OutputWindow)
+                {
+                    break;
+                }
+
+                var read = await ReadAsync(shell.Process, buffer, token).ConfigureAwait(false);
                 if (read <= 0)
                 {
                     break;
@@ -187,22 +208,60 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
                     ShellData = new ShellData { ShellId = shellId, Data = ByteString.CopyFrom(buffer, 0, read) },
                 }, token).ConfigureAwait(false);
                 sent += read;
+                afterExit += exited ? read : 0;
             }
 
-            var exitCode = await shell.Process.Exited.WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
+            int exitCode;
+            try
+            {
+                exitCode = await shell.Process.Exited.WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                exitCode = HungUp; // it closed its terminal but goes on: over for the viewer, and stopped below
+            }
+
             await SendExitAsync(context, viewerId, shellId, exitCode, token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException or TimeoutException)
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException)
         {
-            // closed by the viewer or the session ended
+            // Closed by the viewer or the session ended – unless the shell itself failed: then the viewer hears of it.
+            if (shell.Overflowed || !token.IsCancellationRequested)
+            {
+                await SendExitAsync(context, viewerId, shellId, HungUp, CancellationToken.None).ConfigureAwait(false);
+            }
         }
         finally
         {
-            if (_shells.TryRemove(Key(viewerId, shellId), out var removed) && ReferenceEquals(removed, shell))
+            // Only this shell: the viewer may have closed it and opened another one with the same id.
+            if (_shells.TryRemove(KeyValuePair.Create(Key(viewerId, shellId), shell)))
             {
+                shell.StopInput();
                 await shell.Process.DisposeAsync().ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>
+    /// The next output; 0 when there is none any more. A read of a pseudo terminal cannot always be canceled, so this
+    /// stops waiting for it instead.
+    /// </summary>
+    private static async Task<int> ReadAsync(IShellProcess process, byte[] buffer, CancellationToken cancellationToken)
+    {
+        var read = process.Output.ReadAsync(buffer, cancellationToken).AsTask();
+        if (await Task.WhenAny(read, process.Exited).WaitAsync(cancellationToken).ConfigureAwait(false) != read)
+        {
+            try
+            {
+                return await read.WaitAsync(DrainTime, cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                return 0;
+            }
+        }
+
+        return await read.ConfigureAwait(false);
     }
 
     private static Task SendExitAsync(ISessionContext context, string viewerId, string shellId, int exitCode, CancellationToken cancellationToken) =>
@@ -220,8 +279,53 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
 
         public Task? Pump { get; set; }
 
+        public Task? Input { get; set; }
+
+        /// <summary>The program did not read its input, and too much of it was waiting.</summary>
+        public bool Overflowed { get; private set; }
+
+        /// <summary>
+        /// Input waits here, not in the receive loop: writing blocks while the program does not read or while its own
+        /// output is held back, and the acknowledgment that lets the output go on arrives through that very loop.
+        /// </summary>
+        private readonly System.Threading.Channels.Channel<ReadOnlyMemory<byte>> _input =
+            System.Threading.Channels.Channel.CreateUnbounded<ReadOnlyMemory<byte>>(new() { SingleReader = true });
+
+        private long _pendingInput;
+
         private long _acknowledged;
         private TaskCompletionSource _progress = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Enqueue(ReadOnlyMemory<byte> data)
+        {
+            if (Interlocked.Add(ref _pendingInput, data.Length) > MaxPendingInput)
+            {
+                // Leaving some of it out could turn it into a different command.
+                Overflowed = true;
+                Stopping.Cancel();
+                return;
+            }
+
+            _input.Writer.TryWrite(data);
+        }
+
+        public void StopInput() => _input.Writer.TryComplete();
+
+        public async Task WriteInputAsync()
+        {
+            try
+            {
+                await foreach (var data in _input.Reader.ReadAllAsync(Stopping.Token).ConfigureAwait(false))
+                {
+                    await Process.WriteAsync(data, Stopping.Token).ConfigureAwait(false);
+                    Interlocked.Add(ref _pendingInput, -data.Length);
+                }
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException)
+            {
+                // the shell ended; the pump reports it
+            }
+        }
 
         /// <summary>The viewer processed <paramref name="received"/> output bytes (acknowledgments only move forward).</summary>
         public void Acknowledge(ulong received)
@@ -238,10 +342,13 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
             }
         }
 
-        /// <summary>Waits until less than <see cref="OutputWindow"/> of <paramref name="sent"/> is unacknowledged (no timeout: the shell just waits).</summary>
+        /// <summary>
+        /// Waits until less than <see cref="OutputWindow"/> of <paramref name="sent"/> is unacknowledged (no timeout: the shell
+        /// just waits) or the shell has exited.
+        /// </summary>
         public async Task WaitForWindowAsync(long sent, CancellationToken cancellationToken)
         {
-            while (sent - Interlocked.Read(ref _acknowledged) >= OutputWindow)
+            while (sent - Interlocked.Read(ref _acknowledged) >= OutputWindow && !Process.Exited.IsCompleted)
             {
                 var progress = Volatile.Read(ref _progress);
                 if (sent - Interlocked.Read(ref _acknowledged) < OutputWindow)
@@ -249,12 +356,13 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
                     break;
                 }
 
-                await progress.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await Task.WhenAny(progress.Task, Process.Exited).WaitAsync(cancellationToken).ConfigureAwait(false);
             }
         }
 
         public async ValueTask DisposeAsync()
         {
+            StopInput();
             await Stopping.CancelAsync().ConfigureAwait(false);
             await Process.DisposeAsync().ConfigureAwait(false);
             if (Pump is { } pump)
@@ -262,7 +370,7 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
                 await pump.ConfigureAwait(false);
             }
 
-            Stopping.Dispose();
+            // Not disposed: a write that hangs may still hold it, and a source without a timer needs no disposal.
         }
     }
 }

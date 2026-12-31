@@ -12,11 +12,15 @@ namespace MKITS.SupportSuite.Agent.Windows.Platform;
 /// <summary>PowerShell and cmd in a pseudo console (ConPTY), with the rights of the current process.</summary>
 public sealed class ConPtyShellHost : IShellHost
 {
-    /// <summary>The only programs a viewer can start (also used by the helper's elevated shells).</summary>
+    /// <summary>
+    /// The only programs a viewer can start (also used by the helper's elevated shells). With their full paths: Windows
+    /// looks for a bare name in the folder of the running program first, and the ad-hoc client runs from the Downloads
+    /// folder – any website can put a <c>powershell.exe</c> there.
+    /// </summary>
     internal static readonly Dictionary<string, string> CommandLines = new(StringComparer.Ordinal)
     {
-        ["powershell"] = "powershell.exe -NoLogo",
-        ["cmd"] = "cmd.exe",
+        ["powershell"] = $"\"{Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe")}\" -NoLogo",
+        ["cmd"] = $"\"{Path.Combine(Environment.SystemDirectory, "cmd.exe")}\"",
     };
 
     /// <summary>No shells where Windows has no pseudo console (Server 2016, Windows 10 before 1809): requests are refused.</summary>
@@ -39,7 +43,8 @@ internal sealed class ConPtyShell : IShellProcess
     private readonly RegisteredWaitHandle _exitWait;
     private readonly ProcessWaitHandle _waitHandle;
     private int _disposed;
-    private int _consoleClosed;
+    private readonly Lock _consoleGate = new();
+    private bool _consoleClosed;
 
     private ConPtyShell(nint pseudoConsole, SafeProcessHandle process, FileStream input, FileStream output)
     {
@@ -116,7 +121,7 @@ internal sealed class ConPtyShell : IShellProcess
             // CreateProcessW may modify the command line buffer: pass a mutable, NUL-terminated copy.
             var commandBuffer = (commandLine + '\0').ToCharArray();
             if (!CreateProcess(null, commandBuffer, 0, 0, false, ExtendedStartupInfoPresent | CreateUnicodeEnvironment, 0,
-                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ref startupInfo, out var processInfo))
+                    StartFolder(), ref startupInfo, out var processInfo))
             {
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
             }
@@ -148,8 +153,23 @@ internal sealed class ConPtyShell : IShellProcess
         await _input.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public void Resize(int columns, int rows) =>
-        _ = ResizePseudoConsole(_pseudoConsole, new Coord { X = (short)columns, Y = (short)rows });
+    public void Resize(int columns, int rows)
+    {
+        lock (_consoleGate)
+        {
+            if (!_consoleClosed) // closing frees it: resizing after that would use foreign memory
+            {
+                _ = ResizePseudoConsole(_pseudoConsole, new Coord { X = (short)columns, Y = (short)rows });
+            }
+        }
+    }
+
+    /// <summary>The user's folder, or (<c>null</c>) this program's if it is not there: a network folder while offline.</summary>
+    private static string? StartFolder()
+    {
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return Directory.Exists(profile) ? profile : null;
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -213,9 +233,14 @@ internal sealed class ConPtyShell : IShellProcess
     /// </summary>
     private async Task CloseConsoleAsync()
     {
-        if (Interlocked.Exchange(ref _consoleClosed, 1) != 0)
+        lock (_consoleGate)
         {
-            return;
+            if (_consoleClosed)
+            {
+                return;
+            }
+
+            _consoleClosed = true;
         }
 
         try

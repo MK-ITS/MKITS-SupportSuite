@@ -59,6 +59,72 @@ public sealed class ConPtyShellTests
     }
 
     [Fact]
+    public async Task CtrlC_StopsTheRunningCommand_AndLateResizesDoNoHarm()
+    {
+        var shell = new ConPtyShellHost().Start("cmd", 120, 30);
+        await using (shell)
+        {
+            var output = new StringBuilder();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var reader = Task.Run(async () =>
+            {
+                var buffer = new byte[4096];
+                int read;
+                while ((read = await shell.Output.ReadAsync(buffer, timeout.Token)) > 0)
+                {
+                    lock (output)
+                    {
+                        output.Append(Encoding.UTF8.GetString(buffer, 0, read));
+                    }
+                }
+            });
+            await shell.WriteAsync("ping -t 127.0.0.1\r\n"u8.ToArray(), timeout.Token);
+            await WaitForAsync(output, "TTL=", timeout.Token);
+
+            await shell.WriteAsync(new byte[] { 3 }, timeout.Token);
+            await Task.Delay(1000, timeout.Token); // Ctrl+C also empties the input
+            await shell.WriteAsync("echo after-^ping\r\n"u8.ToArray(), timeout.Token);
+            await WaitForAsync(output, "after-ping", timeout.Token);
+
+            await shell.WriteAsync("exit 0\r\n"u8.ToArray(), timeout.Token);
+            Assert.Equal(0, await shell.Exited.WaitAsync(timeout.Token));
+            for (var i = 0; i < 100; i++)
+            {
+                shell.Resize(80 + i, 24); // the console is being closed or gone: this used memory that was already freed
+            }
+
+            await reader.WaitAsync(timeout.Token);
+        }
+
+        shell.Resize(90, 25);
+    }
+
+    [Fact]
+    public void CommandLines_NameTheProgramsInTheSystemFolder()
+    {
+        // A bare name is looked up in the folder of the running program first: Downloads, for the ad-hoc client.
+        foreach (var commandLine in ConPtyShellHost.CommandLines.Values)
+        {
+            var program = commandLine.Split('"')[1];
+            Assert.True(File.Exists(program), program);
+            Assert.StartsWith(Environment.SystemDirectory, program, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private static async Task WaitForAsync(StringBuilder output, string text, CancellationToken cancellationToken)
+    {
+        while (!Contains(output, text))
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                Assert.Fail($"No '{text}'. Received: {Snapshot(output)}");
+            }
+
+            await Task.Delay(100, CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public void Host_OffersPowerShellAndCmd_AndRefusesOthers()
     {
         var host = new ConPtyShellHost();

@@ -32,6 +32,11 @@ public sealed class ElevatedShellRouterTests
 
         var shell = Assert.Single(_elevatedHost.Started);
         Assert.Equal((100, 30), (shell.Columns, shell.Rows));
+        for (var i = 0; i < 500 && !shell.Disposed; i++)
+        {
+            await Task.Delay(10); // it is closed in the background
+        }
+
         Assert.True(shell.Disposed);
         Assert.Equal(
             ["ShellOpen:user", "ShellData:user", "ShellAck:user", "ChatMessage:", "ShellData:admin"], // after the exit, "admin" is unknown again
