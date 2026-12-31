@@ -304,6 +304,32 @@ public sealed class DeviceServiceTests : IDisposable
         Assert.Equal(_time.GetUtcNow(), device.LastSeenAt);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DisabledOrRemoved_IsTold_EvenIfTheAuditEntryFails(bool remove)
+    {
+        var deviceId = await EnrollAsync();
+        using var service = new DeviceService(_database, _ipBans, new RefusingAuditLog(), _time, _sightings);
+        var told = new List<Guid>();
+        service.DeviceChanged += (_, e) => told.Add(e.DeviceId);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => remove ? service.RemoveAsync(_admin, deviceId) : service.SetDisabledAsync(_admin, deviceId, disabled: true));
+
+        Assert.Equal([deviceId], told); // the change is stored: the relay must disconnect the device
+        Assert.Equal(1, service.Changes);
+    }
+
+    private sealed class RefusingAuditLog : IAuditLog
+    {
+        public Task WriteAsync(AuditEntry entry, CancellationToken cancellationToken = default) => throw new InvalidOperationException("disk full");
+
+        public Task<AuditVerificationResult> VerifyAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<int> PurgeBeforeAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
     [Fact]
     public async Task Sightings_AreStoredTogether_AndKeepWhatIsNotReported()
     {

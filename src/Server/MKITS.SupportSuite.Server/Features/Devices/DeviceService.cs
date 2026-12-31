@@ -615,8 +615,8 @@ public sealed partial class DeviceService(
 
         db.Devices.Remove(device);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        RaiseDeviceChanged(deviceId); // right after the commit: also if the audit entry cannot be written
         await AuditAsync(AuditEventTypes.DeviceRemoved, actorId, "device", deviceId, new() { ["name"] = device.Name }, cancellationToken).ConfigureAwait(false);
-        RaiseDeviceChanged(deviceId);
         return null;
     }
 
@@ -672,6 +672,11 @@ public sealed partial class DeviceService(
         var previousName = device.Name;
         change(device);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        if (before != (device.Status, device.GroupId))
+        {
+            RaiseDeviceChanged(deviceId); // right after the commit: also if the audit entry cannot be written
+        }
+
         var details = new Dictionary<string, string?> { ["name"] = device.Name, ["status"] = device.Status.ToString(), ["group"] = device.GroupId.ToString() };
         if (previousName != device.Name)
         {
@@ -679,11 +684,6 @@ public sealed partial class DeviceService(
         }
 
         await AuditAsync(auditType, actorId, "device", deviceId, details, cancellationToken).ConfigureAwait(false);
-        if (before != (device.Status, device.GroupId))
-        {
-            RaiseDeviceChanged(deviceId);
-        }
-
         return null;
     }
 
