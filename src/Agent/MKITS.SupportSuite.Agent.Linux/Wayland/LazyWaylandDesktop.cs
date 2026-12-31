@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using MKITS.SupportSuite.Agent.Core.Features;
+using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Agent.Linux.Platform;
 using MKITS.SupportSuite.Common.Protocol.V0;
 
@@ -10,16 +11,16 @@ namespace MKITS.SupportSuite.Agent.Linux.Wayland;
 /// <summary>
 /// The Wayland desktop of the installed agent's session window (ADR-0026): opened through the portal when a session
 /// is assigned (with the stored restore token, so the desktop may skip its dialog), used by the screen streamer and
-/// input handler of that process. Until it is open there are no monitors and input is dropped.
+/// input handler of that process. Until it is open there are no monitors and input is dropped; nothing here waits for
+/// the user to answer the desktop's dialog, because the caller also delivers the supporter's chat messages ("please
+/// choose your screen"). The streamer announces the screens once they are there.
 /// </summary>
-internal sealed class LazyWaylandDesktop(Func<CancellationToken, Task<WaylandDesktop>> open) : IScreenSource, IInputInjector, IAsyncDisposable
+internal sealed class LazyWaylandDesktop(Func<CancellationToken, Task<ISharedDesktop>> open) : IScreenSource, IInputInjector, ISessionChannelHandler, IAsyncDisposable
 {
-    /// <summary>How long the monitor list waits for the portal (the user may have to answer the desktop's dialog).</summary>
-    private static readonly TimeSpan MonitorWait = TimeSpan.FromSeconds(60);
-
     private readonly CancellationTokenSource _closing = new();
     private readonly Lock _gate = new();
-    private Task<WaylandDesktop?>? _opening;
+    private Task<ISharedDesktop?>? _opening;
+    private volatile bool _refused;
 
     /// <summary>Installed agent: portal with persistence, restore token in the user's state folder.</summary>
     public static LazyWaylandDesktop ForInstalledAgent()
@@ -33,47 +34,77 @@ internal sealed class LazyWaylandDesktop(Func<CancellationToken, Task<WaylandDes
         });
     }
 
-    /// <summary>Starts opening the portal session (once).</summary>
+    /// <summary>
+    /// Opens the portal session if it is not open: at the start of the session, and again when a supporter connects
+    /// after a technical failure (PipeWire or the portal crashed). Once the user declined or stopped the sharing, that
+    /// is final for this session – otherwise every reconnect of the supporter would ask again.
+    /// </summary>
     public void Start()
     {
         lock (_gate)
         {
-            _opening ??= OpenAsync();
+            if (_refused || _closing.IsCancellationRequested || _opening is { IsCompleted: false })
+            {
+                return;
+            }
+
+            var previous = _opening?.Result; // completed, and never faulted
+            if (previous is { Stopped: false })
+            {
+                return;
+            }
+
+            if (previous is { StoppedByUser: true })
+            {
+                _refused = true;
+                return;
+            }
+
+            _opening = Task.Run(() => OpenAsync(previous), CancellationToken.None);
         }
     }
 
-    public IReadOnlyList<MonitorDescriptor> GetMonitors() => Ready(MonitorWait)?.Screen.GetMonitors() ?? [];
+    /// <summary>A supporter connected.</summary>
+    public Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)
+    {
+        Start();
+        return Task.CompletedTask;
+    }
+
+    public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public IReadOnlyList<MonitorDescriptor> GetMonitors() => Ready()?.Screen.GetMonitors() ?? [];
 
     public EncodedFrame? Capture(uint monitorId, int quality, CancellationToken cancellationToken) =>
-        Ready(TimeSpan.Zero)?.Screen.Capture(monitorId, quality, cancellationToken);
+        Ready()?.Screen.Capture(monitorId, quality, cancellationToken);
 
     /// <summary>Known before the portal session is open (the viewer negotiates early).</summary>
     public IReadOnlyCollection<VideoCodec> StreamCodecs => H264Streams.Codecs;
 
     public EncodedFrame? CaptureStream(uint monitorId, string streamKey, VideoCodec codec, int quality, bool keyframe, CancellationToken cancellationToken) =>
-        Ready(TimeSpan.Zero)?.Screen.CaptureStream(monitorId, streamKey, codec, quality, keyframe, cancellationToken);
+        Ready()?.Screen.CaptureStream(monitorId, streamKey, codec, quality, keyframe, cancellationToken);
 
-    public void ReleaseStream(string streamKey) => Ready(TimeSpan.Zero)?.Screen.ReleaseStream(streamKey);
+    public void ReleaseStream(string streamKey) => Ready()?.Screen.ReleaseStream(streamKey);
 
-    public void MovePointer(int x, int y) => Ready(TimeSpan.Zero)?.Input.MovePointer(x, y);
+    public void MovePointer(int x, int y) => Ready()?.Input.MovePointer(x, y);
 
-    public void SetButton(PointerButtons button, bool down) => Ready(TimeSpan.Zero)?.Input.SetButton(button, down);
+    public void SetButton(PointerButtons button, bool down) => Ready()?.Input.SetButton(button, down);
 
-    public void Wheel(int deltaX, int deltaY) => Ready(TimeSpan.Zero)?.Input.Wheel(deltaX, deltaY);
+    public void Wheel(int deltaX, int deltaY) => Ready()?.Input.Wheel(deltaX, deltaY);
 
     /// <summary>Wayland applications repeat a held key themselves.</summary>
     public bool RepeatsHeldKeys => true;
 
-    public void Key(string code, bool down) => Ready(TimeSpan.Zero)?.Input.Key(code, down);
+    public void Key(string code, bool down) => Ready()?.Input.Key(code, down);
 
-    public void Text(string text) => Ready(TimeSpan.Zero)?.Input.Text(text);
+    public void Text(string text) => Ready()?.Input.Text(text);
 
-    public void Special(SpecialKeyKind kind) => Ready(TimeSpan.Zero)?.Input.Special(kind);
+    public void Special(SpecialKeyKind kind) => Ready()?.Input.Special(kind);
 
     public async ValueTask DisposeAsync()
     {
         await _closing.CancelAsync().ConfigureAwait(false);
-        Task<WaylandDesktop?>? opening;
+        Task<ISharedDesktop?>? opening;
         lock (_gate)
         {
             opening = _opening;
@@ -87,14 +118,21 @@ internal sealed class LazyWaylandDesktop(Func<CancellationToken, Task<WaylandDes
         _closing.Dispose();
     }
 
-    private async Task<WaylandDesktop?> OpenAsync()
+    private async Task<ISharedDesktop?> OpenAsync(ISharedDesktop? previous)
     {
         try
         {
+            if (previous is not null)
+            {
+                await Console.Error.WriteLineAsync("Wayland desktop lost; opening it again").ConfigureAwait(false);
+                await previous.DisposeAsync().ConfigureAwait(false);
+            }
+
             return await open(_closing.Token).ConfigureAwait(false);
         }
         catch (Platform.DesktopUnavailableException ex)
         {
+            _refused = ex.InnerException is PortalRequestException { Cancelled: true };
             await Console.Error.WriteLineAsync($"Wayland desktop not available: {ex.Code} – {ex.Message}").ConfigureAwait(false);
             return null;
         }
@@ -110,14 +148,12 @@ internal sealed class LazyWaylandDesktop(Func<CancellationToken, Task<WaylandDes
         }
     }
 
-    private WaylandDesktop? Ready(TimeSpan wait)
+    /// <summary>The desktop if it is open; never waits.</summary>
+    private ISharedDesktop? Ready()
     {
-        Task<WaylandDesktop?>? opening;
         lock (_gate)
         {
-            opening = _opening;
+            return _opening is { IsCompletedSuccessfully: true } opened ? opened.Result : null;
         }
-
-        return opening is not null && opening.Wait(wait) ? opening.Result : null;
     }
 }

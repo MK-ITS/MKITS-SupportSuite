@@ -105,6 +105,8 @@ Für jeden Linux-Desktop der Matrix (GNOME unter Wayland und unter X11, KDE, arm
 
 - [ ] Das `.deb` installieren und registrieren wie in der Administrationsanleitung beschrieben; der Dienst läuft.
 - [ ] Angemeldete X11- und Wayland-Desktops: Bild und Eingabe (unter Wayland fragt der Desktop beim ersten Mal).
+- [ ] Wayland: Während der Desktop nach dem Bildschirm fragt, eine Chat-Nachricht schreiben: Der Benutzer sieht sie sofort. Die Freigabe
+  in der Anzeige des Desktops beenden: Das Bild verschwindet, und der Viewer meldet, dass es keinen Bildschirm gibt.
 - [ ] Niemand angemeldet: Ein X11-Anmeldebildschirm (LightDM, SDDM, GDM ohne Wayland) ist sichtbar und bedienbar. Der
   Wayland-Anmeldebildschirm von GDM ist nicht erreichbar – das ist bekannt und dokumentiert.
 - [ ] Während einer Sitzung mehrmals vom X11-Desktop abmelden: Das Bild wechselt zum Anmeldebildschirm, und der Dienst läuft weiter

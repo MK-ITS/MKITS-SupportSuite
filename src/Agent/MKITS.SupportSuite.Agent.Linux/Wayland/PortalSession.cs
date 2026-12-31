@@ -45,14 +45,19 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
     /// <summary>The user may take a while to answer the desktop's dialog.</summary>
     private static readonly TimeSpan ResponseTimeout = TimeSpan.FromMinutes(3);
 
+    /// <summary>How long the portal may take to accept a call (the first one may have to start it).</summary>
+    private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(30);
+
     private readonly Connection _connection;
     private readonly string _destination;
+    private readonly SessionWatch _watch;
     private int _closed;
 
-    private PortalSession(Connection connection, string destination, string handle, IReadOnlyList<PortalStream> streams, uint devices, string? restoreToken)
+    private PortalSession(Connection connection, string destination, SessionWatch watch, string handle, IReadOnlyList<PortalStream> streams, uint devices, string? restoreToken)
     {
         _connection = connection;
         _destination = destination;
+        _watch = watch;
         Handle = handle;
         Streams = streams;
         Devices = devices;
@@ -70,6 +75,15 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
 
     /// <summary>Granted devices (<see cref="DeviceKeyboard"/>, <see cref="DevicePointer"/>).</summary>
     public uint Devices { get; }
+
+    /// <summary>
+    /// The desktop closed the session, normally because the user stopped the sharing in its indicator. PipeWire says
+    /// nothing about it, and the last picture would stay.
+    /// </summary>
+    public bool ClosedByDesktop => _watch.ClosedByDesktop;
+
+    /// <summary>The session is over: <see cref="ClosedByDesktop"/>, or the portal or the session bus went away (a crash).</summary>
+    public bool Ended => _watch.ClosedByDesktop || _watch.Lost;
 
     /// <summary>Lets a later session start without the dialog (only when persistence was requested and granted).</summary>
     public string? RestoreToken { get; }
@@ -101,8 +115,10 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
             throw new PortalRequestException("CreateSession", 2);
         }
 
+        var watch = new SessionWatch();
         try
         {
+            await watch.StartAsync(connection, destination, session).WaitAsync(CallTimeout, cancellationToken).ConfigureAwait(false);
             await RequestAsync(connection, destination, RemoteDesktopInterface, "SelectDevices", session, "o",
                 (ref MessageWriter w, string token) =>
                 {
@@ -153,17 +169,18 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
                 throw new PortalRequestException("Start (no screen shared)", 2);
             }
 
-            return new PortalSession(connection, destination, session, streams, devices, token);
+            return new PortalSession(connection, destination, watch, session, streams, devices, token);
         }
         catch
         {
-            Close(connection, destination, session);
+            watch.Dispose();
+            Close(connection, destination, session, SessionInterface);
             throw;
         }
     }
 
     /// <summary>A PipeWire connection restricted to this session's streams.</summary>
-    public Task<SafeFileHandle> OpenPipeWireRemoteAsync()
+    public Task<SafeFileHandle> OpenPipeWireRemoteAsync(CancellationToken cancellationToken = default)
     {
         MessageBuffer message;
         using (var writer = _connection.GetMessageWriter())
@@ -175,7 +192,8 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
         }
 
         return _connection.CallMethodAsync(message, (Message reply, object? _) =>
-            reply.GetBodyReader().ReadHandle<SafeFileHandle>() ?? throw new InvalidDataException("The portal returned no PipeWire file descriptor."));
+            reply.GetBodyReader().ReadHandle<SafeFileHandle>() ?? throw new InvalidDataException("The portal returned no PipeWire file descriptor."))
+            .WaitAsync(CallTimeout, cancellationToken);
     }
 
     // ------------------------------------------------------------------ input (fire and forget, in order)
@@ -220,7 +238,8 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
     {
         if (Interlocked.Exchange(ref _closed, 1) == 0)
         {
-            Close(_connection, _destination, Handle);
+            _watch.Dispose();
+            Close(_connection, _destination, Handle, SessionInterface);
         }
 
         return ValueTask.CompletedTask;
@@ -339,20 +358,32 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
         }
 
         var handle = await connection.CallMethodAsync(CreateMessage(), (Message message, object? _) => message.GetBodyReader().ReadObjectPathAsString())
-            .ConfigureAwait(false);
+            .WaitAsync(CallTimeout, cancellationToken).ConfigureAwait(false);
         if (handle != path)
         {
             // Portals before 0.9 choose their own path; not supported (all current desktops use the predictable one).
             throw new PortalRequestException(method + " (unexpected request path)", 2);
         }
 
-        var (code, results) = await response.Task.WaitAsync(ResponseTimeout, cancellationToken).ConfigureAwait(false);
+        uint code;
+        Dictionary<string, VariantValue> results;
+        try
+        {
+            (code, results) = await response.Task.WaitAsync(ResponseTimeout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
+        {
+            // Nobody waits for the answer any more (the session was ended): take the desktop's dialog away.
+            Close(connection, destination, path, RequestInterface);
+            throw;
+        }
+
         return code == 0 ? results : throw new PortalRequestException(method, code);
     }
 
     private void Notify(string method, string signature, ArgumentWriter arguments)
     {
-        if (Volatile.Read(ref _closed) != 0)
+        if (Volatile.Read(ref _closed) != 0 || Ended)
         {
             return;
         }
@@ -372,12 +403,13 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
         }
     }
 
-    private static void Close(Connection connection, string destination, string session)
+    /// <summary>Closes a session, or a request together with its dialog.</summary>
+    private static void Close(Connection connection, string destination, string path, string @interface)
     {
         try
         {
             using var writer = connection.GetMessageWriter();
-            writer.WriteMethodCallHeader(destination, session, SessionInterface, "Close", null, MessageFlags.NoReplyExpected);
+            writer.WriteMethodCallHeader(destination, path, @interface, "Close", null, MessageFlags.NoReplyExpected);
             _ = connection.TrySendMessage(writer.CreateMessage());
         }
         catch (Exception ex) when (ex is DisconnectedException or ObjectDisposedException)
@@ -391,6 +423,66 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
         writer.WriteDictionaryEntryStart();
         writer.WriteString(key);
         writer.WriteVariant(value);
+    }
+
+    /// <summary>
+    /// Notices the end of the session: the portal's <c>Closed</c> signal, the portal leaving the bus (a crash sends no
+    /// signal), or the loss of the bus itself. Subscribed before the session starts, so nothing can be missed.
+    /// </summary>
+    private sealed class SessionWatch : IDisposable
+    {
+        private IDisposable? _closedMatch;
+        private IDisposable? _ownerMatch;
+        private bool _closedByDesktop;
+        private bool _lost;
+
+        public bool ClosedByDesktop => Volatile.Read(ref _closedByDesktop);
+
+        public bool Lost => Volatile.Read(ref _lost);
+
+        public async Task StartAsync(Connection connection, string destination, string session)
+        {
+            _closedMatch = await connection.AddMatchAsync<bool>(
+                new MatchRule { Type = MessageType.Signal, Interface = SessionInterface, Member = "Closed", Path = session },
+                static (Message _, object? _) => true,
+                (Exception? error, bool _, object? _, object? _) =>
+                {
+                    if (error is null)
+                    {
+                        Volatile.Write(ref _closedByDesktop, true);
+                    }
+                    else
+                    {
+                        Volatile.Write(ref _lost, true);
+                    }
+                },
+                ObserverFlags.None,
+                emitOnCapturedContext: false).ConfigureAwait(false);
+            _ownerMatch = await connection.AddMatchAsync<string>(
+                new MatchRule { Type = MessageType.Signal, Interface = "org.freedesktop.DBus", Member = "NameOwnerChanged", Arg0 = destination },
+                static (Message message, object? _) =>
+                {
+                    var reader = message.GetBodyReader();
+                    _ = reader.ReadString(); // the name
+                    _ = reader.ReadString(); // its owner before
+                    return reader.ReadString();
+                },
+                (Exception? error, string owner, object? _, object? _) =>
+                {
+                    if (error is not null || owner.Length == 0)
+                    {
+                        Volatile.Write(ref _lost, true);
+                    }
+                },
+                ObserverFlags.None,
+                emitOnCapturedContext: false).ConfigureAwait(false);
+        }
+
+        public void Dispose()
+        {
+            _closedMatch?.Dispose();
+            _ownerMatch?.Dispose();
+        }
     }
 
     private static string NewToken() => "mkits" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));

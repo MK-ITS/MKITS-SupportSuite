@@ -4,6 +4,7 @@
 using System.Runtime.InteropServices;
 using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Linux.Wayland;
+using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Linux.Tests;
 
@@ -90,7 +91,7 @@ public sealed class WaylandTests(PipeWireFixture pipewire) : IClassFixture<PipeW
 
             Assert.Equal(0xFF0000, pixel); // red in BGRx: B=0, G=0, R=255
             Assert.True(capture.Frames > 1);
-            Assert.False(capture.Failed);
+            Assert.False(capture.Stopped);
         }
         finally
         {
@@ -113,6 +114,31 @@ public sealed class WaylandTests(PipeWireFixture pipewire) : IClassFixture<PipeW
         input.Text("é");
 
         Assert.Equal(ExpectedInput, portal.Calls);
+    }
+
+    [Fact]
+    public void PortalInput_WithoutAPicture_OnlyReleases()
+    {
+        var portal = new RecordingPortal(TwoScreens);
+        var blind = false;
+        var input = new PortalInputInjector(portal, () => blind);
+        input.Key("KeyA", down: true);
+
+        blind = true;
+        input.MovePointer(10, 10);
+        input.SetButton(PointerButtons.Left, down: true);
+        input.Wheel(0, 1);
+        input.Key("KeyB", down: true);
+        input.Text("x");
+        input.Special(SpecialKeyKind.Win);
+        input.Key("KeyA", down: false);
+        input.SetButton(PointerButtons.Left, down: false);
+
+        Assert.DoesNotContain(portal.Calls, c => c.StartsWith("motion", StringComparison.Ordinal) || c.StartsWith("axis", StringComparison.Ordinal)
+            || c.StartsWith("keysym", StringComparison.Ordinal));
+        Assert.Equal("key 30 True", Assert.Single(portal.Calls, c => c.EndsWith("True", StringComparison.Ordinal)));
+        Assert.Contains("key 30 False", portal.Calls);
+        Assert.Contains("button 272 False", portal.Calls);
     }
 
     [Fact]

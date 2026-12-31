@@ -167,6 +167,15 @@ export class RemoteDisplay {
     return this.monitorId;
   }
 
+  /** Takes the picture away; frames that are still being decoded do not bring it back. */
+  clear(): void {
+    this.drawing = this.drawing.then(() => {
+      this.h264?.close(); // it draws on its own, later than decode(); a new stream starts with a keyframe
+      this.h264 = null;
+      this.context.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    });
+  }
+
   selectMonitor(id: number): void {
     this.monitorId = id;
     this.send(create(SessionPayloadSchema, { body: { case: "selectMonitor", value: { monitorId: id } } }));
@@ -189,13 +198,7 @@ export class RemoteDisplay {
     this.drawing = this.drawing.then(async () => {
       // H.264 frames still on the way after the switch to JPEG are dropped (and acknowledged below).
       if (frame.codec === VideoCodec.H264 && this.decoders && this.codecs.includes(VideoCodec.H264)) {
-        this.h264 ??= new H264Stream(
-          this.decoders,
-          (decoded) => this.drawDecoded(decoded),
-          () => this.sendQuality(),
-          undefined,
-          () => this.fallBackToJpeg(),
-        );
+        this.h264 ??= this.createStream(this.decoders);
         this.h264.decode(frame.data, frame.keyframe, Number(frame.timestampUs), gap);
       } else if (frame.codec === VideoCodec.JPEG && acceptableJpeg(frame.data)) {
         // The size is checked before decoding: a small frame can declare a huge image (see jpeg.ts).
@@ -239,6 +242,23 @@ export class RemoteDisplay {
   private sendQuality(): void {
     const quality = effectiveQuality(this.quality, this.background);
     this.send(create(SessionPayloadSchema, { body: { case: "qualitySettings", value: { ...quality, codecs: this.codecs } } }));
+  }
+
+  private createStream(decoders: DecoderFactory): H264Stream {
+    const stream: H264Stream = new H264Stream(
+      decoders,
+      (decoded) => {
+        if (this.h264 === stream) {
+          this.drawDecoded(decoded);
+        } else {
+          decoded.close(); // late output of a stream that was given up
+        }
+      },
+      () => this.sendQuality(),
+      undefined,
+      () => this.fallBackToJpeg(),
+    );
+    return stream;
   }
 
   private drawDecoded(decoded: { close(): void }): void {

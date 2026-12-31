@@ -71,6 +71,8 @@ function start(): void {
   const setStatus = (text: string) => {
     status.textContent = text;
   };
+  /** The customer's computer offers no screen (not shared yet or any more, nobody logged on). */
+  let noScreen = false;
 
   // Set when the server explained why it closed (consent denied, session ended …): then no reconnect.
   // Every error the viewer can get is final for this page: the server refused (consent denied, session ended,
@@ -82,7 +84,10 @@ function start(): void {
     {
       status: (s, endReason) => {
         reconnector?.connected();
-        setStatus(t(`Viewer_Status_${SessionStatus[s]}`, SessionStatus[s]) + (endReason ? ` (${t(`Sessions_EndReason_${endReason}`, endReason)})` : ""));
+        if (s !== SessionStatus.ACTIVE) {
+          noScreen = false; // announced anew with the next keys
+        }
+        setStatus(s === SessionStatus.ACTIVE && noScreen ? t("Viewer_NoScreen") : t(`Viewer_Status_${SessionStatus[s]}`, SessionStatus[s]) + (endReason ? ` (${t(`Sessions_EndReason_${endReason}`, endReason)})` : ""));
         root.dataset.status = SessionStatus[s];
       },
       securityCode: (value) => {
@@ -228,6 +233,13 @@ function start(): void {
       case "monitorList": {
         const list = payload.body.value.monitors;
         const shown = display.setMonitors(list);
+        if (noScreen !== (list.length === 0)) {
+          noScreen = list.length === 0;
+          setStatus(t(noScreen ? "Viewer_NoScreen" : "Viewer_Status_ACTIVE"));
+          if (noScreen) {
+            display.clear(); // the last picture would look like a screen on which nothing happens
+          }
+        }
         monitors.replaceChildren(...list.map((m) => {
           const option = document.createElement("option");
           option.value = String(m.id);

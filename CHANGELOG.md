@@ -266,6 +266,11 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - When the user of an X11 desktop logs out, the installed agent no longer crashes now and then: it asks the X server for its
   extensions right after connecting (libX11 works with random memory if the X server is gone by then), and it stops
   typing a long text at once when the X server disappears.
+- Wayland: when the user stops the sharing in the desktop, or PipeWire crashes, the viewers say that there is no screen instead of
+  showing the last picture for ever. After a crash the installed agent opens the screen again for the next supporter who
+  connects; a user who declined or stopped the sharing is not asked again in that session.
+- Wayland: a supporter's chat messages arrive while the user is still choosing the screen (up to a minute late before), and
+  ending the session takes the desktop's dialog away.
 
 ### Both installed agents
 

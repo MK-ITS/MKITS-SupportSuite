@@ -28,7 +28,12 @@ internal interface IPortalInput
 /// turned into a position within the stream that contains them; keys go by physical position (evdev codes, as on
 /// X11), text by keysym. The desktop decides what it accepts – only what the user allowed in its dialog.
 /// </summary>
-internal sealed class PortalInputInjector(IPortalInput portal) : IInputInjector
+/// <param name="portal">The portal session.</param>
+/// <param name="blind">
+/// There is no picture any more, although the portal would still accept input (PipeWire crashed): nobody may type or click
+/// without seeing where. Releasing what is held down still works, or a key would stay pressed on the user's desktop.
+/// </param>
+internal sealed class PortalInputInjector(IPortalInput portal, Func<bool>? blind = null) : IInputInjector
 {
     // linux/input-event-codes.h
     internal const int ButtonLeft = 0x110;
@@ -40,8 +45,15 @@ internal sealed class PortalInputInjector(IPortalInput portal) : IInputInjector
     private const uint AxisVertical = 0;
     private const uint AxisHorizontal = 1;
 
+    private bool Blind => blind?.Invoke() == true;
+
     public void MovePointer(int x, int y)
     {
+        if (Blind)
+        {
+            return;
+        }
+
         foreach (var stream in portal.Streams)
         {
             if (x >= stream.X && x < stream.X + stream.Width && y >= stream.Y && y < stream.Y + stream.Height)
@@ -63,7 +75,7 @@ internal sealed class PortalInputInjector(IPortalInput portal) : IInputInjector
             PointerButtons.Forward => ButtonExtra,
             _ => 0,
         };
-        if (code != 0)
+        if (code != 0 && !(down && Blind))
         {
             portal.PointerButton(code, down);
         }
@@ -72,6 +84,11 @@ internal sealed class PortalInputInjector(IPortalInput portal) : IInputInjector
     /// <summary>Positive <paramref name="deltaY"/> scrolls up (the portal's vertical axis points down).</summary>
     public void Wheel(int deltaX, int deltaY)
     {
+        if (Blind)
+        {
+            return;
+        }
+
         if (deltaY != 0)
         {
             portal.PointerAxisDiscrete(AxisVertical, -deltaY);
@@ -88,7 +105,7 @@ internal sealed class PortalInputInjector(IPortalInput portal) : IInputInjector
 
     public void Key(string code, bool down)
     {
-        if (KeyCodes.FromCode(code) is { } evdev)
+        if (KeyCodes.FromCode(code) is { } evdev && !(down && Blind))
         {
             portal.KeyboardKeycode(evdev, down);
         }
@@ -99,6 +116,11 @@ internal sealed class PortalInputInjector(IPortalInput portal) : IInputInjector
         ArgumentNullException.ThrowIfNull(text);
         foreach (var rune in text.EnumerateRunes())
         {
+            if (Blind)
+            {
+                return;
+            }
+
             var keysym = (int)X11InputInjector.KeysymFor(rune);
             portal.KeyboardKeysym(keysym, pressed: true);
             portal.KeyboardKeysym(keysym, pressed: false);

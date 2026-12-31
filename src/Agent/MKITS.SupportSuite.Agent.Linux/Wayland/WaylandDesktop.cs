@@ -12,7 +12,7 @@ namespace MKITS.SupportSuite.Agent.Linux.Wayland;
 /// in the desktop's own dialog, frames via PipeWire, input via the portal. Ending the session (or the user revoking
 /// it in the desktop's indicator) stops both.
 /// </summary>
-internal sealed class WaylandDesktop : IDesktopAccess
+internal sealed class WaylandDesktop : ISharedDesktop
 {
     private static readonly TimeSpan FirstFrameTimeout = TimeSpan.FromSeconds(10);
 
@@ -25,12 +25,16 @@ internal sealed class WaylandDesktop : IDesktopAccess
         _connection = connection;
         _session = session;
         _screen = screen;
-        Input = new PortalInputInjector(session);
+        Input = new PortalInputInjector(session, () => screen.Stopped);
     }
 
     public IScreenSource Screen => _screen;
 
     public IInputInjector Input { get; }
+
+    public bool Stopped => _screen.Stopped;
+
+    public bool StoppedByUser => _session.ClosedByDesktop;
 
     /// <summary>Restore token for the next session (only with <c>persist</c>).</summary>
     public string? RestoreToken => _session.RestoreToken;
@@ -53,11 +57,11 @@ internal sealed class WaylandDesktop : IDesktopAccess
         var captures = new List<(PortalStream, PipeWireCapture)>();
         try
         {
-            await connection.ConnectAsync().ConfigureAwait(false);
+            await connection.ConnectAsync().AsTask().WaitAsync(FirstFrameTimeout, cancellationToken).ConfigureAwait(false);
             session = await PortalSession.StartAsync(connection, PortalSession.Service, restoreToken, persist, cancellationToken).ConfigureAwait(false);
             foreach (var stream in session.Streams)
             {
-                var remote = await session.OpenPipeWireRemoteAsync().ConfigureAwait(false);
+                var remote = await session.OpenPipeWireRemoteAsync(cancellationToken).ConfigureAwait(false);
                 var capture = PipeWireCapture.Connect(remote, stream.NodeId)
                     ?? throw new DesktopUnavailableException("NO_PIPEWIRE", "libpipewire-0.3 is not installed.");
                 captures.Add((stream, capture));
@@ -65,8 +69,16 @@ internal sealed class WaylandDesktop : IDesktopAccess
 
             // The first frame proves that the stream works; an unchanged screen may still send nothing for a while.
             var first = captures[0].Item2;
-            _ = await Task.Run(() => first.WaitForFrame(FirstFrameTimeout), cancellationToken).ConfigureAwait(false);
-            return new WaylandDesktop(connection, session, new WaylandScreenSource(captures));
+            _ = await Task.Run(() => first.WaitForFrame(FirstFrameTimeout, cancellationToken), cancellationToken).ConfigureAwait(false);
+            var portal = session;
+            var screen = new WaylandScreenSource(captures, () => portal.Ended);
+            if (screen.Stopped)
+            {
+                screen.Dispose();
+                throw new IOException("The connection to PipeWire was lost at once.");
+            }
+
+            return new WaylandDesktop(connection, session, screen);
         }
         catch (Exception ex)
         {
