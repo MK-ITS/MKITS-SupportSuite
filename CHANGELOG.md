@@ -264,6 +264,10 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   computer.
 - The supporter's left click is a left click also where the user swapped the mouse buttons; the pointer reaches exactly the
   pixel the supporter points at; *Num Lock* and *Pause* work.
+- The computer and its screen stay on while a supporter is connected (and two minutes longer, for a lost connection).
+  Before, a computer went to sleep in the middle of a long installation that the supporter only watched.
+- Administrator mode of an ad-hoc session works in the Windows session of the customer. When the customer worked over Remote
+  Desktop, the supporter saw and controlled the desktop at the physical console instead, possibly another user's.
 
 ### Linux client and agent
 
@@ -287,6 +291,7 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   connects; a user who declined or stopped the sharing is not asked again in that session.
 - Wayland: a supporter's chat messages arrive while the user is still choosing the screen (up to a minute late before), and
   ending the session takes the desktop's dialog away.
+- The computer does not go to sleep or blank its screen while a supporter is connected (GNOME, KDE, Cinnamon, MATE, Xfce).
 
 ### Both installed agents
 

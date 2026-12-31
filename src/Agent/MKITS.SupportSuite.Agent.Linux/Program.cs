@@ -136,9 +136,10 @@ static async Task<AgentSessionResult> RunTerminalSessionAsync(AgentSessionOption
 {
     await using var streamer = new ScreenStreamer(desktop.Screen);
     await using var shells = new ShellHandler(new PtyShellHost());
+    using var awake = new KeepAwakeHandler(SleepInhibitor.HoldSessionAsync);
     await using var session = new AgentSession(
         options, new ClientWebSocketConnector(), ui,
-        [streamer, new InputHandler(desktop.Input, desktop.Screen), new ChatHandler(ui), shells]);
+        [streamer, new InputHandler(desktop.Input, desktop.Screen), new ChatHandler(ui), shells, awake]);
 
     void End(object? sender, ConsoleCancelEventArgs e)
     {

@@ -78,5 +78,23 @@ internal sealed record ElevatedSessionConfig(string Id, string PipeName, int Cli
     /// </summary>
     public bool ClientIsRunning() => StartTimeOf(ClientProcessId) is { } started && started == ClientStartedAt;
 
+    /// <summary>
+    /// The Windows session the client runs in, or <see langword="null"/> if it no longer runs. Not always the console: the
+    /// customer may work over Remote Desktop, while somebody else is logged on at the console.
+    /// </summary>
+    public uint? ClientSession()
+    {
+        try
+        {
+            using var process = Process.GetProcessById(ClientProcessId);
+            var session = (uint)process.SessionId;
+            return ClientIsRunning() ? session : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+        {
+            return null;
+        }
+    }
+
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{Id} (client {ClientProcessId})");
 }

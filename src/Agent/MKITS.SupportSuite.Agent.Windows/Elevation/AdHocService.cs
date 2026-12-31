@@ -12,7 +12,7 @@ namespace MKITS.SupportSuite.Agent.Windows.Elevation;
 
 /// <summary>
 /// The temporary service of an elevated ad-hoc session (<c>--service &lt;id&gt;</c>, LocalSystem). It starts the privileged
-/// helper in the active console session, restarts it when the console session changes, raises Ctrl+Alt+Del on request
+/// helper in the client's session (console or Remote Desktop), starts it again if it fails, raises Ctrl+Alt+Del on request
 /// (SendSAS only works from a service) and removes itself and its files when the session is over: when the helper
 /// reports that the client is gone, or the client process no longer exists. It starts automatically at boot, so one that
 /// a reboot or a crash left behind removes itself then; without a readable configuration it only removes itself.
@@ -53,7 +53,7 @@ internal sealed class AdHocService(string id, ElevatedSessionConfig? config) : S
         }
 
         _worker = Task.Run(() => SuperviseAsync(config, _stopping.Token));
-        _ = Task.Run(() => SasServer.ServeAsync(config.Id, _stopping.Token));
+        _ = Task.Run(() => SasServer.ServeAsync(config.Id, () => config.ClientSession() == Platform.ConsoleSessionLauncher.ActiveSessionId, _stopping.Token));
     }
 
     protected override void OnStop()
@@ -86,7 +86,7 @@ internal sealed class AdHocService(string id, ElevatedSessionConfig? config) : S
         var failures = 0;
         while (!cancellationToken.IsCancellationRequested && config.ClientIsRunning() && failures < 5)
         {
-            using var helper = StartHelperInConsoleSession(config);
+            using var helper = StartHelper(config);
             if (helper is null)
             {
                 failures++;
@@ -100,7 +100,7 @@ internal sealed class AdHocService(string id, ElevatedSessionConfig? config) : S
                 break; // the client ended the elevated session
             }
 
-            failures++; // e.g. console session switched (fast user switching) – start a new helper
+            failures++; // it crashed or refused a connection – start a new helper
         }
 
         if (!cancellationToken.IsCancellationRequested)
@@ -109,10 +109,14 @@ internal sealed class AdHocService(string id, ElevatedSessionConfig? config) : S
         }
     }
 
-
-    /// <summary>Starts <c>--helper</c> as SYSTEM on the interactive desktop of the console session.</summary>
-    private static Process? StartHelperInConsoleSession(ElevatedSessionConfig config) =>
-        Platform.ConsoleSessionLauncher.Start(ElevatedSessionConfig.ExecutableFor(config.Id), $"--helper {config.Id}")?.Process;
+    /// <summary>
+    /// Starts <c>--helper</c> as SYSTEM on the interactive desktop of the session the customer agreed in. In the console
+    /// session, the supporter of a Remote Desktop user saw and controlled the desktop of whoever is logged on there.
+    /// </summary>
+    private static Process? StartHelper(ElevatedSessionConfig config) =>
+        config.ClientSession() is { } session
+            ? Platform.ConsoleSessionLauncher.StartIn(session, ElevatedSessionConfig.ExecutableFor(config.Id), $"--helper {config.Id}")
+            : null;
 
     /// <summary>Marks the service for deletion and removes the copied files (the running EXE is deleted at the next reboot).</summary>
     private void Uninstall()
@@ -155,7 +159,10 @@ internal sealed class AdHocService(string id, ElevatedSessionConfig? config) : S
 /// <summary>Raises Ctrl+Alt+Del for a helper (SendSAS only works from a LocalSystem service). The pipe is SYSTEM-only.</summary>
 internal static class SasServer
 {
-    public static async Task ServeAsync(string id, CancellationToken cancellationToken)
+    /// <param name="id">The helper's id.</param>
+    /// <param name="allowed">Whether the helper works at the console: Ctrl+Alt+Del of a service arrives there.</param>
+    /// <param name="cancellationToken">Ends it.</param>
+    public static async Task ServeAsync(string id, Func<bool> allowed, CancellationToken cancellationToken)
     {
         var security = new PipeSecurity();
         security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
@@ -167,7 +174,7 @@ internal static class SasServer
                     PipeOptions.Asynchronous, 0, 0, security);
                 await pipe.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
                 var buffer = new byte[1];
-                if (await pipe.ReadAsync(buffer, cancellationToken).ConfigureAwait(false) == 1)
+                if (await pipe.ReadAsync(buffer, cancellationToken).ConfigureAwait(false) == 1 && allowed())
                 {
                     SendSAS(false);
                 }

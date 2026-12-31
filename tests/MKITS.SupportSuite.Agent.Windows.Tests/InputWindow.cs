@@ -58,11 +58,30 @@ internal sealed class InputWindow : IAsyncDisposable
         // A click makes it the active window, whatever had the focus before.
         var center = window._form.Invoke(() => window._text.PointToScreen(new Point(window._text.Width / 2, window._text.Height / 2)));
         var injector = new SendInputInjector();
-        injector.MovePointer(center.X, center.Y);
-        injector.SetButton(PointerButtons.Left, down: true);
-        injector.SetButton(PointerButtons.Left, down: false);
-        await window.WaitForClickAsync();
-        return window;
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            window._form.Invoke(() =>
+            {
+                window._form.BringToFront();
+                window._form.Activate();
+            });
+            injector.MovePointer(center.X, center.Y);
+            injector.SetButton(PointerButtons.Left, down: true);
+            injector.SetButton(PointerButtons.Left, down: false);
+            await Task.Delay(300 * (attempt + 1)); // something of the machine itself may cover it for a moment
+            if (window._clicks.Reader.TryRead(out _))
+            {
+                while (window._clicks.Reader.TryRead(out _))
+                {
+                    // late ones of earlier attempts
+                }
+
+                return window;
+            }
+        }
+
+        await window.DisposeAsync();
+        throw new InvalidOperationException("The window gets no input on this machine.");
     }
 
     public async Task<Keys> WaitForKeyAsync() => await _keys.Reader.ReadAsync().AsTask().WaitAsync(Limit);

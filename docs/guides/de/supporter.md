@@ -49,11 +49,15 @@ Computer nur ein Bild pro Sekunde (das schont die Verbindung des Kunden); im Vor
 voller Bildrate weiter. Eine Sitzung endet nach der maximalen Dauer des Servers (8 Stunden, sofern Ihr Administrator
 nichts anderes eingestellt hat); der Viewer warnt 15, 5 und 1 Minute vorher im Chat.
 
+Der Computer des Kunden geht nicht von selbst in den Ruhezustand, solange Sie verbunden sind. Sein Benutzer kann ihn
+weiterhin sperren oder in den Ruhezustand versetzen, und eine von der Firma vorgeschriebene Sperre greift weiterhin.
+
 ### Administratorrechte
 
 - **Ad-hoc-Sitzungen (Windows):** Der Kunde klickt in seinem Fenster auf **Mit Administratorrechten neu starten** und
   bestätigt die Windows-Abfrage (UAC). Dann sehen und bedienen Sie auch Sicherheitsabfragen, den Sperrbildschirm und
-  Strg+Alt+Entf, und das *Admin-Terminal* funktioniert. Der Modus endet mit der Sitzung.
+  Strg+Alt+Entf, und das *Admin-Terminal* funktioniert. Der Modus endet mit der Sitzung. Arbeitet der Kunde per
+  Remotedesktop, sehen Sie seine Remotedesktop-Sitzung; *Strg+Alt+Entf* wirkt nur direkt am Computer.
 - **Installierte Geräte:** Das *Admin-Terminal* braucht die Berechtigung **Admin-Shell (SYSTEM/root)** für die Gruppe
   des Geräts (vergibt Ihr Admin). Ohne sie wird die Anfrage abgelehnt – Sie bekommen nie unbemerkt eine schwächere
   Shell.

@@ -102,8 +102,9 @@ internal static class AgentService
             await using var shells = new ShellHandler(pty, elevatedHost: pty, hostIsAdmin: true);
             var serviceDesktop = new SwitchableHandler(() => !bridge.ForwardsDesktop, streamer, new InputHandler(desktop, desktop));
             bridge.DesktopForwardingChanged += (_, _) => _ = serviceDesktop.RefreshAsync(stopping.Token); // log-on to Wayland, user switch
+            using var awake = new KeepAwakeHandler(SleepInhibitor.HoldSystemAsync); // the session window asks the user's desktop
             await using var agent = new DeviceAgent(
-                options, new ClientWebSocketConnector(), store, bridge, [serviceDesktop, bridge, shells]);
+                options, new ClientWebSocketConnector(), store, bridge, [serviceDesktop, bridge, shells, awake]);
             bridge.EndSessionRequested += (_, _) => _ = agent.EndSessionAsync();
             _ = AgentUpdater.RunAsync(server, agent, stopping.Token);
             using var network = NetworkWatch.Subscribe(agent.NetworkChanged); // back online: reconnect now, not after up to a minute

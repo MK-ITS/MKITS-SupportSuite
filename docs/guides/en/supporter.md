@@ -47,11 +47,15 @@ sends only one picture a second (it saves the customer's connection); back in fr
 A session ends at the server's maximum duration (8 hours unless your administrator changed it); the viewer warns in
 the chat 15, 5 and 1 minutes before.
 
+The customer's computer does not go to sleep by itself while you are connected; its user can still lock it or put it to
+sleep, and a lock required by the company's policy still comes.
+
 ### Administrator rights
 
 - **Ad-hoc sessions (Windows):** the customer can click **Restart with administrator rights** in their window and
   confirm the Windows prompt (UAC). Then you also see and use security prompts, the lock screen and Ctrl+Alt+Del, and
-  the *Admin terminal* works. The mode ends with the session.
+  the *Admin terminal* works. The mode ends with the session. If the customer works over Remote Desktop, you see their
+  Remote Desktop session; *Ctrl+Alt+Del* works only at the computer itself.
 - **Installed devices:** the *Admin terminal* needs the permission **Admin shell** for the device's group (your admin
   grants it). Without it the request is refused – you never get a weaker shell instead without noticing.
 

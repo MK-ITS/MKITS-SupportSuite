@@ -106,9 +106,10 @@ internal sealed class AgentService : ServiceBase
             await using var bridge = new UserSessionBridge(new UserSessionConnector(), new ServiceUserInterface(helper));
             await using var router = new ElevatedShellRouter(bridge, new ShellHandler(host: null, elevatedHost: new ConPtyShellHost()));
             await using var streamer = new ScreenStreamer(helper);
+            using var awake = new KeepAwakeHandler(PowerRequest.HoldAsync); // also with nobody logged on
             await using var agent = new DeviceAgent(
                 options, new ClientWebSocketConnector(), store, bridge,
-                [streamer, new InputHandler(helper, helper), router]);
+                [streamer, new InputHandler(helper, helper), router, awake]);
             bridge.EndSessionRequested += (_, _) => _ = agent.EndSessionAsync();
             _ = AgentUpdater.RunAsync(server, agent, cancellationToken);
             using var network = NetworkWatch.Subscribe(agent.NetworkChanged); // back online: reconnect now, not after up to a minute
