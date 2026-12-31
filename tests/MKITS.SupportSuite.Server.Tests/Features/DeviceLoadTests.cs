@@ -129,8 +129,13 @@ public sealed class DeviceLoadTests : IDisposable
             var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             var device = new Device
             {
-                Id = Guid.NewGuid(), GroupId = group.Id, Name = $"PC-{i:0000}", Platform = "windows", PublicKey = key.ExportSubjectPublicKeyInfo(),
-                Status = DeviceStatus.Active, EnrolledAt = now,
+                Id = Guid.NewGuid(),
+                GroupId = group.Id,
+                Name = $"PC-{i:0000}",
+                Platform = "windows",
+                PublicKey = key.ExportSubjectPublicKeyInfo(),
+                Status = DeviceStatus.Active,
+                EnrolledAt = now,
             };
             db.Devices.Add(device);
             devices.Add((device.Id, key));
