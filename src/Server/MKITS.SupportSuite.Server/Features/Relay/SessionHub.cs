@@ -192,18 +192,18 @@ public sealed partial class SessionHub : IDisposable
             return false;
         }
 
-        // Read now, not when the device connected, which may be weeks ago: an Admin who changed the group's consent policy
-        // expects it to apply from the next session on.
-        if (await _deviceService.GetFactsAsync(deviceId, cancellationToken).ConfigureAwait(false) is not { Status: DeviceStatus.Active } current)
-        {
-            return false;
-        }
-
         await _deviceSessionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (!_devices.TryGetValue(deviceId, out var device) || FindDeviceSession(deviceId) is not null
                 || (facts.Recorded && !device.Capabilities.Contains(RecordingSetup.Capability)))
+            {
+                return false;
+            }
+
+            // Read now, not when the device connected, which may be weeks ago: an Admin who changed the group's consent
+            // policy expects it to apply from the next session on. Inside the gate, which may have taken a while.
+            if (await _deviceService.GetFactsAsync(deviceId, cancellationToken).ConfigureAwait(false) is not { Status: DeviceStatus.Active } current)
             {
                 return false;
             }

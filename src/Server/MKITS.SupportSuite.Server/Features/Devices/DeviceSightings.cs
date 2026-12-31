@@ -83,9 +83,9 @@ public sealed class DeviceSightings(IDbContextFactory<MkitsDbContext> dbFactory)
 
     private sealed record Sighting(DateTimeOffset At, string? Ip, string? OsName, string? OsVersion, string? AgentVersion)
     {
-        /// <summary>This sighting, filled up with what only the earlier one knew.</summary>
+        /// <summary>This sighting, filled up with what only the earlier one knew. The time never goes back.</summary>
         public Sighting Over(Sighting earlier) => new(
-            At, Ip ?? earlier.Ip, OsName ?? earlier.OsName, OsVersion ?? earlier.OsVersion, AgentVersion ?? earlier.AgentVersion);
+            At > earlier.At ? At : earlier.At, Ip ?? earlier.Ip, OsName ?? earlier.OsName, OsVersion ?? earlier.OsVersion, AgentVersion ?? earlier.AgentVersion);
     }
 }
 

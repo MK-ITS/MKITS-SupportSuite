@@ -339,6 +339,7 @@ public sealed class DeviceServiceTests : IDisposable
         _time.Advance(TimeSpan.FromHours(3));
 
         _service.MarkSeen(deviceId); // the end of the connection: neither address nor version
+        _sightings.Add(deviceId, _time.GetUtcNow() - TimeSpan.FromMinutes(1)); // arrives late: the time does not go back
         await _sightings.StoreAsync();
 
         var device = Assert.Single(await _service.ListDevicesAsync(_admin, isAdmin: true));
