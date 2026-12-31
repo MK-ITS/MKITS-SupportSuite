@@ -43,6 +43,10 @@ Passwörtern.
 - [ ] *Mit Administratorrechten neu starten*: Windows fragt (UAC); danach sind UAC-Abfragen und Strg+Alt+Entf sichtbar
   und bedienbar, der Sperrbildschirm (Win+L) ist sichtbar und lässt sich entsperren, und das *Admin-Terminal* läuft als
   SYSTEM (`whoami`).
+- [ ] Ohne Administratorrechte eine UAC-Abfrage öffnen oder den Computer sperren (Win+L): Nach einigen Sekunden meldet
+  der Viewer, dass es kein Bild gibt; danach kommt das Bild von selbst wieder, auf demselben Monitor.
+- [ ] Die Auflösung ändern sowie einen zweiten Monitor ab- und wieder anstecken, mit und ohne Administratorrechte: Bild
+  und Monitorliste folgen innerhalb weniger Sekunden.
 - [ ] Nach einer Sitzung mit Administratorrechten zeigt `sc query type= service state= all | findstr MKITSSupport-`
   nichts an; dann eine weitere solche Sitzung starten, den Computer aus dem *Admin-Terminal* neu starten
   (`shutdown /r /t 0`) und nach dem Neustart erneut prüfen – der temporäre Dienst hat sich selbst entfernt.

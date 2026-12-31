@@ -37,6 +37,10 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
 - [ ] *Terminal* (PowerShell) with the rights of the logged-on user.
 - [ ] *Restart with administrator rights*: Windows asks (UAC); afterwards UAC prompts and Ctrl+Alt+Del can be seen and
   used, the lock screen (Win+L) can be seen and unlocked, and the *Admin terminal* runs as SYSTEM (`whoami`).
+- [ ] Without administrator rights, open a UAC prompt or lock the computer (Win+L): after a few seconds the viewer says
+  that there is no picture; afterwards the picture comes back by itself, on the same monitor.
+- [ ] Change the resolution, and unplug and plug in a second monitor, with and without administrator rights: the picture
+  and the monitor list follow within a few seconds.
 - [ ] After an elevated session `sc query type= service state= all | findstr MKITSSupport-` shows nothing; then start
   another elevated session, restart the computer from the *Admin terminal* (`shutdown /r /t 0`) and check again after
   the reboot – the temporary service has removed itself.

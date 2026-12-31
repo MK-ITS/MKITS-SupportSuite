@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using MKITS.SupportSuite.Agent.Windows.Permanent;
 using static MKITS.SupportSuite.Agent.Windows.Native.ServiceNative;
 
 namespace MKITS.SupportSuite.Agent.Windows.Elevation;
@@ -9,13 +10,18 @@ namespace MKITS.SupportSuite.Agent.Windows.Elevation;
 /// One thread that owns no windows, so it may switch desktops (<c>SetThreadDesktop</c>) to follow the input desktop
 /// (Default ↔ Winlogon) before every capture or injection.
 /// </summary>
+/// <remarks>
+/// It must stay in the multithreaded apartment: COM gives an STA thread a hidden window with the first capture, and from
+/// then on Windows refuses to switch its desktop – UAC prompts and the lock screen were never shown.
+/// </remarks>
 internal sealed class DesktopThread : IDisposable
 {
     private readonly System.Collections.Concurrent.BlockingCollection<Action> _work = [];
     private readonly Thread _thread;
     private nint _desktop;
+    private bool _refusalLogged;
 
-    public DesktopThread(ApartmentState apartment = ApartmentState.STA)
+    public DesktopThread()
     {
         _thread = new Thread(() =>
         {
@@ -25,7 +31,7 @@ internal sealed class DesktopThread : IDisposable
             }
         })
         { IsBackground = true, Name = "MKITS desktop" };
-        _thread.SetApartmentState(apartment);
+        _thread.SetApartmentState(ApartmentState.MTA);
         _thread.Start();
     }
 
@@ -50,9 +56,10 @@ internal sealed class DesktopThread : IDisposable
     public void FollowInputDesktop()
     {
         var desktop = OpenInputDesktop(0, false, MaximumAllowed);
-        if (desktop != 0)
+        if (desktop != 0 && !SwitchTo(desktop) && !_refusalLogged)
         {
-            _ = SwitchTo(desktop);
+            _refusalLogged = true;
+            AgentLog.Write("Windows refuses to switch the helper's desktop: UAC prompts and the lock screen cannot be shown");
         }
     }
 

@@ -83,7 +83,7 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_ClipboardReceived" xml:space="preserve"><value>The customer's clipboard arrived; “Copy customer clipboard” puts it into yours.</value></data>
   <data name="Viewer_ClipboardTooLarge" xml:space="preserve"><value>The clipboard is too large to send.</value></data>
   <data name="Viewer_NotConnected" xml:space="preserve"><value>Not connected to the customer’s computer yet – try again once the connection is up.</value></data>
-  <data name="Viewer_NoScreen" xml:space="preserve"><value>Connected, but there is no picture right now. A Windows security prompt (UAC) or the lock screen may be open, or the customer has not shared the screen yet.</value></data>
+  <data name="Viewer_NoScreen" xml:space="preserve"><value>Connected, but the customer’s computer offers no picture right now. Perhaps a Windows security prompt (UAC) or the lock screen is open, or the customer still has to share the screen.</value></data>
   <data name="Viewer_ClipboardEmpty" xml:space="preserve"><value>Your clipboard holds no text – copy some text first.</value></data>
   <data name="Viewer_ClipboardType" xml:space="preserve"><value>Type clipboard</value></data>
   <data name="Viewer_ClipboardTypeHint" xml:space="preserve"><value>Types your clipboard text on the remote computer key by key – for login screens and administrator prompts, where pasting does not work.</value></data>

@@ -33,7 +33,7 @@ internal sealed class OnDemandHelper : IScreenSource, IInputInjector, IDisposabl
     private readonly TimeSpan _startWait;
     private Running? _running;
     private Task<Running?>? _starting;
-    private DateTime _waitUntil;
+    private long _waitUntil; // Environment.TickCount64: a corrected clock must not make callers wait longer
     private DateTime _lastFailure = DateTime.MinValue;
     private bool _disposed;
 
@@ -115,7 +115,7 @@ internal sealed class OnDemandHelper : IScreenSource, IInputInjector, IDisposabl
     private HelperClient? Helper()
     {
         Task<Running?> starting;
-        TimeSpan wait;
+        long wait;
         lock (_gate)
         {
             Adopt();
@@ -140,16 +140,16 @@ internal sealed class OnDemandHelper : IScreenSource, IInputInjector, IDisposabl
                 }
 
                 _starting = Task.Run(Start);
-                _waitUntil = DateTime.UtcNow + _startWait;
+                _waitUntil = Environment.TickCount64 + (long)_startWait.TotalMilliseconds;
             }
 
             starting = _starting;
-            wait = _waitUntil - DateTime.UtcNow;
+            wait = _waitUntil - Environment.TickCount64;
         }
 
-        if (wait > TimeSpan.Zero)
+        if (wait > 0)
         {
-            _ = starting.Wait(wait);
+            _ = starting.Wait((int)wait);
         }
 
         lock (_gate)

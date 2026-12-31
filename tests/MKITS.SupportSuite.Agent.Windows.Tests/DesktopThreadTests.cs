@@ -14,15 +14,13 @@ public sealed class DesktopThreadTests
     /// Windows refuses to move a thread to another desktop once it owns a window or a hook – also a hidden one that a
     /// library created. The helper would then stay on the normal desktop and see neither UAC prompts nor the lock screen.
     /// </summary>
-    [Theory]
-    [InlineData(ApartmentState.STA)]
-    [InlineData(ApartmentState.MTA)]
-    public async Task AfterCapturingAndEncoding_TheThreadCanStillSwitchDesktops(ApartmentState apartment)
+    [Fact]
+    public async Task SwitchTo_AfterCapturingAndEncoding_StillWorks()
     {
         var other = CreateDesktop($"mkits-test-{Guid.NewGuid():N}", 0, 0, 0, GenericAll, 0);
         Assert.True(other != 0, $"CreateDesktop failed: {Marshal.GetLastPInvokeError()}");
         using var screen = new DesktopScreenSource();
-        using var thread = new DesktopThread(apartment);
+        using var thread = new DesktopThread();
 
         var captured = await thread.InvokeAsync(() =>
         {
@@ -37,13 +35,9 @@ public sealed class DesktopThreadTests
 
             return screen.GetMonitors().Count;
         });
-        var (switched, error) = await thread.InvokeAsync(() =>
-        {
-            var ok = thread.SwitchTo(other);
-            return (ok, Marshal.GetLastPInvokeError());
-        });
+        var switched = await thread.InvokeAsync(() => thread.SwitchTo(other));
 
-        Assert.True(switched, $"SetThreadDesktop failed with {error} after capturing {captured} monitor(s)");
+        Assert.True(switched, $"SetThreadDesktop failed after capturing {captured} monitor(s)");
     }
 
     private const uint GenericAll = 0x10000000;
