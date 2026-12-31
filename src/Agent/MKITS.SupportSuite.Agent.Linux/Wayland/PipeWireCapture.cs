@@ -64,7 +64,7 @@ internal sealed unsafe class PipeWireCapture : IDisposable
     /// <summary>
     /// The stream is over: it failed, or the connection to PipeWire is gone (reported as "unconnected", not as an error).
     /// There is no picture any more – the last one would look like a screen on which nothing happens. A compositor that
-    /// only takes its source away reports nothing here; the portal does (<see cref="PortalSession.ClosedByDesktop"/>).
+    /// only takes its source away reports nothing here; the portal does (<see cref="PortalSession.Ended"/>).
     /// </summary>
     public bool Stopped => Volatile.Read(ref _stopped);
 

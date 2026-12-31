@@ -4,6 +4,7 @@
 using System.Runtime.InteropServices;
 using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Linux.Wayland;
+using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Linux.Tests;
 

@@ -77,10 +77,13 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
     public uint Devices { get; }
 
     /// <summary>
-    /// The desktop ended the session: the user stopped the sharing in the desktop's indicator, or the portal went away.
-    /// PipeWire says nothing about it, and the last picture would stay.
+    /// The desktop closed the session, normally because the user stopped the sharing in its indicator. PipeWire says
+    /// nothing about it, and the last picture would stay.
     /// </summary>
-    public bool ClosedByDesktop => _watch.Closed;
+    public bool ClosedByDesktop => _watch.ClosedByDesktop;
+
+    /// <summary>The session is over: <see cref="ClosedByDesktop"/>, or the portal or the session bus went away (a crash).</summary>
+    public bool Ended => _watch.ClosedByDesktop || _watch.Lost;
 
     /// <summary>Lets a later session start without the dialog (only when persistence was requested and granted).</summary>
     public string? RestoreToken { get; }
@@ -115,7 +118,7 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
         var watch = new SessionWatch();
         try
         {
-            await watch.StartAsync(connection, session).WaitAsync(CallTimeout, cancellationToken).ConfigureAwait(false);
+            await watch.StartAsync(connection, destination, session).WaitAsync(CallTimeout, cancellationToken).ConfigureAwait(false);
             await RequestAsync(connection, destination, RemoteDesktopInterface, "SelectDevices", session, "o",
                 (ref MessageWriter w, string token) =>
                 {
@@ -380,7 +383,7 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
 
     private void Notify(string method, string signature, ArgumentWriter arguments)
     {
-        if (Volatile.Read(ref _closed) != 0 || ClosedByDesktop)
+        if (Volatile.Read(ref _closed) != 0 || Ended)
         {
             return;
         }
@@ -422,22 +425,64 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
         writer.WriteVariant(value);
     }
 
-    /// <summary>Notices the portal's <c>Closed</c> signal; subscribed before the session starts, so it cannot be missed.</summary>
+    /// <summary>
+    /// Notices the end of the session: the portal's <c>Closed</c> signal, the portal leaving the bus (a crash sends no
+    /// signal), or the loss of the bus itself. Subscribed before the session starts, so nothing can be missed.
+    /// </summary>
     private sealed class SessionWatch : IDisposable
     {
-        private IDisposable? _match;
-        private bool _closed;
+        private IDisposable? _closedMatch;
+        private IDisposable? _ownerMatch;
+        private bool _closedByDesktop;
+        private bool _lost;
 
-        public bool Closed => Volatile.Read(ref _closed);
+        public bool ClosedByDesktop => Volatile.Read(ref _closedByDesktop);
 
-        public async Task StartAsync(Connection connection, string session) => _match = await connection.AddMatchAsync<bool>(
-            new MatchRule { Type = MessageType.Signal, Interface = SessionInterface, Member = "Closed", Path = session },
-            static (Message _, object? _) => true,
-            (Exception? _, bool _, object? _, object? _) => Volatile.Write(ref _closed, true), // also with an error: the session bus is gone
-            ObserverFlags.None,
-            emitOnCapturedContext: false).ConfigureAwait(false);
+        public bool Lost => Volatile.Read(ref _lost);
 
-        public void Dispose() => _match?.Dispose();
+        public async Task StartAsync(Connection connection, string destination, string session)
+        {
+            _closedMatch = await connection.AddMatchAsync<bool>(
+                new MatchRule { Type = MessageType.Signal, Interface = SessionInterface, Member = "Closed", Path = session },
+                static (Message _, object? _) => true,
+                (Exception? error, bool _, object? _, object? _) =>
+                {
+                    if (error is null)
+                    {
+                        Volatile.Write(ref _closedByDesktop, true);
+                    }
+                    else
+                    {
+                        Volatile.Write(ref _lost, true);
+                    }
+                },
+                ObserverFlags.None,
+                emitOnCapturedContext: false).ConfigureAwait(false);
+            _ownerMatch = await connection.AddMatchAsync<string>(
+                new MatchRule { Type = MessageType.Signal, Interface = "org.freedesktop.DBus", Member = "NameOwnerChanged", Arg0 = destination },
+                static (Message message, object? _) =>
+                {
+                    var reader = message.GetBodyReader();
+                    _ = reader.ReadString(); // the name
+                    _ = reader.ReadString(); // its owner before
+                    return reader.ReadString();
+                },
+                (Exception? error, string owner, object? _, object? _) =>
+                {
+                    if (error is not null || owner.Length == 0)
+                    {
+                        Volatile.Write(ref _lost, true);
+                    }
+                },
+                ObserverFlags.None,
+                emitOnCapturedContext: false).ConfigureAwait(false);
+        }
+
+        public void Dispose()
+        {
+            _closedMatch?.Dispose();
+            _ownerMatch?.Dispose();
+        }
     }
 
     private static string NewToken() => "mkits" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));

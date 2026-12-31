@@ -257,7 +257,6 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         if (status != SessionStatus.Active)
         {
             _noScreen = false; // announced anew with the next keys
-            _screen.IsVisible = true;
             _streaming = false; // keys are gone; streaming starts again after the next key exchange
             _securityCode.IsVisible = false;
         }
@@ -520,7 +519,13 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         {
             _noScreen = monitors.Count == 0;
             _status.Text = Ui.Get(_noScreen ? "Viewer_NoScreen" : "Viewer_Status_ACTIVE");
-            _screen.IsVisible = !_noScreen; // the last picture would look like a screen on which nothing happens
+            if (_noScreen)
+            {
+                // The last picture would look like a screen on which nothing happens.
+                _screen.Source = null;
+                _frame?.Dispose();
+                _frame = null;
+            }
         }
     }
 

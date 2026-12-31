@@ -79,11 +79,12 @@ public sealed class PortalTests(PipeWireFixture bus) : IClassFixture<PipeWireFix
     {
         await using var session = await PortalSession.StartAsync(_client!, _portalConnection!.UniqueName!, null, persist: false, CancellationToken.None)
             .WaitAsync(Timeout);
-        Assert.False(session.ClosedByDesktop);
+        Assert.False(session.Ended);
 
         _portal!.CloseSession(_client!.UniqueName!);
 
-        await Eventually(() => session.ClosedByDesktop);
+        await Eventually(() => session.Ended);
+        Assert.True(session.ClosedByDesktop);
         session.KeyboardKeycode(30, pressed: true);
         using (await session.OpenPipeWireRemoteAsync().WaitAsync(Timeout))
         {
@@ -91,6 +92,18 @@ public sealed class PortalTests(PipeWireFixture bus) : IClassFixture<PipeWireFix
         }
 
         Assert.Empty(_portal.Input);
+    }
+
+    [Fact]
+    public async Task PortalCrashes_EndsTheSession_ButIsNoDecisionOfTheUser()
+    {
+        await using var session = await PortalSession.StartAsync(_client!, _portalConnection!.UniqueName!, null, persist: false, CancellationToken.None)
+            .WaitAsync(Timeout);
+
+        _portalConnection.Dispose(); // no "Closed" signal
+
+        await Eventually(() => session.Ended);
+        Assert.False(session.ClosedByDesktop); // the desktop may be opened again
     }
 
     [Fact]

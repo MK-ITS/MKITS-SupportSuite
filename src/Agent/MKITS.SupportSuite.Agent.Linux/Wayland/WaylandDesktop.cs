@@ -71,7 +71,7 @@ internal sealed class WaylandDesktop : ISharedDesktop
             var first = captures[0].Item2;
             _ = await Task.Run(() => first.WaitForFrame(FirstFrameTimeout, cancellationToken), cancellationToken).ConfigureAwait(false);
             var portal = session;
-            var screen = new WaylandScreenSource(captures, () => portal.ClosedByDesktop);
+            var screen = new WaylandScreenSource(captures, () => portal.Ended);
             if (screen.Stopped)
             {
                 screen.Dispose();
