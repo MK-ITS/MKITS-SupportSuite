@@ -41,18 +41,16 @@ internal sealed class PtyShellProcess : IShellProcess
 {
     private const string SetSid = "/usr/bin/setsid";
 
-    private readonly int _master;
+    private readonly PtyMaster _master;
     private readonly int _pid;
-    private readonly FileStream _stream;
     private readonly TaskCompletionSource<int> _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _disposed;
 
     private PtyShellProcess(int master, int pid)
     {
-        _master = master;
+        _master = new PtyMaster(master);
         _pid = pid;
-        _stream = new FileStream(new SafeFileHandle(master, ownsHandle: true), FileAccess.ReadWrite, bufferSize: 0);
-        Output = new PtyOutputStream(_stream);
+        Output = new PtyOutputStream(_master);
         var waiter = new Thread(Wait) { IsBackground = true, Name = "MKITS shell wait" };
         waiter.Start();
     }
@@ -68,7 +66,11 @@ internal sealed class PtyShellProcess : IShellProcess
             throw new ArgumentException("The umask must be three octal digits.", nameof(umask));
         }
 
-        var master = LibcNative.PosixOpenPt(LibcNative.ReadWrite | LibcNative.NoControllingTerminal);
+        // Close-on-exec: without it, every program started later inherits the master side – for the service that includes
+        // the session window, which runs as the logged-on user and could then type into a root shell. Non-blocking: a
+        // read or write that waits for ever could not be stopped (see PtyMaster).
+        var master = LibcNative.PosixOpenPt(
+            LibcNative.ReadWrite | LibcNative.NoControllingTerminal | LibcNative.CloseOnExec | LibcNative.NonBlocking);
         if (master < 0)
         {
             throw new IOException($"Cannot create a pseudo terminal ({Marshal.GetLastPInvokeError()}).");
@@ -117,13 +119,10 @@ internal sealed class PtyShellProcess : IShellProcess
         }
     }
 
-    public async Task WriteAsync(ReadOnlyMemory<byte> input, CancellationToken cancellationToken)
-    {
-        await _stream.WriteAsync(input, cancellationToken).ConfigureAwait(false);
-        await _stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-    }
+    public Task WriteAsync(ReadOnlyMemory<byte> input, CancellationToken cancellationToken) =>
+        Task.Run(() => _master.Write(input.Span, cancellationToken), cancellationToken);
 
-    public void Resize(int columns, int rows) => Resize(_master, columns, rows);
+    public void Resize(int columns, int rows) => _master.Use(fd => Resize(fd, columns, rows));
 
     public async ValueTask DisposeAsync()
     {
@@ -141,7 +140,7 @@ internal sealed class PtyShellProcess : IShellProcess
             }
         }
 
-        await _stream.DisposeAsync().ConfigureAwait(false);
+        _master.Dispose(); // the kernel hangs up on whatever still runs in this terminal
     }
 
     private static void Resize(int master, int columns, int rows)
@@ -214,8 +213,122 @@ internal sealed class PtyShellProcess : IShellProcess
         _exited.TrySetResult((status & 0x7F) == 0 ? (status >> 8) & 0xFF : 128 + (status & 0x7F));
     }
 
-    /// <summary>Reading the master after the shell exited fails with EIO; that is the normal end of output.</summary>
-    private sealed class PtyOutputStream(FileStream inner) : Stream
+    /// <summary>
+    /// The master side. Reads and writes wait in short steps and stop when it is disposed: a program that the shell left
+    /// in the background keeps the terminal open, and a plain read would then never return.
+    /// </summary>
+    private sealed class PtyMaster(int fd) : IDisposable
+    {
+        private const int StepMilliseconds = 200;
+
+        private readonly SafeFileHandle _handle = new(fd, ownsHandle: true);
+        private volatile bool _disposed;
+
+        /// <summary>0 at the end of the output (after the last program has gone, reading fails with EIO).</summary>
+        public unsafe int Read(Span<byte> buffer, CancellationToken cancellationToken)
+        {
+            var count = 0;
+            fixed (byte* start = buffer)
+            {
+                var target = start;
+                var length = buffer.Length;
+                Use(master =>
+                {
+                    while (WaitFor(master, LibcNative.PollIn, cancellationToken))
+                    {
+                        var read = LibcNative.Read(master, target, (nuint)length);
+                        if (read >= 0 || !IsTemporary())
+                        {
+                            count = (int)Math.Max(read, 0);
+                            return;
+                        }
+                    }
+                });
+            }
+
+            return count;
+        }
+
+        /// <exception cref="IOException">The shell has gone.</exception>
+        public unsafe void Write(ReadOnlySpan<byte> data, CancellationToken cancellationToken)
+        {
+            var written = 0;
+            fixed (byte* start = data)
+            {
+                var source = start;
+                var length = data.Length;
+                Use(master =>
+                {
+                    while (written < length && WaitFor(master, LibcNative.PollOut, cancellationToken))
+                    {
+                        var count = LibcNative.Write(master, source + written, (nuint)(length - written));
+                        if (count > 0)
+                        {
+                            written += (int)count;
+                        }
+                        else if (count < 0 && !IsTemporary())
+                        {
+                            return;
+                        }
+                    }
+                });
+            }
+
+            if (written < data.Length)
+            {
+                throw new IOException("The shell does not take input any more.");
+            }
+        }
+
+        /// <summary>Nothing happens after disposal; the number may belong to another file by then.</summary>
+        public void Use(Action<int> action)
+        {
+            var added = false;
+            try
+            {
+                _handle.DangerousAddRef(ref added);
+                action((int)_handle.DangerousGetHandle());
+            }
+            catch (ObjectDisposedException)
+            {
+                // ended meanwhile
+            }
+            finally
+            {
+                if (added)
+                {
+                    _handle.DangerousRelease();
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            _disposed = true;
+            _handle.Dispose(); // closed once the last read or write has left, at most one step later
+        }
+
+        private static bool IsTemporary() => Marshal.GetLastPInvokeError() is LibcNative.ErrorTryAgain or LibcNative.ErrorInterrupted;
+
+        /// <summary><c>false</c> once it is disposed, or for writing when no program is left in the terminal.</summary>
+        private bool WaitFor(int master, short events, CancellationToken cancellationToken)
+        {
+            while (!_disposed)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var poll = new LibcNative.PollFd { Fd = master, Events = events };
+                if (LibcNative.Poll(ref poll, 1, StepMilliseconds) > 0)
+                {
+                    // Hung up: reading still delivers what is left and then says so, writing would be tried for ever.
+                    return (poll.ReceivedEvents & events) != 0 || events == LibcNative.PollIn;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    private sealed class PtyOutputStream(PtyMaster master) : Stream
     {
         public override bool CanRead => true;
 
@@ -231,19 +344,10 @@ internal sealed class PtyShellProcess : IShellProcess
             set => throw new NotSupportedException();
         }
 
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            try
-            {
-                return await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-            }
-            catch (IOException)
-            {
-                return 0;
-            }
-        }
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            new(Task.Run(() => master.Read(buffer.Span, cancellationToken), cancellationToken));
 
-        public override int Read(byte[] buffer, int offset, int count) => ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+        public override int Read(byte[] buffer, int offset, int count) => master.Read(buffer.AsSpan(offset, count), CancellationToken.None);
 
         public override void Flush()
         {

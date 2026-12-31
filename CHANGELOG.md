@@ -275,6 +275,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   Linux). A text from the supporter is tried again while the clipboard is in use.
 - Files: a disk without enough space is noticed before the first byte is sent, and both sides say so. Long names in
   scripts such as Chinese or Cyrillic can be stored on Linux.
+- Terminals: resizing a terminal whose shell just ended no longer risks a crash; PowerShell and cmd are started from the
+  system folder only, never from the folder the client runs in (Downloads). They also open while the user's folder is not
+  available (network folder offline).
 
 ### Linux client and agent
 
@@ -299,6 +302,11 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - Wayland: a supporter's chat messages arrive while the user is still choosing the screen (up to a minute late before), and
   ending the session takes the desktop's dialog away.
 - The computer does not go to sleep or blank its screen while a supporter is connected (GNOME, KDE, Cinnamon, MATE, Xfce).
+- Installed agent: the session window no longer inherits the access to open root terminals. With it, the logged-on user
+  could have typed into an admin terminal that a supporter had open.
+- Terminals (Windows and Linux): a program that does not read its input – a large paste into a running command – no longer
+  stops mouse, screen and everything else of the session. Closing a terminal does not hold them up either, and a terminal
+  ends with its shell even if that left a program in the background.
 
 ### Both installed agents
 

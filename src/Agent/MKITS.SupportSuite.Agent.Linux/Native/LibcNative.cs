@@ -18,6 +18,10 @@ internal static partial class LibcNative
     internal const int AtEmptyPath = 0x1000;  // AT_EMPTY_PATH
     internal const uint StatxBasicStats = 0x7FF; // STATX_BASIC_STATS
     internal const ulong SetWindowSize = 0x5414; // TIOCSWINSZ (x86_64 and arm64)
+    internal const short PollIn = 0x1;
+    internal const short PollOut = 0x4;
+    internal const int ErrorInterrupted = 4;  // EINTR
+    internal const int ErrorTryAgain = 11;    // EAGAIN
     internal const int SignalHangUp = 1;
     internal const int SignalKill = 9;
 
@@ -28,6 +32,14 @@ internal static partial class LibcNative
         public ushort Columns;
         public ushort XPixels;
         public ushort YPixels;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PollFd
+    {
+        public int Fd;
+        public short Events;
+        public short ReceivedEvents;
     }
 
     /// <summary><c>struct passwd</c> (LP64).</summary>
@@ -60,6 +72,15 @@ internal static partial class LibcNative
 
     [LibraryImport(Libc, EntryPoint = "close", SetLastError = true)]
     internal static partial int Close(int fd);
+
+    [LibraryImport(Libc, EntryPoint = "poll", SetLastError = true)]
+    internal static partial int Poll(ref PollFd fd, ulong count, int timeoutMilliseconds);
+
+    [LibraryImport(Libc, EntryPoint = "read", SetLastError = true)]
+    internal static unsafe partial nint Read(int fd, byte* buffer, nuint count);
+
+    [LibraryImport(Libc, EntryPoint = "write", SetLastError = true)]
+    internal static unsafe partial nint Write(int fd, byte* buffer, nuint count);
 
     [LibraryImport(Libc, EntryPoint = "ioctl", SetLastError = true)]
     internal static partial int IoctlWindowSize(int fd, ulong request, ref WindowSize size);

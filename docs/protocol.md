@@ -138,7 +138,9 @@ fills the relay's queue for the receiver until the relay disconnects it (16 MiB,
 **Flow control (shells):** the viewer acknowledges terminal output once its terminal has processed it, with
 `ShellAck{shell_id, received}` (bytes so far, in steps of 64 KiB). The agent reads the shell's output only while less
 than **512 KiB** are unacknowledged; otherwise the shell waits (as over SSH). There is no timeout – the shell is closed
-when the viewer closes it or leaves.
+when the viewer closes it or leaves. Input waits in the agent while the shell does not read it; more than 8 MiB of it
+ends the shell with code **129**. The exit code is also sent when a program started in the background keeps the terminal
+open: two seconds after the last output.
 
 **Shells and transfers in the user's session (installed agents):** when the agent's process in the user's session goes
 away during a session (the user logged off, it crashed), the service reports its open shells as ended with code
