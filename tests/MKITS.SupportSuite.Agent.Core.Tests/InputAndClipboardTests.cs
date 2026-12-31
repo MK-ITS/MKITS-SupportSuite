@@ -37,6 +37,46 @@ public sealed class InputAndClipboardTests
     }
 
     [Fact]
+    public async Task Pointer_MonitorIsGone_StillReleasesTheButton()
+    {
+        // The supporter holds a button, a UAC prompt takes the screen away, and they let go.
+        var injector = new RecordingInjector();
+        var screen = new FakeScreenSource();
+        var input = new InputHandler(injector, screen);
+        await Send(input, new SessionPayload { PointerEvent = new PointerEvent { MonitorId = 1, Buttons = 1 } });
+
+        screen.Monitors.Clear();
+        await Send(input, new SessionPayload { PointerEvent = new PointerEvent { MonitorId = 1, Buttons = 3 } }); // no new clicks
+        await Send(input, new SessionPayload { PointerEvent = new PointerEvent { MonitorId = 1, Buttons = 0 } });
+
+        Assert.Equal(["move 0,0", "Left down", "Left up"], injector.Calls);
+    }
+
+    [Fact]
+    public async Task WindowIgnoresInput_ViewerIsToldOnceAndWhenItChanges()
+    {
+        var injector = new RecordingInjector { Refused = true };
+        var input = new InputHandler(injector, new FakeScreenSource());
+
+        await Send(input, new SessionPayload { PointerEvent = new PointerEvent { MonitorId = 1 } }); // only a move
+        Assert.Empty(_context.Sent);
+        await Send(input, new SessionPayload { PointerEvent = new PointerEvent { MonitorId = 1, Buttons = 1 } });
+        await Send(input, new SessionPayload { PointerEvent = new PointerEvent { MonitorId = 1, Buttons = 0 } });
+        await Send(input, new SessionPayload { KeyEvent = new KeyEvent { Code = "KeyA", Down = true } });
+        injector.Refused = false;
+        await Send(input, new SessionPayload { KeyEvent = new KeyEvent { Key = "text", Down = true, TextMode = true } });
+
+        Assert.Equal([("v1", true), ("v1", false)], _context.Sent.Select(s => (s.ViewerId, s.Payload.InputStatus.Blocked)));
+
+        // New keys: the viewer has forgotten it and must hear of it again.
+        injector.Refused = true;
+        await Send(input, new SessionPayload { KeyEvent = new KeyEvent { Code = "KeyA", Down = true } });
+        await input.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await Send(input, new SessionPayload { KeyEvent = new KeyEvent { Code = "KeyB", Down = true } });
+        Assert.Equal([true, true], _context.Sent.Skip(2).Select(s => s.Payload.InputStatus.Blocked));
+    }
+
+    [Fact]
     public async Task Keys_StillPressed_AreReleasedWhenViewerLeaves()
     {
         var injector = new RecordingInjector();

@@ -336,6 +336,7 @@ describe("ViewerSession", () => {
   it("maps payloads to channels like the C# implementation", () => {
     expect(channelFor(create(SessionPayloadSchema, { body: { case: "pointerEvent", value: {} } }))).toBe(Channel.INPUT);
     expect(channelFor(create(SessionPayloadSchema, { body: { case: "frameAck", value: {} } }))).toBe(Channel.DISPLAY);
+    expect(channelFor(create(SessionPayloadSchema, { body: { case: "inputStatus", value: {} } }))).toBe(Channel.DISPLAY);
     expect(channelFor(create(SessionPayloadSchema, {}))).toBe(Channel.UNSPECIFIED);
   });
 });

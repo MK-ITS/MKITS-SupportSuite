@@ -50,8 +50,18 @@ internal static partial class PrivilegedHelper
         using var shells = new HelperShells(config.ClientProcessId);
         using var screen = new DesktopScreenSource();
         using var desktopThread = new DesktopThread(); // stops first: it uses the two above
-        var handler = new HelperRequestHandler(screen, new SendInputInjector(), SasClient.Request, shells);
-        return ServeAsync(pipe, desktopThread, handler).GetAwaiter().GetResult();
+        var input = new SendInputInjector();
+        var handler = new HelperRequestHandler(screen, input, SasClient.Request, shells);
+        var exitCode = ServeAsync(pipe, desktopThread, handler).GetAwaiter().GetResult();
+
+        // The client may have crashed in the middle of a key press or a drag.
+        _ = desktopThread.InvokeAsync(() =>
+        {
+            desktopThread.FollowInputDesktop();
+            input.ReleaseAll();
+            return true;
+        }).Wait(TimeSpan.FromSeconds(2));
+        return exitCode;
     }
 
     private static NamedPipeServerStream CreatePipe(ElevatedSessionConfig config)

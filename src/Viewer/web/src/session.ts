@@ -68,6 +68,7 @@ export function channelFor(payload: SessionPayload): Channel {
     case "selectMonitor":
     case "qualitySettings":
     case "frameAck":
+    case "inputStatus":
       return Channel.DISPLAY;
     case "clipboardText":
       return Channel.CLIPBOARD;

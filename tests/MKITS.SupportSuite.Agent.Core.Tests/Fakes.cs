@@ -140,6 +140,11 @@ public sealed class RecordingInjector : IInputInjector
     public void Text(string text) => Calls.Add($"text {text}");
 
     public void Special(SpecialKeyKind kind) => Calls.Add($"special {kind}");
+
+    /// <summary>The next click or key goes to a window that ignores it.</summary>
+    public bool Refused { get; set; }
+
+    public bool IsRefused(bool pointer) => Refused;
 }
 
 public sealed class FakeClipboard : IClipboard

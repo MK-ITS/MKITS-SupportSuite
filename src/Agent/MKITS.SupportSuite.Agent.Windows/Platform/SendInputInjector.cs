@@ -13,42 +13,91 @@ namespace MKITS.SupportSuite.Agent.Windows.Platform;
 /// Injects input with <c>SendInput</c>: absolute coordinates on the virtual desktop, physical keys as scan codes
 /// (the customer's layout produces the character), text as Unicode. Input into elevated windows and the secure
 /// desktop is blocked by Windows (UIPI) unless the client runs elevated / as the service helper (Phase 8.4).
+/// A release that Windows refuses – a UAC prompt or the lock screen appeared while a key was held – is made up for as
+/// soon as it accepts input again; otherwise the key would stay pressed for the customer.
 /// </summary>
 public sealed class SendInputInjector : IInputInjector
 {
     private const ushort EnterScanCode = 0x1C; // ScanCodes: "Enter"
     private const ushort TabScanCode = 0x0F;   // ScanCodes: "Tab"
     private static readonly int InputSize = Marshal.SizeOf<NativeMethods.Input>();
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromMilliseconds(500);
+
+    private readonly Func<NativeMethods.Input[], bool> _send;
+    private readonly Func<bool> _buttonsSwapped;
+    private readonly TimeSpan _retryInterval;
+    private readonly Lock _gate = new();
+
+    /// <summary>What is held, with the input that releases it. Keys by scan code, buttons by their negative value.</summary>
+    private readonly Dictionary<int, NativeMethods.Input> _held = [];
+
+    /// <summary>Releases Windows refused.</summary>
+    private readonly Dictionary<int, NativeMethods.Input> _owed = [];
+    private bool _retrying;
+
+    public SendInputInjector()
+        : this(static inputs => SendInput((uint)inputs.Length, inputs, InputSize) != 0, static () => GetSystemMetrics(SmSwapButton) != 0)
+    {
+    }
+
+    /// <summary>For tests: how input is sent (<c>false</c> if Windows refuses) and whether the mouse buttons are swapped.</summary>
+    internal SendInputInjector(Func<NativeMethods.Input[], bool> send, Func<bool> buttonsSwapped, TimeSpan? retryInterval = null)
+    {
+        _send = send;
+        _buttonsSwapped = buttonsSwapped;
+        _retryInterval = retryInterval ?? RetryInterval;
+    }
 
     public void MovePointer(int x, int y)
     {
         var left = GetSystemMetrics(SmXVirtualScreen);
         var top = GetSystemMetrics(SmYVirtualScreen);
-        var width = Math.Max(1, GetSystemMetrics(SmCxVirtualScreen) - 1);
-        var height = Math.Max(1, GetSystemMetrics(SmCyVirtualScreen) - 1);
-
-        Mouse(
-            (int)((x - left) * 65535L / width),
-            (int)((y - top) * 65535L / height),
+        Send([Mouse(
+            Absolute(x - left, GetSystemMetrics(SmCxVirtualScreen)),
+            Absolute(y - top, GetSystemMetrics(SmCyVirtualScreen)),
             0,
-            MouseEventMove | MouseEventAbsolute | MouseEventVirtualDesk);
+            MouseEventMove | MouseEventAbsolute | MouseEventVirtualDesk)]);
     }
+
+    /// <summary>
+    /// A pixel in the units of <c>SendInput</c> (65536 for the whole width). Windows rounds down when it converts back, so
+    /// this rounds up; otherwise the pointer often ends up one pixel to the left or above.
+    /// </summary>
+    internal static int Absolute(int pixel, int size) =>
+        size <= 0 ? 0 : (int)Math.Clamp(((pixel * 65536L) + size - 1) / size, 0, 65535);
 
     public void SetButton(PointerButtons button, bool down)
     {
-        var (flags, data) = button switch
+        // On a computer for left-handed users Windows swaps injected buttons as well: the supporter's left click opened the
+        // context menu. A button is released as it was pressed, even if the setting changes in between.
+        var physical = button switch
         {
-            PointerButtons.Left => (down ? MouseEventLeftDown : MouseEventLeftUp, 0u),
-            PointerButtons.Right => (down ? MouseEventRightDown : MouseEventRightUp, 0u),
-            PointerButtons.Middle => (down ? MouseEventMiddleDown : MouseEventMiddleUp, 0u),
-            PointerButtons.Back => (down ? MouseEventXDown : MouseEventXUp, XButton1),
-            PointerButtons.Forward => (down ? MouseEventXDown : MouseEventXUp, XButton2),
-            _ => (0u, 0u),
+            PointerButtons.Left when down && _buttonsSwapped() => PointerButtons.Right,
+            PointerButtons.Right when down && _buttonsSwapped() => PointerButtons.Left,
+            _ => button,
+        };
+        var (press, release, data) = physical switch
+        {
+            PointerButtons.Left => (MouseEventLeftDown, MouseEventLeftUp, 0u),
+            PointerButtons.Right => (MouseEventRightDown, MouseEventRightUp, 0u),
+            PointerButtons.Middle => (MouseEventMiddleDown, MouseEventMiddleUp, 0u),
+            PointerButtons.Back => (MouseEventXDown, MouseEventXUp, XButton1),
+            PointerButtons.Forward => (MouseEventXDown, MouseEventXUp, XButton2),
+            _ => (0u, 0u, 0u),
         };
 
-        if (flags != 0)
+        if (press == 0)
         {
-            Mouse(0, 0, data, flags);
+            return;
+        }
+
+        if (down)
+        {
+            Press(-(int)button, Mouse(0, 0, data, press), Mouse(0, 0, data, release));
+        }
+        else
+        {
+            Release(-(int)button, Mouse(0, 0, data, release));
         }
     }
 
@@ -56,12 +105,12 @@ public sealed class SendInputInjector : IInputInjector
     {
         if (deltaY != 0)
         {
-            Mouse(0, 0, unchecked((uint)(deltaY * WheelDelta)), MouseEventWheel);
+            Send([Mouse(0, 0, unchecked((uint)(deltaY * WheelDelta)), MouseEventWheel)]);
         }
 
         if (deltaX != 0)
         {
-            Mouse(0, 0, unchecked((uint)(deltaX * WheelDelta)), MouseEventHWheel);
+            Send([Mouse(0, 0, unchecked((uint)(deltaX * WheelDelta)), MouseEventHWheel)]);
         }
     }
 
@@ -72,8 +121,16 @@ public sealed class SendInputInjector : IInputInjector
             return;
         }
 
-        var flags = KeyEventScanCode | (down ? 0 : KeyEventKeyUp) | (ScanCodes.IsExtended(scanCode) ? KeyEventExtendedKey : 0);
-        Send([Keyboard((ushort)(scanCode & 0xFF), flags)]);
+        var flags = KeyEventScanCode | (ScanCodes.IsExtended(scanCode) ? KeyEventExtendedKey : 0);
+        var release = Keyboard((ushort)(scanCode & 0xFF), flags | KeyEventKeyUp);
+        if (down)
+        {
+            Press(scanCode, Keyboard((ushort)(scanCode & 0xFF), flags), release);
+        }
+        else
+        {
+            Release(scanCode, release);
+        }
     }
 
     public void Text(string text)
@@ -123,6 +180,83 @@ public sealed class SendInputInjector : IInputInjector
         }
     }
 
+    public bool IsRefused(bool pointer) => WindowRights.RefusesInput(pointer);
+
+    /// <summary>Releases everything that is still held: the program that asked for it is gone.</summary>
+    internal void ReleaseAll()
+    {
+        lock (_gate)
+        {
+            foreach (var (id, release) in _held.ToList())
+            {
+                Release(id, release);
+            }
+        }
+    }
+
+    private void Press(int id, NativeMethods.Input press, NativeMethods.Input release)
+    {
+        lock (_gate)
+        {
+            if (Send([press]))
+            {
+                _held[id] = release;
+            }
+        }
+    }
+
+    private void Release(int id, NativeMethods.Input release)
+    {
+        lock (_gate)
+        {
+            var held = _held.Remove(id, out var matching);
+            if (Send([held ? matching : release]) || !held)
+            {
+                return;
+            }
+
+            _owed[id] = matching;
+            if (!_retrying)
+            {
+                _retrying = true;
+                _ = RetryAsync();
+            }
+        }
+    }
+
+    /// <summary>Tries the refused releases again until Windows accepts them, also when no further input arrives.</summary>
+    private async Task RetryAsync()
+    {
+        while (true)
+        {
+            await Task.Delay(_retryInterval).ConfigureAwait(false);
+            lock (_gate)
+            {
+                if (ReleaseOwed())
+                {
+                    _retrying = false;
+                    return;
+                }
+            }
+        }
+    }
+
+    /// <summary><c>true</c> once nothing is owed any more (caller holds the lock).</summary>
+    private bool ReleaseOwed()
+    {
+        foreach (var (id, release) in _owed.ToList())
+        {
+            if (!_send([release]))
+            {
+                return false;
+            }
+
+            _owed.Remove(id);
+        }
+
+        return true;
+    }
+
     private void Chord(params string[] codes)
     {
         foreach (var code in codes)
@@ -142,14 +276,20 @@ public sealed class SendInputInjector : IInputInjector
         Data = new InputUnion { Keyboard = new KeyboardInput { ScanCode = scanCode, Flags = flags } },
     };
 
-    private static void Mouse(int x, int y, uint data, uint flags) =>
-        Send([new NativeMethods.Input { Type = InputMouse, Data = new InputUnion { Mouse = new MouseInput { X = x, Y = y, MouseData = data, Flags = flags } } }]);
+    private static NativeMethods.Input Mouse(int x, int y, uint data, uint flags) =>
+        new() { Type = InputMouse, Data = new InputUnion { Mouse = new MouseInput { X = x, Y = y, MouseData = data, Flags = flags } } };
 
-    private static void Send(NativeMethods.Input[] inputs)
+    /// <summary><c>false</c> if Windows refused. Owed releases go first: a held Ctrl would turn the next key into a shortcut.</summary>
+    private bool Send(NativeMethods.Input[] inputs)
     {
-        if (inputs.Length > 0)
+        if (inputs.Length == 0)
         {
-            _ = SendInput((uint)inputs.Length, inputs, InputSize);
+            return true;
+        }
+
+        lock (_gate)
+        {
+            return ReleaseOwed() && _send(inputs);
         }
     }
 }

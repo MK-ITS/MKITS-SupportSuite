@@ -87,6 +87,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
 
     /// <summary>The customer's computer offers no screen (not shared yet or any more, nobody logged on).</summary>
     private bool _noScreen;
+    private bool _inputBlocked;
     private SessionPayload? _pendingMove;
     private bool _moveScheduled;
     private TimeSpan _lastMove;
@@ -253,14 +254,18 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     {
         _status.Text = status == SessionStatus.Ended
             ? Ui.Format("Viewer_StatusEnded", Ui.ForEndReason(endReason ?? "ended"))
-            : Ui.Get(status == SessionStatus.Active && _noScreen ? "Viewer_NoScreen" : "Viewer_Status_" + WireName(status));
+            : status == SessionStatus.Active ? ActiveStatus() : Ui.Get("Viewer_Status_" + WireName(status));
         if (status != SessionStatus.Active)
         {
-            _noScreen = false; // announced anew with the next keys
+            _noScreen = false; // both are announced anew with the next keys
+            _inputBlocked = false;
             _streaming = false; // keys are gone; streaming starts again after the next key exchange
             _securityCode.IsVisible = false;
         }
     }
+
+    private string ActiveStatus() =>
+        Ui.Get(_noScreen ? "Viewer_NoScreen" : _inputBlocked ? "Viewer_InputBlocked" : "Viewer_Status_ACTIVE");
 
     public void OnReady(string securityCode) => Dispatcher.UIThread.Post(() =>
     {
@@ -284,6 +289,14 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             case SessionPayload.BodyOneofCase.MonitorList:
                 var monitors = payload.MonitorList.Monitors.ToList();
                 Dispatcher.UIThread.Post(() => ShowMonitors(monitors));
+                break;
+            case SessionPayload.BodyOneofCase.InputStatus:
+                var blocked = payload.InputStatus.Blocked;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    _inputBlocked = blocked;
+                    _status.Text = ActiveStatus();
+                });
                 break;
             case SessionPayload.BodyOneofCase.ChatMessage:
                 var message = payload.ChatMessage;
@@ -519,7 +532,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         if (_noScreen != (monitors.Count == 0))
         {
             _noScreen = monitors.Count == 0;
-            _status.Text = Ui.Get(_noScreen ? "Viewer_NoScreen" : "Viewer_Status_ACTIVE");
+            _status.Text = ActiveStatus();
             if (_noScreen)
             {
                 // The last picture would look like a screen on which nothing happens.

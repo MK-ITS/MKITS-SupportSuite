@@ -17,7 +17,8 @@ public static class PayloadChannels
             SessionPayload.BodyOneofCase.VideoFrame => Channel.Video,
             SessionPayload.BodyOneofCase.PointerEvent or SessionPayload.BodyOneofCase.KeyEvent or SessionPayload.BodyOneofCase.SpecialKey => Channel.Input,
             SessionPayload.BodyOneofCase.MonitorList or SessionPayload.BodyOneofCase.SelectMonitor
-                or SessionPayload.BodyOneofCase.QualitySettings or SessionPayload.BodyOneofCase.FrameAck => Channel.Display,
+                or SessionPayload.BodyOneofCase.QualitySettings or SessionPayload.BodyOneofCase.FrameAck
+                or SessionPayload.BodyOneofCase.InputStatus => Channel.Display,
             SessionPayload.BodyOneofCase.ClipboardText => Channel.Clipboard,
             SessionPayload.BodyOneofCase.FileOffer or SessionPayload.BodyOneofCase.FileDecision or SessionPayload.BodyOneofCase.FileChunk
                 or SessionPayload.BodyOneofCase.FileComplete or SessionPayload.BodyOneofCase.FileCancel

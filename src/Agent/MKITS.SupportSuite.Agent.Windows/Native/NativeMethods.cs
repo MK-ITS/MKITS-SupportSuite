@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace MKITS.SupportSuite.Agent.Windows.Native;
 
@@ -34,6 +35,9 @@ internal static partial class NativeMethods
     internal const uint KeyEventUnicode = 0x0004;
     internal const uint KeyEventScanCode = 0x0008;
 
+    /// <summary>SM_SWAPBUTTON: the user swapped the left and the right mouse button.</summary>
+    internal const int SmSwapButton = 23;
+
     internal const int SmXVirtualScreen = 76;
     internal const int SmYVirtualScreen = 77;
     internal const int SmCxVirtualScreen = 78;
@@ -44,6 +48,35 @@ internal static partial class NativeMethods
 
     [LibraryImport("user32.dll")]
     internal static partial int GetSystemMetrics(int index);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool GetCursorPos(out NativePoint point);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint WindowFromPoint(NativePoint point);
+
+    [LibraryImport("user32.dll")]
+    internal static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    internal static partial uint GetWindowThreadProcessId(nint window, out uint processId);
+
+    internal const uint ProcessQueryLimitedInformation = 0x1000;
+    internal const uint TokenQuery = 0x0008;
+    internal const int TokenIntegrityLevel = 25;
+    internal const int ErrorAccessDenied = 5;
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    internal static partial SafeProcessHandle OpenProcess(uint desiredAccess, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint processId);
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool OpenProcessToken(SafeProcessHandle process, uint desiredAccess, out SafeAccessTokenHandle token);
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static unsafe partial bool GetTokenInformation(SafeAccessTokenHandle token, int informationClass, void* information, int length, out int returned);
 
     internal const uint MonitorInfoPrimary = 1;
 
@@ -62,6 +95,13 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool SetProcessDpiAwarenessContext(nint context);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct NativeRect

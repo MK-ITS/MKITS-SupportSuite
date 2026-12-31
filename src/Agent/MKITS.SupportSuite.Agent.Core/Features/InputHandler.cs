@@ -43,6 +43,13 @@ public interface IInputInjector
     void Text(string text);
 
     void Special(SpecialKeyKind kind);
+
+    /// <summary>
+    /// Whether the window that gets the next click (<paramref name="pointer"/>: the one under the pointer) or key press (the
+    /// active one) will ignore it, because it belongs to a program with more rights than the agent has. The supporter is
+    /// told then – otherwise nothing explains why the mouse moves but no click works.
+    /// </summary>
+    bool IsRefused(bool pointer) => false;
 }
 
 /// <summary>
@@ -63,11 +70,13 @@ public sealed class InputHandler(IInputInjector injector, IScreenSource screens)
 
     public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(payload);
 
         lock (_lock)
         {
             var state = Get(viewerId);
+            var wasRefused = state.Refused;
             if (CustomerQuestions.IsOpen)
             {
                 Release(state); // the customer answers, not the supporter
@@ -87,6 +96,26 @@ public sealed class InputHandler(IInputInjector injector, IScreenSource screens)
                     break;
                 default:
                     break;
+            }
+
+            if (state.Refused == wasRefused)
+            {
+                return Task.CompletedTask;
+            }
+
+            // Queued under the lock, so two changes cannot overtake each other.
+            return context.SendAsync(viewerId, new SessionPayload { InputStatus = new InputStatus { Blocked = state.Refused } }, cancellationToken);
+        }
+    }
+
+    /// <summary>A viewer with new keys knows of nothing yet.</summary>
+    public Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)
+    {
+        lock (_lock)
+        {
+            if (_viewers.TryGetValue(viewerId, out var state))
+            {
+                state.Refused = false;
             }
         }
 
@@ -123,33 +152,44 @@ public sealed class InputHandler(IInputInjector injector, IScreenSource screens)
 
     private void OnPointer(ViewerInput state, PointerEvent pointer)
     {
+        var buttons = (PointerButtons)(pointer.Buttons & 0x1F);
         var monitor = screens.GetMonitors().FirstOrDefault(m => m.Id == pointer.MonitorId);
         if (monitor is null)
         {
+            // Unplugged, or no screen right now (UAC prompt, lock screen): no clicks without a position, but a button that
+            // was let go must not stay pressed.
+            SetButtons(state, state.Buttons & buttons);
             return;
         }
 
         var x = monitor.Left + (int)(Math.Min(pointer.X, 65535u) * (long)(monitor.Width - 1) / 65535);
         var y = monitor.Top + (int)(Math.Min(pointer.Y, 65535u) * (long)(monitor.Height - 1) / 65535);
         injector.MovePointer(x, y);
+        if ((buttons & ~state.Buttons) != 0)
+        {
+            state.Refused = injector.IsRefused(pointer: true);
+        }
 
-        var buttons = (PointerButtons)(pointer.Buttons & 0x1F);
+        SetButtons(state, buttons);
+
+        if (pointer.WheelX != 0 || pointer.WheelY != 0)
+        {
+            injector.Wheel(Math.Clamp(pointer.WheelX, -10, 10), Math.Clamp(pointer.WheelY, -10, 10));
+        }
+    }
+
+    private void SetButtons(ViewerInput state, PointerButtons buttons)
+    {
         foreach (var button in AllButtons)
         {
-            var wasDown = state.Buttons.HasFlag(button);
             var isDown = buttons.HasFlag(button);
-            if (wasDown != isDown)
+            if (state.Buttons.HasFlag(button) != isDown)
             {
                 injector.SetButton(button, isDown);
             }
         }
 
         state.Buttons = buttons;
-
-        if (pointer.WheelX != 0 || pointer.WheelY != 0)
-        {
-            injector.Wheel(Math.Clamp(pointer.WheelX, -10, 10), Math.Clamp(pointer.WheelY, -10, 10));
-        }
     }
 
     private void OnKey(ViewerInput state, KeyEvent key)
@@ -158,6 +198,7 @@ public sealed class InputHandler(IInputInjector injector, IScreenSource screens)
         {
             if (key.Down && !string.IsNullOrEmpty(key.Key) && key.Key.Length <= MaxTextLength)
             {
+                state.Refused = injector.IsRefused(pointer: false);
                 injector.Text(key.Key);
             }
 
@@ -181,6 +222,11 @@ public sealed class InputHandler(IInputInjector injector, IScreenSource screens)
             return; // release without press – ignore (e.g. focus changes in the viewer)
         }
 
+        if (key.Down)
+        {
+            state.Refused = injector.IsRefused(pointer: false);
+        }
+
         injector.Key(key.Code, key.Down);
     }
 
@@ -198,6 +244,9 @@ public sealed class InputHandler(IInputInjector injector, IScreenSource screens)
     private sealed class ViewerInput
     {
         public PointerButtons Buttons { get; set; }
+
+        /// <summary>The last click or key went to a window that ignores it, and the viewer knows.</summary>
+        public bool Refused { get; set; }
 
         public HashSet<string> PressedKeys { get; } = new(StringComparer.Ordinal);
     }

@@ -84,4 +84,6 @@ public sealed class SwitchableInputInjector(IInputInjector initial) : IInputInje
     public void Text(string text) => _current.Text(text);
 
     public void Special(SpecialKeyKind kind) => _current.Special(kind);
+
+    public bool IsRefused(bool pointer) => _current.IsRefused(pointer);
 }
