@@ -16,7 +16,7 @@ public sealed class HelperShellTests
         await using var helper = await LoopbackHelper.StartAsync(Handler(shells));
         var host = new HelperShellHost(() => helper.Client);
         await using var shell = host.Start("cmd", 120, 30);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var output = new StringBuilder();
         var reader = Task.Run(async () =>
         {

@@ -148,9 +148,7 @@ public sealed class X11Tests(XvfbFixture xvfb)
             input.Key("KeyA", down: false);
             Escape(input);
 
-            var end = Environment.TickCount64 % 100000;
-            var got = window.WaitForEnd().Text;
-            Assert.True(got == "Secret äA", $"{got} | typed until {end} | {window.Trace}");
+            Assert.Equal("Secret äA", window.WaitForEnd().Text);
         }
         finally
         {
@@ -158,6 +156,22 @@ public sealed class X11Tests(XvfbFixture xvfb)
             input.Key("CapsLock", down: false);
             input.Release();
         }
+    }
+
+    [Fact]
+    public void Text_RightAfterAKeyThatKeepsTheApplicationBusy_ArrivesCompletely()
+    {
+        using var display = X11Display.Open(xvfb.Name)!;
+        var input = new X11InputInjector(display);
+        var window = new X11TextWindow(xvfb.Name!, TimeSpan.Zero, afterFirstKey: TimeSpan.FromMilliseconds(400));
+
+        input.Key("KeyA", down: true);
+        input.Key("KeyA", down: false);
+        input.Text("ä€");
+        Escape(input);
+
+        Assert.Equal("aä€", window.WaitForEnd().Text);
+        input.Release();
     }
 
     [Fact]
@@ -171,9 +185,7 @@ public sealed class X11Tests(XvfbFixture xvfb)
         input.Text(text);
         Escape(input);
 
-        var end = Environment.TickCount64 % 100000;
-        var got = window.WaitForEnd().Text;
-        Assert.True(got == text, $"{got.Length} | typed until {end} | {window.Trace}");
+        Assert.Equal(text, window.WaitForEnd().Text);
         input.Release();
     }
 

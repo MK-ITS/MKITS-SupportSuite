@@ -23,7 +23,14 @@ internal sealed class X11TextTyper(X11Display display)
 
     /// <summary>How long applications get to look up what was typed before the keymap changes: this and so much per character.</summary>
     private static readonly TimeSpan SettlingTime = TimeSpan.FromMilliseconds(200);
-    private static readonly TimeSpan SettlingTimePerCharacter = TimeSpan.FromMilliseconds(2);
+    private static readonly TimeSpan SettlingTimePerCharacter = TimeSpan.FromMilliseconds(5);
+
+    /// <summary>
+    /// The same after a single key. It may be the first one of the application: only then libX11 asks to be told about
+    /// changes, and the X server hears of that when the application waits for the next event. One that is busy with the
+    /// key until after the change misses it (measured: always).
+    /// </summary>
+    private static readonly TimeSpan SettlingTimeAfterKey = TimeSpan.FromMilliseconds(500);
 
     /// <summary>
     /// After this, a change of the keymap is announced a second time. libX11 forgets a change that arrives while it is
@@ -34,12 +41,11 @@ internal sealed class X11TextTyper(X11Display display)
 
     /// <summary>What this class put onto keys without a character: two each (without and with Shift).</summary>
     private readonly Dictionary<int, (nuint Plain, nuint Shifted)> _borrowed = [];
-    private long _lastTyped;
-    private int _lastCount;
+    private long _settledAt;
 
     /// <summary>
     /// Returns when everything is typed. Only text with many characters that the layout does not have takes noticeable
-    /// time (Chinese on a German layout: some ten seconds per 1000).
+    /// time (Chinese on a German layout: some thirteen seconds per 1000).
     /// </summary>
     public void Type(string text)
     {
@@ -69,11 +75,7 @@ internal sealed class X11TextTyper(X11Display display)
     /// A single key went down (caller holds the lock). The application has to look it up as well: text right after it must
     /// not change the keymap too early.
     /// </summary>
-    public void NoteKeyPress()
-    {
-        _lastCount = Settling() > TimeSpan.Zero ? _lastCount + 1 : 1;
-        _lastTyped = Stopwatch.GetTimestamp();
-    }
+    public void NoteKeyPress() => SettleFor(SettlingTimeAfterKey);
 
     /// <summary>Takes the characters off the borrowed keys (caller holds the lock; the display must not be broken).</summary>
     public void GiveBack()
@@ -169,13 +171,15 @@ internal sealed class X11TextTyper(X11Display display)
 
         Tap(capsLock);
         _ = X11Native.XSync(display.Handle, 0);
-        _lastTyped = Stopwatch.GetTimestamp();
-        _lastCount = strokes.Count;
+        SettleFor(SettlingTime + (SettlingTimePerCharacter * strokes.Count));
         return next;
     }
 
-    private TimeSpan Settling() =>
-        _lastTyped == 0 ? TimeSpan.Zero : SettlingTime + (SettlingTimePerCharacter * _lastCount) - Stopwatch.GetElapsedTime(_lastTyped);
+    private void SettleFor(TimeSpan time) =>
+        _settledAt = Math.Max(_settledAt, Stopwatch.GetTimestamp() + (long)(time.TotalSeconds * Stopwatch.Frequency));
+
+    /// <summary>How long applications still get to look up what was typed; nothing or less once they had enough time.</summary>
+    private TimeSpan Settling() => Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), _settledAt);
 
     /// <summary>
     /// Finds the keys for the characters from <paramref name="start"/> on, until one has none. Characters that the layout

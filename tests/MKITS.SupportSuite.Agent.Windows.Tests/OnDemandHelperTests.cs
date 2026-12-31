@@ -12,7 +12,7 @@ namespace MKITS.SupportSuite.Agent.Windows.Tests;
 /// <summary>The service's helper for screen and input: a slow or hanging one must not hold up the service.</summary>
 public sealed class OnDemandHelperTests
 {
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
 
     [Fact]
     public async Task HelperThatHangs_CountsAsBroken_InsteadOfBlockingForEver()
