@@ -39,6 +39,9 @@ stream, input goes through portal D-Bus calls. The desktop always asks the user 
 
 ## Consequences
 
+- The end of the sharing is noticed through the portal's `Closed` signal and PipeWire's stream state; viewers then get an
+  empty monitor list. The user's decision (declined, stopped) is final for the session; after a crash the installed agent
+  opens the desktop again when a supporter connects.
 - GNOME and KDE on Wayland work for ad-hoc support; the user picks the screens and can stop sharing at any time from
   the desktop's indicator. Compositors without RemoteDesktop portal (e.g. some wlroots setups) are reported clearly.
 - Unattended access on Wayland remains limited by the desktops (GNOME: restore tokens; KDE: permissions dialog).

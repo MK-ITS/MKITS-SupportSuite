@@ -41,7 +41,7 @@ internal sealed unsafe class PipeWireCapture : IDisposable
     private VideoFormat? _format;
     private VideoFormat? _frameFormat;
     private long _frames;
-    private int _state;
+    private bool _stopped;
     private int _disposed;
 
     private PipeWireCapture()
@@ -61,8 +61,12 @@ internal sealed unsafe class PipeWireCapture : IDisposable
     /// <summary>Negotiated format (after the first frames).</summary>
     public VideoFormat? Format => Volatile.Read(ref _format);
 
-    /// <summary>The stream failed or was closed by the compositor (e.g. the user stopped sharing).</summary>
-    public bool Failed => Volatile.Read(ref _state) == PipeWireNative.StateError;
+    /// <summary>
+    /// The stream is over: it failed, or the connection to PipeWire is gone (reported as "unconnected", not as an error).
+    /// There is no picture any more – the last one would look like a screen on which nothing happens. A compositor that
+    /// only takes its source away reports nothing here; the portal does (<see cref="PortalSession.ClosedByDesktop"/>).
+    /// </summary>
+    public bool Stopped => Volatile.Read(ref _stopped);
 
     /// <summary>
     /// Connects to a stream. <paramref name="remote"/> is the portal's PipeWire connection (ownership passes to PipeWire)
@@ -94,7 +98,7 @@ internal sealed unsafe class PipeWireCapture : IDisposable
     }
 
     /// <summary>Waits until a frame has arrived (the first one can take a moment after the portal dialog).</summary>
-    public bool WaitForFrame(TimeSpan timeout) => _firstFrame.Wait(timeout);
+    public bool WaitForFrame(TimeSpan timeout, CancellationToken cancellationToken = default) => _firstFrame.Wait(timeout, cancellationToken);
 
     /// <summary>Runs <paramref name="reader"/> on the latest frame; <paramref name="none"/> if there is none yet.</summary>
     public T WithLatestFrame<T>(FrameReader<T> reader, T none)
@@ -224,8 +228,25 @@ internal sealed unsafe class PipeWireCapture : IDisposable
     {
         if (From(data) is { } capture)
         {
-            Volatile.Write(ref capture._state, state);
+            capture.OnState(old, state);
         }
+    }
+
+    private void OnState(int old, int state)
+    {
+        if (state != PipeWireNative.StateError && (state != PipeWireNative.StateUnconnected || old == PipeWireNative.StateUnconnected))
+        {
+            return;
+        }
+
+        lock (_frameLock)
+        {
+            Volatile.Write(ref _stopped, true);
+            _frameFormat = null;
+            _frame = [];
+        }
+
+        _firstFrame.Set(); // nobody needs to wait any longer
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -299,6 +320,11 @@ internal sealed unsafe class PipeWireCapture : IDisposable
 
         lock (_frameLock)
         {
+            if (_stopped)
+            {
+                return;
+            }
+
             if (_frame.Length != bytes)
             {
                 _frame = new byte[bytes];

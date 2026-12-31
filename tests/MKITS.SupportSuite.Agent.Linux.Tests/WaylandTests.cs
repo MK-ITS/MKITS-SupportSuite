@@ -90,7 +90,7 @@ public sealed class WaylandTests(PipeWireFixture pipewire) : IClassFixture<PipeW
 
             Assert.Equal(0xFF0000, pixel); // red in BGRx: B=0, G=0, R=255
             Assert.True(capture.Frames > 1);
-            Assert.False(capture.Failed);
+            Assert.False(capture.Stopped);
         }
         finally
         {

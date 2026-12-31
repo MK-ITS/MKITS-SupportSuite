@@ -50,7 +50,7 @@ public static class ViewerPage
     internal static readonly string[] TextKeys =
     [
         "Viewer_Connecting", "Viewer_Closed", "Viewer_Reconnecting", "Viewer_SecurityCode", "Viewer_Monitor", "Viewer_Primary", "Viewer_ChatYou",
-        "Viewer_ClipboardDenied", "Viewer_ClipboardCopied", "Viewer_ClipboardReceived", "Viewer_TypeTooLong", "Viewer_ClipboardTooLarge", "Viewer_ClipboardEmpty", "Viewer_NotConnected",
+        "Viewer_ClipboardDenied", "Viewer_ClipboardCopied", "Viewer_ClipboardReceived", "Viewer_TypeTooLong", "Viewer_ClipboardTooLarge", "Viewer_ClipboardEmpty", "Viewer_NotConnected", "Viewer_NoScreen",
         "Viewer_FileOffered", "Viewer_FileAccept", "Viewer_FileDecline", "Viewer_FileDownload", "Viewer_FileFailed", "Viewer_EndConfirm", "Viewer_FileTooMany", "Viewer_EndsSoon", "Viewer_FolderNotSent",
         "Viewer_FileFailedBecause", "Viewer_FileReason_io", "Viewer_FileReason_checksum", "Viewer_FileReason_invalid_chunk",
         "Viewer_FileReason_timeout", "Viewer_FileReason_connection", "Viewer_FileReason_cancelled",

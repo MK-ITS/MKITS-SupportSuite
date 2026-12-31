@@ -84,6 +84,9 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private uint _monitorId;
     private bool _streaming;
     private bool _updatingMonitors;
+
+    /// <summary>The customer's computer offers no screen (not shared yet or any more, nobody logged on).</summary>
+    private bool _noScreen;
     private SessionPayload? _pendingMove;
     private bool _moveScheduled;
     private TimeSpan _lastMove;
@@ -250,9 +253,11 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     {
         _status.Text = status == SessionStatus.Ended
             ? Ui.Format("Viewer_StatusEnded", Ui.ForEndReason(endReason ?? "ended"))
-            : Ui.Get("Viewer_Status_" + WireName(status));
+            : Ui.Get(status == SessionStatus.Active && _noScreen ? "Viewer_NoScreen" : "Viewer_Status_" + WireName(status));
         if (status != SessionStatus.Active)
         {
+            _noScreen = false; // announced anew with the next keys
+            _screen.IsVisible = true;
             _streaming = false; // keys are gone; streaming starts again after the next key exchange
             _securityCode.IsVisible = false;
         }
@@ -509,6 +514,13 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         finally
         {
             _updatingMonitors = false;
+        }
+
+        if (_noScreen != (monitors.Count == 0))
+        {
+            _noScreen = monitors.Count == 0;
+            _status.Text = Ui.Get(_noScreen ? "Viewer_NoScreen" : "Viewer_Status_ACTIVE");
+            _screen.IsVisible = !_noScreen; // the last picture would look like a screen on which nothing happens
         }
     }
 

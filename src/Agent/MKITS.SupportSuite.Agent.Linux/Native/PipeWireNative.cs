@@ -38,6 +38,7 @@ internal static partial class PipeWireNative
     internal const uint DataTypeMemFd = 2;
 
     internal const int StateError = -1;
+    internal const int StateUnconnected = 0;
     internal const int StateStreaming = 3;
 
     [LibraryImport(LibPipeWire, EntryPoint = "pw_init")]

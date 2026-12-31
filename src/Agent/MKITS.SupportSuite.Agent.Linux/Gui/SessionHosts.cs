@@ -123,6 +123,7 @@ internal sealed class BridgeSessionHost : ISessionHost
         List<ISessionChannelHandler> handlers = [.. userHandlers];
         if (desktop is not null)
         {
+            handlers.Add(desktop); // before the streamer: opens the desktop again if it got lost
             _streamer = new ScreenStreamer(desktop);
             handlers.Add(_streamer);
             handlers.Add(new InputHandler(desktop, desktop));

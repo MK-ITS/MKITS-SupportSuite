@@ -167,6 +167,11 @@ export class RemoteDisplay {
     return this.monitorId;
   }
 
+  /** Takes the picture away, after the frames that are still being decoded. */
+  clear(): void {
+    this.drawing = this.drawing.then(() => this.context.clearRect(0, 0, this.canvas.width, this.canvas.height));
+  }
+
   selectMonitor(id: number): void {
     this.monitorId = id;
     this.send(create(SessionPayloadSchema, { body: { case: "selectMonitor", value: { monitorId: id } } }));

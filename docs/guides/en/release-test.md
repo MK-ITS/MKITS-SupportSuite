@@ -94,6 +94,8 @@ For each Linux desktop in the matrix (GNOME on Wayland and on X11, KDE, arm64 if
 
 - [ ] Installing the `.deb` and enrolling it as described in the administration guide; the service runs.
 - [ ] Logged-on X11 and Wayland desktops: picture and input (on Wayland the desktop asks the first time).
+- [ ] Wayland: while the desktop asks for the screen, write a chat message: the user sees it at once. Stop the sharing in the
+  desktop's own indicator: the picture disappears and the viewer says that there is no screen.
 - [ ] Nobody logged on: an X11 login screen (LightDM, SDDM, GDM without Wayland) can be seen and used. GDM's Wayland
   login screen cannot be reached – that is known and documented.
 - [ ] Log out of the X11 desktop during a session, several times: the picture changes to the login screen, and the service keeps

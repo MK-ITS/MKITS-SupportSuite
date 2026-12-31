@@ -11,9 +11,11 @@ namespace MKITS.SupportSuite.Agent.Linux.Wayland;
 /// <summary>
 /// The screens the user shared in the portal dialog, one PipeWire stream each. Monitor geometry is the stream's
 /// logical position and size (what input coordinates refer to); frames have the stream's pixel size, which differs
-/// with display scaling.
+/// with display scaling. A screen that is no longer shared is no longer listed and gives no picture.
 /// </summary>
-internal sealed class WaylandScreenSource(IReadOnlyList<(PortalStream Stream, PipeWireCapture Capture)> streams) : IScreenSource, IDisposable
+/// <param name="streams">The shared screens.</param>
+/// <param name="closed">The desktop ended the sharing of all of them.</param>
+internal sealed class WaylandScreenSource(IReadOnlyList<(PortalStream Stream, PipeWireCapture Capture)> streams, Func<bool> closed) : IScreenSource, IDisposable
 {
     private readonly JpegEncoder _encoder = new();
     private readonly Lock _encoderLock = new();
@@ -21,14 +23,21 @@ internal sealed class WaylandScreenSource(IReadOnlyList<(PortalStream Stream, Pi
 
     public IReadOnlyCollection<VideoCodec> StreamCodecs => H264Streams.Codecs;
 
-    public IReadOnlyList<MonitorDescriptor> GetMonitors() =>
-        streams.Select((s, i) => new MonitorDescriptor(
-            (uint)(i + 1), (i + 1).ToString(CultureInfo.InvariantCulture), s.Stream.X, s.Stream.Y, s.Stream.Width, s.Stream.Height, Primary: i == 0))
+    /// <summary>No screen is shared any more.</summary>
+    public bool Stopped => closed() || streams.All(s => s.Capture.Stopped);
+
+    public IReadOnlyList<MonitorDescriptor> GetMonitors() => closed()
+        ? []
+        : streams.Select((s, i) => (s.Stream, s.Capture, Index: i))
+            .Where(s => !s.Capture.Stopped)
+            .Select(s => new MonitorDescriptor(
+                (uint)(s.Index + 1), (s.Index + 1).ToString(CultureInfo.InvariantCulture),
+                s.Stream.X, s.Stream.Y, s.Stream.Width, s.Stream.Height, Primary: s.Index == 0))
             .ToList();
 
     public EncodedFrame? Capture(uint monitorId, int quality, CancellationToken cancellationToken)
     {
-        if (monitorId < 1 || monitorId > streams.Count)
+        if (monitorId < 1 || monitorId > streams.Count || closed())
         {
             return null;
         }
@@ -46,7 +55,7 @@ internal sealed class WaylandScreenSource(IReadOnlyList<(PortalStream Stream, Pi
 
     public EncodedFrame? CaptureStream(uint monitorId, string streamKey, VideoCodec codec, int quality, bool keyframe, CancellationToken cancellationToken)
     {
-        if (codec != VideoCodec.H264 || monitorId < 1 || monitorId > streams.Count)
+        if (codec != VideoCodec.H264 || monitorId < 1 || monitorId > streams.Count || closed())
         {
             return null;
         }

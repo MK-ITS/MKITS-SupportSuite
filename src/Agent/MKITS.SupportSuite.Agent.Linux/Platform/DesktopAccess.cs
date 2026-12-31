@@ -13,6 +13,16 @@ internal interface IDesktopAccess : IAsyncDisposable
     IInputInjector Input { get; }
 }
 
+/// <summary>A desktop that is shared until somebody stops it (Wayland).</summary>
+internal interface ISharedDesktop : IDesktopAccess
+{
+    /// <summary>Nothing is shared any more.</summary>
+    bool Stopped { get; }
+
+    /// <summary>The desktop ended the sharing – normally because the user stopped it.</summary>
+    bool StoppedByUser { get; }
+}
+
 /// <summary>Why the desktop could not be opened; <see cref="Code"/> maps to an <c>Error_*</c> text.</summary>
 internal sealed class DesktopUnavailableException(string code, string message, Exception? inner = null) : Exception(message, inner)
 {

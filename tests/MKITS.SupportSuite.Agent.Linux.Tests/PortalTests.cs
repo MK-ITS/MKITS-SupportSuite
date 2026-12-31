@@ -74,6 +74,39 @@ public sealed class PortalTests(PipeWireFixture bus) : IClassFixture<PipeWireFix
         Assert.Equal("types=3", _portal.SelectDevices); // no persistence for ad-hoc sessions
     }
 
+    [Fact]
+    public async Task UserStopsSharing_InTheDesktop_IsNoticed_AndInputStops()
+    {
+        await using var session = await PortalSession.StartAsync(_client!, _portalConnection!.UniqueName!, null, persist: false, CancellationToken.None)
+            .WaitAsync(Timeout);
+        Assert.False(session.ClosedByDesktop);
+
+        _portal!.CloseSession(_client!.UniqueName!);
+
+        await Eventually(() => session.ClosedByDesktop);
+        session.KeyboardKeycode(30, pressed: true);
+        using (await session.OpenPipeWireRemoteAsync().WaitAsync(Timeout))
+        {
+            // a round trip: the key would have arrived before it
+        }
+
+        Assert.Empty(_portal.Input);
+    }
+
+    [Fact]
+    public async Task Start_CanceledWhileTheDialogIsOpen_TakesTheDialogAway()
+    {
+        _portal!.AnswersStart = false;
+        using var ended = new CancellationTokenSource();
+        var starting = PortalSession.StartAsync(_client!, _portalConnection!.UniqueName!, null, persist: false, ended.Token);
+        await Eventually(() => _portal.Dialog is not null);
+
+        await ended.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => starting.WaitAsync(Timeout));
+        await Eventually(() => _portal.Dialog!.Closed);
+    }
+
     private static async Task Eventually(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow + Timeout;
@@ -86,6 +119,24 @@ public sealed class PortalTests(PipeWireFixture bus) : IClassFixture<PipeWireFix
 
     private delegate void ResultsWriter(ref MessageWriter writer);
 
+    /// <summary>The request object of an open dialog.</summary>
+    private sealed class FakeDialog(string path) : IMethodHandler
+    {
+        private volatile bool _closed;
+
+        public string Path => path;
+
+        public bool Closed => _closed;
+
+        public bool RunMethodHandlerSynchronously(Message message) => true;
+
+        public ValueTask HandleMethodAsync(MethodContext context)
+        {
+            _closed |= context.Request.MemberAsString == "Close";
+            return ValueTask.CompletedTask;
+        }
+    }
+
     /// <summary>Answers like xdg-desktop-portal: a request object path, then the <c>Response</c> signal on it.</summary>
     private sealed class FakePortal(Connection connection) : IMethodHandler
     {
@@ -94,6 +145,11 @@ public sealed class PortalTests(PipeWireFixture bus) : IClassFixture<PipeWireFix
         public string Path => PortalSession.ObjectPath;
 
         public uint StartResponse { get; set; }
+
+        /// <summary><c>false</c>: the user has not answered the dialog yet.</summary>
+        public bool AnswersStart { get; set; } = true;
+
+        public FakeDialog? Dialog { get; private set; }
 
         public string? SelectDevices { get; private set; }
 
@@ -143,6 +199,15 @@ public sealed class PortalTests(PipeWireFixture bus) : IClassFixture<PipeWireFix
             return ValueTask.CompletedTask;
         }
 
+        /// <summary>The user clicked "stop sharing" in the desktop.</summary>
+        public void CloseSession(string client)
+        {
+            using var signal = connection.GetMessageWriter();
+            signal.WriteSignalHeader(client, SessionHandle, PortalSession.SessionInterface, "Closed", "a{sv}");
+            signal.WriteDictionaryEnd(signal.WriteDictionaryStart());
+            _ = connection.TrySendMessage(signal.CreateMessage());
+        }
+
         private static void OpenPipeWireRemote(MethodContext context)
         {
             using var file = File.OpenHandle("/dev/null");
@@ -180,7 +245,19 @@ public sealed class PortalTests(PipeWireFixture bus) : IClassFixture<PipeWireFix
             _ = reader.ReadObjectPathAsString();
             _ = reader.ReadString();
             var options = reader.ReadDictionaryOfStringToVariantValue();
-            Respond(context, sender, options["handle_token"].GetString(), StartResponse, WriteStartResults);
+            var token = options["handle_token"].GetString();
+            if (!AnswersStart)
+            {
+                var dialog = new FakeDialog(PortalSession.RequestPath(sender, token));
+                connection.AddMethodHandler(dialog);
+                using var reply = context.CreateReplyWriter("o");
+                reply.WriteObjectPath(dialog.Path);
+                context.Reply(reply.CreateMessage());
+                Dialog = dialog;
+                return;
+            }
+
+            Respond(context, sender, token, StartResponse, WriteStartResults);
         }
 
         private static void WriteStartResults(ref MessageWriter w)

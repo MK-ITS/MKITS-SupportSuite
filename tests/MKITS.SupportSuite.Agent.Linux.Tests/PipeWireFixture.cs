@@ -15,6 +15,7 @@ public sealed class PipeWireFixture : IDisposable
     public const string SourceNode = "mkits-test-source";
 
     private readonly List<Process> _processes = [];
+    private readonly Process? _daemon;
 
     public PipeWireFixture()
     {
@@ -32,7 +33,7 @@ public sealed class PipeWireFixture : IDisposable
         var bus = BusAddress;
         Start("/usr/bin/dbus-daemon", "--session", "--nofork", "--nopidfile", "--address=" + bus);
         BusReady = Wait(() => File.Exists(Path.Combine(RuntimeDirectory, "bus")), 10);
-        Start("/usr/bin/pipewire");
+        _daemon = Start("/usr/bin/pipewire");
         Wait(() => File.Exists(Socket), 30);
         Start("/usr/bin/wireplumber");
         Wait(() => PipeWireList("Client").Contains("wireplumber", StringComparison.OrdinalIgnoreCase), 30); // the session manager links streams
@@ -61,7 +62,7 @@ public sealed class PipeWireFixture : IDisposable
             }
         }
 
-        void Start(string file, params string[] arguments)
+        Process Start(string file, params string[] arguments)
         {
             var start = new ProcessStartInfo(file) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (var argument in arguments)
@@ -78,6 +79,7 @@ public sealed class PipeWireFixture : IDisposable
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
             _processes.Add(process);
+            return process;
         }
     }
 
@@ -94,6 +96,9 @@ public sealed class PipeWireFixture : IDisposable
 
     /// <summary>The daemon's socket (passed as <c>remote.name</c>: the test process keeps its own environment).</summary>
     public string Socket { get; }
+
+    /// <summary>PipeWire goes away, as after a crash.</summary>
+    public void StopDaemon() => _daemon?.Kill();
 
     public void Dispose()
     {
