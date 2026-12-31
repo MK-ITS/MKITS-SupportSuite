@@ -43,6 +43,8 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
   viewer says that Windows ignores the clicks; a click into another window takes the notice away.
 - [ ] Hold *Ctrl* in the viewer, open a UAC prompt on the customer's computer, let go of *Ctrl* and answer the prompt: a
   letter typed there afterwards is a letter, not a shortcut.
+- [ ] *Type clipboard* into a text editor, with a text that has umlauts and a password with special characters: Windows,
+  Linux with X11 and Linux with Wayland.
 - [ ] Set the customer's computer to sleep after one minute and only watch for five minutes: it stays on; two minutes after
   the supporter has left it goes to sleep as usual. The same on an installed device and on Linux.
 - [ ] Start the client in a Remote Desktop session and choose *Restart with administrator rights*: the supporter still sees
