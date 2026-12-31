@@ -99,6 +99,13 @@ public sealed class UserSessionBridge(
     /// <summary>Incremented whenever the connection is stopped; a connect attempt of an older generation is discarded.</summary>
     private int _generation;
 
+    /// <summary>
+    /// The viewers that <see cref="OnViewerReadyAsync"/> was called for, under <see cref="_gate"/>. Whoever is in here when
+    /// a window connects is announced to it then; all others announce themselves. Without this, a supporter who came at
+    /// that very moment was announced twice, and on Wayland the second time reset the monitor and quality they chose.
+    /// </summary>
+    private readonly HashSet<string> _readyViewers = new(StringComparer.Ordinal);
+
     // Last known state, sent to a user-session process that connects late.
     private (string Operator, ConsentPolicy Policy)? _assigned;
     private (AgentStatus Status, string? Detail)? _status;
@@ -304,11 +311,25 @@ public sealed class UserSessionBridge(
     public Task OnViewerReadyAsync(ISessionContext context, string viewerId, CancellationToken cancellationToken)
     {
         _context = context;
+        lock (_gate)
+        {
+            _readyViewers.Add(viewerId);
+            if (_connection is null)
+            {
+                return Task.CompletedTask; // announced when a window connects
+            }
+        }
+
         return SendAsync(ViewerReadyMessage(viewerId, context.DisplayNameOf(viewerId)));
     }
 
     public void OnViewerGone(string viewerId)
     {
+        lock (_gate)
+        {
+            _readyViewers.Remove(viewerId);
+        }
+
         _work.ViewerGone(viewerId);
         _viewSettings.Forget(viewerId);
         _ = SendAsync(BridgeProtocol.Build(BridgeMessageType.ViewerGone, w => w.Write(viewerId)));
@@ -368,6 +389,7 @@ public sealed class UserSessionBridge(
         }
 
         bool current;
+        List<string> waiting;
         lock (_gate)
         {
             // The session may have ended while the process was coming up: never resurrect a stopped connection.
@@ -376,6 +398,8 @@ public sealed class UserSessionBridge(
             {
                 _connection = connection;
             }
+
+            waiting = [.. _readyViewers];
         }
 
         if (!current)
@@ -405,7 +429,7 @@ public sealed class UserSessionBridge(
         // without this, its chat would not know their names and "send file" would have nobody to send to.
         if (_context is { } context)
         {
-            foreach (var viewerId in context.ReadyViewerIds)
+            foreach (var viewerId in waiting.Intersect(context.ReadyViewerIds))
             {
                 await SendAsync(ViewerReadyMessage(viewerId, context.DisplayNameOf(viewerId))).ConfigureAwait(false);
                 if (_forwardsDesktop)

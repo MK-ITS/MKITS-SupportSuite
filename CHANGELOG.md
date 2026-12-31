@@ -355,6 +355,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - *End session* on a connection that just broke is not lost any more: the agent drops the connection after 5 seconds without
   a confirmation and refuses the session when the server resumes it. Before, the supporter was back after the reconnect.
 - A session window that hangs no longer blocks the device's connection; it is replaced after 10 seconds.
+- A supporter who connected at the very moment the session window started was announced to it twice; on Wayland that reset
+  the monitor and picture quality they had chosen.
 
 ### Ad-hoc clients (Windows and Linux)
 

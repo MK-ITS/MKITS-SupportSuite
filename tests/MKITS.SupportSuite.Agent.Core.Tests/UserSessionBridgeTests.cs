@@ -579,6 +579,38 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ViewerWhoComesWhileTheWindowConnects_IsAnnouncedOnce()
+    {
+        // The window is told who is already there; the supporter who arrives at that moment is one of them, or announces
+        // itself – not both.
+        for (var i = 0; i < 20; i++)
+        {
+            await using var connector = new LoopbackConnector();
+            await using var bridge = new UserSessionBridge(connector, _fallback);
+            var handler = new RecordingHandler();
+            var arriving = Task.Run(async () =>
+            {
+                while (!bridge.IsConnected)
+                {
+                    await Task.Yield();
+                }
+
+                await bridge.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+            });
+            bridge.OnSessionAssigned("ACME", ConsentPolicy.Notify);
+            using var client = new BridgeClient(await connector.ClientStreamReady.Task.WaitAsync(Timeout), new RecordingUi(answer: true), [handler]);
+            var run = client.RunAsync(CancellationToken.None);
+            await arriving.WaitAsync(Timeout);
+
+            // Asked only after the window was told everything, and answered after it has read all that.
+            Assert.True(await bridge.RequestConsentAsync(new ConsentPrompt("host", "ACME", "Sam", ["view"], Recording: false), CancellationToken.None).WaitAsync(Timeout));
+            Assert.Equal(1, handler.Ready);
+            await bridge.DisposeAsync();
+            await run.WaitAsync(Timeout);
+        }
+    }
+
+    [Fact]
     public async Task SwitchableHandler_AFunctionThatFails_DoesNotKeepTheOthersFromRunning()
     {
         var working = new RecordingHandler();
