@@ -62,7 +62,7 @@ public sealed partial class DeviceService(
     DeviceSightings sightings,
     AccessChanges? accessChanges = null,
     IAdminNotificationOutbox? notifications = null,
-    ILogger<DeviceService>? logger = null)
+    ILogger<DeviceService>? logger = null) : IDisposable
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -73,6 +73,14 @@ public sealed partial class DeviceService(
     internal static readonly TimeSpan ApprovalNoticeInterval = TimeSpan.FromMinutes(10);
 
     private long _lastApprovalNotice; // UTC ticks
+
+    /// <summary>
+    /// One enrollment at a time. The database allows no more anyway, but there the others would wait with a thread each:
+    /// a roll-out to hundreds of devices would hold up the sessions that are running.
+    /// </summary>
+    private readonly SemaphoreSlim _enrollmentGate = new(1, 1);
+
+    public void Dispose() => _enrollmentGate.Dispose();
 
     public const string ErrorNameRequired = "Devices_Error_NameRequired";
     public const string ErrorNameTaken = "Devices_Error_NameTaken";
@@ -363,64 +371,74 @@ public sealed partial class DeviceService(
             return new EnrollResult(null, default, ErrorCodes.AuthFailed);
         }
 
-        // One enrollment at a time (Serializable = BEGIN IMMEDIATE: the write lock before the first read), and all or nothing: a use is only
-        // counted if the device is stored – the agent may disconnect at any moment.
-        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken).ConfigureAwait(false);
-
-        // The agent did not get the answer to its first attempt (the connection broke) and asks again with the same key.
-        var repeatedSince = now - EnrollmentRepeat;
-        var earlier = await db.Devices.AsNoTracking()
-            .Where(d => d.PublicKey == publicKey && d.GroupId == tokenEntity.GroupId && d.EnrolledAt > repeatedSince)
-            .Select(d => new { d.Id, d.Status })
-            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (earlier is not null)
+        await _enrollmentGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        Device device;
+        DeviceGroup group;
+        try
         {
-            return new EnrollResult(earlier.Id, earlier.Status, null);
+            // One enrollment at a time (Serializable = BEGIN IMMEDIATE: the write lock before the first read), and all or nothing: a use is only
+            // counted if the device is stored – the agent may disconnect at any moment.
+            await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken).ConfigureAwait(false);
+
+            // The agent did not get the answer to its first attempt (the connection broke) and asks again with the same key.
+            var repeatedSince = now - EnrollmentRepeat;
+            var earlier = await db.Devices.AsNoTracking()
+                .Where(d => d.PublicKey == publicKey && d.GroupId == tokenEntity.GroupId && d.EnrolledAt > repeatedSince)
+                .Select(d => new { d.Id, d.Status })
+                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            if (earlier is not null)
+            {
+                return new EnrollResult(earlier.Id, earlier.Status, null);
+            }
+
+            // Consume one use atomically (two agents racing for the last use: only one wins).
+            var consumed = await db.EnrollmentTokens
+                .Where(t => t.Id == tokenEntity.Id && t.Uses < t.MaxUses && t.RevokedAt == null && t.ExpiresAt > now)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.Uses, t => t.Uses + 1), cancellationToken).ConfigureAwait(false) == 1;
+            string? refusal = null;
+            if (!consumed)
+            {
+                // Read again for the log: the token may have been revoked since the first read.
+                var current = await db.EnrollmentTokens.AsNoTracking().Where(t => t.Id == tokenEntity.Id)
+                    .Select(t => new { t.RevokedAt, t.ExpiresAt }).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+                refusal = current is null || current.RevokedAt is not null ? "revoked" : current.ExpiresAt <= now ? "expired" : "used up";
+            }
+
+            if (refusal is not null)
+            {
+                LogKnownTokenRefused(_logger, tokenEntity.Id, tokenEntity.GroupId, refusal, address);
+                return new EnrollResult(null, default, ErrorCodes.AuthFailed);
+            }
+
+            group = await db.DeviceGroups.AsNoTracking().FirstAsync(g => g.Id == tokenEntity.GroupId, cancellationToken).ConfigureAwait(false);
+            device = new Device
+            {
+                Id = Guid.CreateVersion7(now),
+                GroupId = group.Id,
+                Name = Clean(info.MachineName, MaxNameLength) ?? "device",
+                Platform = Clean(info.Platform, 20) ?? "unknown",
+                OsName = Clean(info.OsName, 100),
+                OsVersion = Clean(info.OsVersion, 100),
+                AgentVersion = Clean(info.AgentVersion, 50),
+                PublicKey = publicKey,
+                Status = group.RequireEnrollmentApproval ? DeviceStatus.PendingApproval : DeviceStatus.Active,
+                EnrolledAt = now,
+                LastSeenAt = now,
+                LastIp = address is null ? null : IpNetworks.Normalize(address).ToString(),
+            };
+            db.Devices.Add(device);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
-
-        // Consume one use atomically (two agents racing for the last use: only one wins).
-        var consumed = await db.EnrollmentTokens
-            .Where(t => t.Id == tokenEntity.Id && t.Uses < t.MaxUses && t.RevokedAt == null && t.ExpiresAt > now)
-            .ExecuteUpdateAsync(u => u.SetProperty(t => t.Uses, t => t.Uses + 1), cancellationToken).ConfigureAwait(false) == 1;
-        string? refusal = null;
-        if (!consumed)
+        finally
         {
-            // Read again for the log: the token may have been revoked since the first read.
-            var current = await db.EnrollmentTokens.AsNoTracking().Where(t => t.Id == tokenEntity.Id)
-                .Select(t => new { t.RevokedAt, t.ExpiresAt }).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-            refusal = current is null || current.RevokedAt is not null ? "revoked" : current.ExpiresAt <= now ? "expired" : "used up";
+            _enrollmentGate.Release();
         }
-
-        if (refusal is not null)
-        {
-            LogKnownTokenRefused(_logger, tokenEntity.Id, tokenEntity.GroupId, refusal, address);
-            return new EnrollResult(null, default, ErrorCodes.AuthFailed);
-        }
-
-        var group = await db.DeviceGroups.AsNoTracking().FirstAsync(g => g.Id == tokenEntity.GroupId, cancellationToken).ConfigureAwait(false);
-        var device = new Device
-        {
-            Id = Guid.CreateVersion7(now),
-            GroupId = group.Id,
-            Name = Clean(info.MachineName, MaxNameLength) ?? "device",
-            Platform = Clean(info.Platform, 20) ?? "unknown",
-            OsName = Clean(info.OsName, 100),
-            OsVersion = Clean(info.OsVersion, 100),
-            AgentVersion = Clean(info.AgentVersion, 50),
-            PublicKey = publicKey,
-            Status = group.RequireEnrollmentApproval ? DeviceStatus.PendingApproval : DeviceStatus.Active,
-            EnrolledAt = now,
-            LastSeenAt = now,
-            LastIp = address is null ? null : IpNetworks.Normalize(address).ToString(),
-        };
-        db.Devices.Add(device);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         await auditLog.WriteAsync(new AuditEntry(
             AuditEventTypes.DeviceEnrolled, AuditActorType.Device, ActorId: device.Id.ToString(), Ip: device.LastIp,
             TargetType: "group", TargetId: group.Id.ToString(),
-            Details: new Dictionary<string, string?> { ["name"] = device.Name, ["status"] = device.Status.ToString(), ["token_id"] = tokenEntity!.Id.ToString() }),
+            Details: new Dictionary<string, string?> { ["name"] = device.Name, ["status"] = device.Status.ToString(), ["token_id"] = tokenEntity.Id.ToString() }),
             cancellationToken).ConfigureAwait(false);
         if (device.Status == DeviceStatus.PendingApproval)
         {

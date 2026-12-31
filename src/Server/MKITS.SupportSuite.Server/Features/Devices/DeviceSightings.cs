@@ -121,6 +121,10 @@ public sealed partial class DeviceSightingWriter(DeviceSightings sightings, Time
         {
             LogStoreFailed(logger, ex);
         }
+        catch (ObjectDisposedException)
+        {
+            // The services are gone already (a host that was disposed while it stopped).
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "When devices were last seen could not be stored; it is tried again")]

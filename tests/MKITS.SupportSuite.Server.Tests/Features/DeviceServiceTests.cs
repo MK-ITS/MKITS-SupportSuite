@@ -46,6 +46,7 @@ public sealed class DeviceServiceTests : IDisposable
     public void Dispose()
     {
         _deviceKey.Dispose();
+        _service.Dispose();
         _auditLog.Dispose();
         _database.Dispose();
     }
@@ -176,7 +177,7 @@ public sealed class DeviceServiceTests : IDisposable
     public async Task Enroll_AwaitingApproval_TellsTheAdmins_OncePerRollOut()
     {
         var outbox = new RecordingNotificationOutbox();
-        var service = new DeviceService(_database, _ipBans, _auditLog, _time, _sightings, notifications: outbox);
+        using var service = new DeviceService(_database, _ipBans, _auditLog, _time, _sightings, notifications: outbox);
         var strict = (await service.CreateGroupAsync(_admin, "Strict", null, DeviceConsentPolicy.Ask, requireApproval: true)).Id!.Value;
         var open = (await service.CreateGroupAsync(_admin, "Open", null, DeviceConsentPolicy.Ask, requireApproval: false)).Id!.Value;
         var strictToken = (await service.CreateTokenAsync(_admin, strict, null, TimeSpan.FromDays(1), 10))!;
@@ -327,7 +328,7 @@ public sealed class DeviceServiceTests : IDisposable
         var deviceId = await EnrollAsync();
         var refusing = new RefusingFactory(_database) { Refuse = true };
         var sightings = new DeviceSightings(refusing);
-        var service = new DeviceService(_database, _ipBans, _auditLog, _time, sightings);
+        using var service = new DeviceService(_database, _ipBans, _auditLog, _time, sightings);
         _time.Advance(TimeSpan.FromHours(1));
         service.MarkSeen(deviceId);
 

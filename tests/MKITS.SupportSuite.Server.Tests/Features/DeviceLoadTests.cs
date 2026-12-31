@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
-using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using Google.Protobuf;
@@ -26,81 +24,38 @@ public sealed class DeviceLoadTests : IDisposable
     private const int DeviceCount = 1000;
 
     private readonly MkitsWebApplicationFactory _factory = new();
-
     private readonly Guid _userId = Guid.NewGuid();
+    private readonly List<ECDsa> _keys = [];
 
-    public void Dispose() => _factory.Dispose();
+    private DeviceService Devices => _factory.Services.GetRequiredService<DeviceService>();
+
+    private SessionHub Hub => _factory.Services.GetRequiredService<SessionHub>();
+
+    public void Dispose()
+    {
+        _factory.Dispose();
+        _keys.ForEach(key => key.Dispose());
+    }
 
     [Fact]
-    public async Task ThousandDevices_ComeBackTogether_AndTheServerStaysResponsive()
+    public async Task ThousandDevices_ConnectTogether_AndTheServerStopsInTime()
     {
         _ = _factory.Server;
-        var devices = await AddDevicesAsync(DeviceCount + 1);
-        var peers = new ConcurrentBag<TestPeer>();
-        var failures = new ConcurrentBag<string>();
+        var devices = await AddDevicesAsync(DeviceCount);
+
+        var peers = await Task.WhenAll(devices.Select((device, index) => Task.Run(() => ConnectAsync(device, index))));
         try
         {
-            await using var witness = await ConnectAsync(devices[^1], index: 65_000);
-            var report = new List<string>();
+            Assert.All(devices, device => Assert.True(Hub.IsDeviceOnline(device.Id)));
 
-            async Task MeasureAsync(string name, Func<Task> work)
-            {
-                using var stop = new CancellationTokenSource();
-                var watching = WatchAsync(witness, stop.Token);
-                var clock = Stopwatch.StartNew();
-                await work();
-                var elapsed = clock.Elapsed;
-                await stop.CancelAsync();
-                var (slowest, count) = await watching;
-                report.Add($"{name} {elapsed.TotalSeconds:F1} s, slowest answer {slowest.TotalMilliseconds:F0} ms of {count}");
-            }
+            // Every connection closed within the time RelayShutdown has before Docker kills the server.
+            using var timeout = new CancellationTokenSource(RelayShutdown.Timeout);
+            await Hub.ShutdownAsync(timeout.Token);
+            Assert.All(devices, device => Assert.False(Hub.IsDeviceOnline(device.Id)));
 
-            await MeasureAsync("connect", () => Task.WhenAll(devices.Take(DeviceCount).Select((device, index) => Task.Run(async () =>
-            {
-                try
-                {
-                    peers.Add(await ConnectAsync(device, index));
-                }
-                catch (Exception ex)
-                {
-                    failures.Add($"{ex.GetType().Name}: {ex.Message}");
-                }
-            }))));
-            var hub = _factory.Services.GetRequiredService<SessionHub>();
-            await MeasureAsync("drop", async () =>
-            {
-                foreach (var peer in peers)
-                {
-                    peer.Abort();
-                }
-
-                for (var i = 0; i < 600 && devices.Take(DeviceCount).Any(d => hub.IsDeviceOnline(d.Id)); i++)
-                {
-                    await Task.Delay(50);
-                }
-            });
-            var service = _factory.Services.GetRequiredService<DeviceService>();
-            Guid groupId;
-            await using (var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync())
-            {
-                groupId = (await db.DeviceGroups.SingleAsync()).Id;
-            }
-
-            var token = (await service.CreateTokenAsync(_userId, groupId, null, TimeSpan.FromDays(1), 1000))!;
-            await MeasureAsync("enroll", () => Task.WhenAll(Enumerable.Range(0, 300).Select(i => Task.Run(async () =>
-            {
-                using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-                try
-                {
-                    await service.EnrollAsync(token.Token, key.ExportSubjectPublicKeyInfo(), new DeviceInfo($"NEW-{i}", "windows", null, null, null), IPAddress.Parse("198.51.100.1"));
-                }
-                catch (Exception ex)
-                {
-                    failures.Add($"{ex.GetType().Name}: {ex.Message}");
-                }
-            }))));
-
-            Assert.Fail($"{peers.Count} connected; {string.Join("; ", report)}; {failures.Count} failed ({failures.FirstOrDefault()})");
+            await _factory.Services.GetRequiredService<DeviceSightings>().StoreAsync();
+            await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
+            Assert.Equal(DeviceCount, await db.Devices.CountAsync(d => d.LastSeenAt != null && d.LastIp != null));
         }
         finally
         {
@@ -111,34 +66,61 @@ public sealed class DeviceLoadTests : IDisposable
         }
     }
 
-    /// <summary>A connection that is already there asks for a sign of life all the time; returns the longest wait.</summary>
-    private static async Task<(TimeSpan Slowest, int Count)> WatchAsync(TestPeer peer, CancellationToken cancellationToken)
+    [Fact]
+    public async Task Devices_ComeOnline_WhileAnotherWriterHoldsTheDatabase()
     {
-        var slowest = TimeSpan.Zero;
-        var count = 0;
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            var clock = Stopwatch.StartNew();
-            try
-            {
-                await peer.SendAsync(new Frame { Ping = new Ping { TimestampMs = 1 } });
-                if (await peer.ReceiveAsync() is null)
-                {
-                    break;
-                }
-            }
-            catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or OperationCanceledException)
-            {
-                slowest = clock.Elapsed > slowest && ex is OperationCanceledException ? clock.Elapsed : slowest;
-                break;
-            }
+        _ = _factory.Server;
+        var devices = await AddDevicesAsync(50);
+        await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
+        await using var writing = await db.Database.BeginTransactionAsync(); // takes the write lock at once
 
-            count++;
-            slowest = clock.Elapsed > slowest ? clock.Elapsed : slowest;
-            await Task.Delay(20, CancellationToken.None);
+        // Coming online only reads. A write per connection would wait for the lock here, each with a thread of its own.
+        var peers = await Task.WhenAll(devices.Select((device, index) => Task.Run(() => ConnectAsync(device, index))));
+
+        Assert.All(devices, device => Assert.True(Hub.IsDeviceOnline(device.Id)));
+        foreach (var peer in peers)
+        {
+            peer.Abort();
+        }
+    }
+
+    [Fact]
+    public async Task RollOut_WaitingForTheDatabase_DoesNotHoldUpOtherConnections()
+    {
+        _ = _factory.Server;
+        var devices = await AddDevicesAsync(1);
+        var token = (await Devices.CreateTokenAsync(_userId, await GroupIdAsync(), null, TimeSpan.FromDays(1), 1000))!;
+        await using var witness = await ConnectAsync(devices[0], index: 0);
+        await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
+        await using var writing = await db.Database.BeginTransactionAsync();
+
+        var enrollments = Enumerable.Range(0, 200).Select(i => Task.Run(() => EnrollAsync(token.Token, i))).ToList();
+        await Task.Delay(200);
+        for (var i = 1ul; i <= 5; i++)
+        {
+            // With a waiting thread per enrollment, none was left to answer this for many seconds (the test gives up after ten).
+            await witness.SendAsync(new Frame { Ping = new Ping { TimestampMs = i } });
+            Assert.Equal(i, (await witness.ExpectAsync(Frame.BodyOneofCase.Pong)).Pong.TimestampMs);
         }
 
-        return (slowest, count);
+        Assert.DoesNotContain(enrollments, enrollment => enrollment.IsCompleted);
+        await writing.RollbackAsync();
+        Assert.All(await Task.WhenAll(enrollments), result => Assert.Null(result.ErrorCode));
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private async Task<EnrollResult> EnrollAsync(string token, int index)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        return await Devices.EnrollAsync(
+            token, key.ExportSubjectPublicKeyInfo(), new DeviceInfo($"NEW-{index}", "windows", null, null, null), IPAddress.Parse("198.51.100.1"));
+    }
+
+    private async Task<Guid> GroupIdAsync()
+    {
+        await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
+        return await db.DeviceGroups.Select(g => g.Id).SingleAsync();
     }
 
     private async Task<TestPeer> ConnectAsync((Guid Id, ECDsa Key) device, int index)
@@ -167,6 +149,7 @@ public sealed class DeviceLoadTests : IDisposable
         for (var i = 0; i < count; i++)
         {
             var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            _keys.Add(key);
             var device = new Device
             {
                 Id = Guid.NewGuid(),
