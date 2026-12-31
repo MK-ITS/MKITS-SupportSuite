@@ -121,11 +121,12 @@ public sealed class SendInputInjector : IInputInjector
             return;
         }
 
-        var flags = KeyEventScanCode | (ScanCodes.IsExtended(scanCode) ? KeyEventExtendedKey : 0);
-        var release = Keyboard((ushort)(scanCode & 0xFF), flags | KeyEventKeyUp);
+        var (press, release) = scanCode == ScanCodes.Pause
+            ? (VirtualKey(VkPause, 0), VirtualKey(VkPause, KeyEventKeyUp)) // SendInput knows no E1 sequences
+            : (Keyboard((ushort)(scanCode & 0xFF), Flags(scanCode)), Keyboard((ushort)(scanCode & 0xFF), Flags(scanCode) | KeyEventKeyUp));
         if (down)
         {
-            Press(scanCode, Keyboard((ushort)(scanCode & 0xFF), flags), release);
+            Press(scanCode, press, release);
         }
         else
         {
@@ -269,6 +270,14 @@ public sealed class SendInputInjector : IInputInjector
             Key(codes[i], down: false);
         }
     }
+
+    private static uint Flags(ushort scanCode) => KeyEventScanCode | (ScanCodes.IsExtended(scanCode) ? KeyEventExtendedKey : 0);
+
+    private static NativeMethods.Input VirtualKey(ushort key, uint flags) => new()
+    {
+        Type = InputKeyboard,
+        Data = new InputUnion { Keyboard = new KeyboardInput { VirtualKey = key, Flags = flags } },
+    };
 
     private static NativeMethods.Input Keyboard(ushort scanCode, uint flags) => new()
     {

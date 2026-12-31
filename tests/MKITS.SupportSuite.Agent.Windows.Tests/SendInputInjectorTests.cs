@@ -172,6 +172,17 @@ public sealed class SendInputInjectorTests
     }
 
     [Fact]
+    public void EveryKey_IsKnownToWindows()
+    {
+        // Keys of Japanese and Brazilian keyboards do not exist on other layouts.
+        string[] foreign = ["IntlRo", "IntlYen", "KanaMode", "Convert", "NonConvert", "NumpadComma"];
+
+        var unknown = ScanCodes.KnownCodes.Where(c => MapVirtualKey(ScanCodes.FromCode(c)!.Value, ScanCodeToVirtualKey) == 0);
+
+        Assert.Empty(unknown.Except(foreign));
+    }
+
+    [Fact]
     public async Task Buttons_ArriveAsMeant_AlsoWhenTheUserSwappedThem()
     {
         await using var window = await InputWindow.OpenAsync();
@@ -192,6 +203,12 @@ public sealed class SendInputInjectorTests
             _ = SwapMouseButton(false);
         }
     }
+
+    private const uint ScanCodeToVirtualKey = 3; // MAPVK_VSC_TO_VK_EX
+
+    [DllImport("user32.dll", EntryPoint = "MapVirtualKeyW")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint MapVirtualKey(uint code, uint type);
 
     [DllImport("user32.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

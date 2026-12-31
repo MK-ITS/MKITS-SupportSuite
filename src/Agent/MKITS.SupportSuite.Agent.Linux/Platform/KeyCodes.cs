@@ -37,7 +37,6 @@ internal static class KeyCodes
         [0xE035] = 98,  // KEY_KPSLASH
         [0xE037] = 99,  // KEY_SYSRQ (PrintScreen)
         [0xE038] = 100, // KEY_RIGHTALT
-        [0xE045] = 69,  // KEY_NUMLOCK
         [0xE047] = 102, // KEY_HOME
         [0xE048] = 103, // KEY_UP
         [0xE049] = 104, // KEY_PAGEUP
@@ -51,6 +50,7 @@ internal static class KeyCodes
         [0xE05B] = 125, // KEY_LEFTMETA
         [0xE05C] = 126, // KEY_RIGHTMETA
         [0xE05D] = 127, // KEY_COMPOSE (context menu)
+        [ScanCodes.Pause] = 119, // KEY_PAUSE
     };
 
     public static int? FromCode(string? code)

@@ -39,6 +39,10 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
   used, the lock screen (Win+L) can be seen and unlocked, and the *Admin terminal* runs as SYSTEM (`whoami`).
 - [ ] Without administrator rights, open a UAC prompt or lock the computer (Win+L): after a few seconds the viewer says
   that there is no picture; afterwards the picture comes back by itself, on the same monitor.
+- [ ] Without administrator rights, start Task Manager as administrator on the customer's computer and click into it: the
+  viewer says that Windows ignores the clicks; a click into another window takes the notice away.
+- [ ] Hold *Ctrl* in the viewer, open a UAC prompt on the customer's computer, let go of *Ctrl* and answer the prompt: a
+  letter typed there afterwards is a letter, not a shortcut.
 - [ ] Change the resolution, and unplug and plug in a second monitor, with and without administrator rights: the picture
   and the monitor list follow within a few seconds.
 - [ ] After an elevated session `sc query type= service state= all | findstr MKITSSupport-` shows nothing; then start

@@ -30,6 +30,8 @@ internal static partial class NativeMethods
     internal const uint XButton2 = 0x0002;
     internal const int WheelDelta = 120;
 
+    internal const ushort VkPause = 0x13;
+
     internal const uint KeyEventExtendedKey = 0x0001;
     internal const uint KeyEventKeyUp = 0x0002;
     internal const uint KeyEventUnicode = 0x0004;
