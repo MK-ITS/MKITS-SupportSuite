@@ -285,6 +285,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - Terminals: resizing a terminal whose shell just ended no longer risks a crash; PowerShell and cmd are started from the
   system folder only, never from the folder the client runs in (Downloads). They also open while the user's folder is not
   available (network folder offline).
+- Installed agent and administrator mode: mouse and keyboard no longer wait for the picture. On a slow computer, where a
+  picture takes a tenth of a second and more, every key press waited for one or two.
 
 ### Linux client and agent
 
@@ -323,6 +325,11 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   lost characters if the application was slow or looked up a key just as the keymap changed. Such text now takes a
   moment longer.
 - Wayland: if the session ends at the very moment the desktop opens its sharing dialog, the dialog is closed again.
+- Installed agent: when the computer is so busy that it does not say in time who is logged on, the agent no longer takes
+  that for "nobody" and keeps the picture, the terminals and the file transfers. While nobody is logged on, it asks every two
+  seconds instead of with every picture and mouse movement (dozens of processes a second).
+- H.264: an encoder that needs more than a second for a picture, because the computer is busy, is no longer given up and
+  started again and again; one that did not work at the first try is tried again after five minutes.
 
 ### Both installed agents
 
@@ -357,6 +364,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - A session window that hangs no longer blocks the device's connection; it is replaced after 10 seconds.
 - A supporter who connected at the very moment the session window started was announced to it twice; on Wayland that reset
   the monitor and picture quality they had chosen.
+- Input that takes long – a slow computer, a long text on X11 – no longer holds up everything else of the connection, also
+  in the ad-hoc clients: *End session* takes effect at once and stops the typing. If the customer's computer cannot keep up
+  with the mouse, the pointer goes straight to the newest place.
 
 ### Ad-hoc clients (Windows and Linux)
 

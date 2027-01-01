@@ -60,7 +60,7 @@ public interface IInputInjector
 /// </summary>
 public sealed class InputHandler(IInputInjector injector, IScreenSource screens) : ISessionChannelHandler
 {
-    private const int MaxTextLength = 4096;
+    internal const int MaxTextLength = 4096;
 
     private static readonly PointerButtons[] AllButtons =
         [PointerButtons.Left, PointerButtons.Right, PointerButtons.Middle, PointerButtons.Back, PointerButtons.Forward];

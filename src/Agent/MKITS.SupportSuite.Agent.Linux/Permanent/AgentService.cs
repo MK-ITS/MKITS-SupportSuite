@@ -100,7 +100,7 @@ internal static class AgentService
             // and all of them need the "admin shell" permission (ADR-0029).
             var pty = new PtyShellHost(umask: "022"); // the usual root umask, not the service's 0077
             await using var shells = new ShellHandler(pty, elevatedHost: pty, hostIsAdmin: true);
-            var serviceDesktop = new SwitchableHandler(() => !bridge.ForwardsDesktop, streamer, new InputHandler(desktop, desktop));
+            var serviceDesktop = new SwitchableHandler(() => !bridge.ForwardsDesktop, streamer, new QueuedInput(new InputHandler(desktop, desktop)));
             bridge.DesktopForwardingChanged += (_, _) => _ = serviceDesktop.RefreshAsync(stopping.Token); // log-on to Wayland, user switch
             using var awake = new KeepAwakeHandler(SleepInhibitor.HoldSystemAsync); // the session window asks the user's desktop
             await using var agent = new DeviceAgent(

@@ -26,6 +26,11 @@ internal sealed class HelperRequestHandler(IScreenSource screen, IInputInjector 
 
     private readonly HashSet<string> _streams = new(StringComparer.Ordinal);
 
+    /// <summary>Input touches nothing that the other requests use: it may run at the same time on another thread.</summary>
+    public static bool IsInput(byte[] message) =>
+        (HelperRequest)message[0] is HelperRequest.MovePointer or HelperRequest.SetButton or HelperRequest.Wheel or HelperRequest.Key
+            or HelperRequest.Text or HelperRequest.Special;
+
     /// <summary>Returned for <see cref="HelperRequest.Shutdown"/>: the helper ends.</summary>
     public static byte[] Shutdown { get; } = [];
 

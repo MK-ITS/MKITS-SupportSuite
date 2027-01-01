@@ -139,7 +139,7 @@ static async Task<AgentSessionResult> RunTerminalSessionAsync(AgentSessionOption
     using var awake = new KeepAwakeHandler(SleepInhibitor.HoldSessionAsync);
     await using var session = new AgentSession(
         options, new ClientWebSocketConnector(), ui,
-        [streamer, new InputHandler(desktop.Input, desktop.Screen), new ChatHandler(ui), shells, awake]);
+        [streamer, new QueuedInput(new InputHandler(desktop.Input, desktop.Screen)), new ChatHandler(ui), shells, awake]);
 
     void End(object? sender, ConsoleCancelEventArgs e)
     {

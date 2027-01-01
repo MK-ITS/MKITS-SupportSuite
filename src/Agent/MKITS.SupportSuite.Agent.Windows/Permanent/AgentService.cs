@@ -109,7 +109,7 @@ internal sealed class AgentService : ServiceBase
             using var awake = new KeepAwakeHandler(PowerRequest.HoldAsync); // also with nobody logged on
             await using var agent = new DeviceAgent(
                 options, new ClientWebSocketConnector(), store, bridge,
-                [streamer, new InputHandler(helper, helper), router, awake]);
+                [streamer, new QueuedInput(new InputHandler(helper, helper)), router, awake]);
             bridge.EndSessionRequested += (_, _) => _ = agent.EndSessionAsync();
             _ = AgentUpdater.RunAsync(server, agent, cancellationToken);
             using var network = NetworkWatch.Subscribe(agent.NetworkChanged); // back online: reconnect now, not after up to a minute

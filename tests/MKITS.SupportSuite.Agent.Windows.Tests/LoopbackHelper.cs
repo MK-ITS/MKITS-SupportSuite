@@ -6,7 +6,7 @@ using MKITS.SupportSuite.Agent.Windows.Elevation;
 
 namespace MKITS.SupportSuite.Agent.Windows.Tests;
 
-/// <summary>A helper on a local pipe in the test process, serving with <see cref="HelperRequestHandler"/> like the real one.</summary>
+/// <summary>A helper on a local pipe in the test process, serving like the real one (without its threads that follow the input desktop).</summary>
 internal sealed class LoopbackHelper : IAsyncDisposable
 {
     private readonly NamedPipeServerStream _server;
@@ -21,23 +21,14 @@ internal sealed class LoopbackHelper : IAsyncDisposable
 
     public HelperClient Client { get; }
 
-    public static async Task<LoopbackHelper> StartAsync(HelperRequestHandler handler)
+    public static async Task<LoopbackHelper> StartAsync(HelperRequestHandler handler, TimeSpan? requestTimeout = null)
     {
         var name = $"mkits-test-{Guid.NewGuid():N}";
         var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
         await Task.WhenAll(server.WaitForConnectionAsync(), pipe.ConnectAsync());
-        var serving = Task.Run(async () =>
-        {
-            while (await HelperProtocol.ReadAsync(server, CancellationToken.None) is { } message)
-            {
-                if (handler.Handle(message) is { Length: > 0 } response)
-                {
-                    await HelperProtocol.WriteAsync(server, response, CancellationToken.None);
-                }
-            }
-        });
-        return new LoopbackHelper(server, new HelperClient(pipe), serving);
+        var serving = new HelperServer(server, handler, Task.Run, Task.Run).ServeAsync();
+        return new LoopbackHelper(server, new HelperClient(pipe, requestTimeout), serving);
     }
 
     public async ValueTask DisposeAsync()

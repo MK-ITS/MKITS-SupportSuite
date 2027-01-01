@@ -21,9 +21,13 @@ internal sealed class SessionDesktop(
 {
     private static readonly TimeSpan RecheckInterval = TimeSpan.FromSeconds(5);
 
+    /// <summary>The same while there is no desktop: somebody may log on any moment.</summary>
+    private static readonly TimeSpan MissingInterval = TimeSpan.FromSeconds(2);
+
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly Lock _gate = new();
     private Connected? _current;
+    private Task<LoginSession?>? _checking;
     private DateTimeOffset _nextCheck = DateTimeOffset.MinValue;
     private DesktopProblem _lastProblem = DesktopProblem.None;
     private bool _disposed;
@@ -109,25 +113,55 @@ internal sealed class SessionDesktop(
     private Connected? Current()
     {
         var now = _time.GetUtcNow();
-        if (_current is { IsBroken: false } current && now < _nextCheck)
+        LoginSession? session;
+        if (_current is { IsBroken: false } current)
         {
-            return current;
-        }
-
-        _nextCheck = now + RecheckInterval;
-        var session = findSession();
-        if (_current is { } existing)
-        {
-            if (!existing.IsBroken && session?.Id == existing.SessionId)
+            if (_checking is null)
             {
-                return existing;
+                if (now < _nextCheck)
+                {
+                    return current;
+                }
+
+                _checking = Task.Run(findSession); // may take seconds on a busy computer: the picture goes on meanwhile
             }
 
-            AgentLog.Write(existing.IsBroken ? "X connection lost" : "the graphical session changed");
-            existing.Dispose();
+            if (!_checking.IsCompleted)
+            {
+                return current;
+            }
+
+            var check = _checking;
+            _checking = null;
+            _nextCheck = now + RecheckInterval;
+            if (!check.IsCompletedSuccessfully || check.Result?.Id == current.SessionId)
+            {
+                return current;
+            }
+
+            AgentLog.Write("the graphical session changed");
+            session = check.Result;
+            current.Dispose();
             _current = null;
         }
+        else
+        {
+            if (_current is { } lost)
+            {
+                AgentLog.Write("X connection lost");
+                lost.Dispose();
+                _current = null;
+                _checking = null;
+            }
+            else if (now < _nextCheck)
+            {
+                return null; // every picture and every mouse movement asks
+            }
 
+            session = findSession();
+        }
+
+        _nextCheck = now + MissingInterval;
         var (desktop, problem) = session is null ? (null, DesktopProblem.NobodyLoggedOn) : resolve(session);
         if (desktop is null)
         {
@@ -153,6 +187,7 @@ internal sealed class SessionDesktop(
         AgentLog.Write($"connected to X display {desktop.Display} of {desktop.User.Name} (session {desktop.Session.Id})");
         _lastProblem = DesktopProblem.None;
         _current = new Connected(desktop.Session.Id, display, control);
+        _nextCheck = now + RecheckInterval;
         return _current;
     }
 

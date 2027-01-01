@@ -49,15 +49,16 @@ internal static partial class PrivilegedHelper
 
         using var shells = new HelperShells(config.ClientProcessId);
         using var screen = new DesktopScreenSource();
-        using var desktopThread = new DesktopThread(); // stops first: it uses the two above
+        using var screenThread = new DesktopThread(); // the threads stop first: they use the two above
+        using var inputThread = new DesktopThread();
         var input = new SendInputInjector();
         var handler = new HelperRequestHandler(screen, input, SasClient.Request, shells);
-        var exitCode = ServeAsync(pipe, desktopThread, handler).GetAwaiter().GetResult();
+        var exitCode = new HelperServer(pipe, handler, On(screenThread), On(inputThread)).ServeAsync().GetAwaiter().GetResult();
 
         // The client may have crashed in the middle of a key press or a drag.
-        _ = desktopThread.InvokeAsync(() =>
+        _ = inputThread.InvokeAsync(() =>
         {
-            desktopThread.FollowInputDesktop();
+            inputThread.FollowInputDesktop();
             input.ReleaseAll();
             return true;
         }).Wait(TimeSpan.FromSeconds(2));
@@ -76,50 +77,12 @@ internal static partial class PrivilegedHelper
             PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance, 0, 0, security);
     }
 
-    private static async Task<int> ServeAsync(NamedPipeServerStream pipe, DesktopThread desktop, HelperRequestHandler handler)
+    /// <summary>Runs work on a thread that follows the input desktop (Default ↔ UAC prompt, lock screen).</summary>
+    private static Func<Func<byte[]?>, Task<byte[]?>> On(DesktopThread thread) => work => thread.InvokeAsync(() =>
     {
-        while (true)
-        {
-            byte[]? message;
-            try
-            {
-                message = await HelperProtocol.ReadAsync(pipe, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is IOException or InvalidDataException)
-            {
-                return 4;
-            }
-
-            if (message is null)
-            {
-                return 0; // client gone – the session is over
-            }
-
-            byte[]? response;
-            try
-            {
-                response = await desktop.InvokeAsync(() =>
-                {
-                    desktop.FollowInputDesktop();
-                    return handler.Handle(message);
-                }).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or ArgumentException)
-            {
-                return 5; // malformed request
-            }
-
-            if (response == HelperRequestHandler.Shutdown)
-            {
-                return 0;
-            }
-
-            if (response is not null)
-            {
-                await HelperProtocol.WriteAsync(pipe, response, CancellationToken.None).ConfigureAwait(false);
-            }
-        }
-    }
+        thread.FollowInputDesktop();
+        return work();
+    });
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
