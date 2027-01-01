@@ -51,6 +51,30 @@ public sealed class HelperStreamingTests
     }
 
     [Fact]
+    public async Task ClientThatLeavesDuringACapture_IsServedToTheEnd_SoTheScreenCanBeClosed()
+    {
+        var name = $"mkits-test-{Guid.NewGuid():N}";
+        using var screen = new HangingSource();
+        await using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await Task.WhenAll(server.WaitForConnectionAsync(), pipe.ConnectAsync());
+        var serving = new HelperServer(server, new HelperRequestHandler(screen, new FakeInput(), () => { }), Task.Run, Task.Run).ServeAsync();
+        await HelperProtocol.WriteAsync(pipe, HelperProtocol.Build(HelperRequest.Capture, w =>
+        {
+            w.Write(1u);
+            w.Write(60);
+        }), CancellationToken.None);
+        await screen.Capturing.Task.WaitAsync(TimeSpan.FromSeconds(60));
+
+        await pipe.DisposeAsync();
+        await Task.Delay(200);
+        Assert.False(serving.IsCompleted);
+        screen.Finish.Set();
+
+        Assert.Equal(0, await serving.WaitAsync(TimeSpan.FromSeconds(60)));
+    }
+
+    [Fact]
     public async Task MalformedRequest_EndsTheHelper()
     {
         var name = $"mkits-test-{Guid.NewGuid():N}";

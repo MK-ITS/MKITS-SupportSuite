@@ -136,11 +136,14 @@ internal sealed class LoginSessionReader(Func<string[], string?> run)
                 return Volatile.Read(ref _last); // logind is being restarted; without logind there never was an answer
             }
 
+            var last = Volatile.Read(ref _last);
             var sessions = new List<LoginSession>();
             foreach (var id in LoginSessions.ParseSessionIds(list))
             {
-                // No details: the session ended just now.
-                if (run(["show-session", id]) is { } details && LoginSessions.ParseSession(details) is { } session)
+                // No details: it ended just now and is missing from the next list, or the call failed. Either way what was
+                // known of it holds until then.
+                var session = run(["show-session", id]) is { } details ? LoginSessions.ParseSession(details) : last.FirstOrDefault(s => s.Id == id);
+                if (session is not null)
                 {
                     sessions.Add(session);
                 }

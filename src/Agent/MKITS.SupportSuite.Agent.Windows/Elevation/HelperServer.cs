@@ -17,13 +17,31 @@ internal sealed class HelperServer(
     /// <summary>The client sends its next request after the answer; more than a few waiting is a misbehaving client.</summary>
     private const int MaxWaiting = 64;
 
+    /// <summary>A graphics driver that hangs for longer must not keep the process alive.</summary>
+    private static readonly TimeSpan FinishTimeout = TimeSpan.FromSeconds(10);
+
     private readonly TaskCompletionSource<int> _failed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private Task _answers = Task.CompletedTask; // never faulted
     private int _waiting;
 
-    /// <summary>Serves until the client leaves or misbehaves; the exit code of the process.</summary>
+    /// <summary>
+    /// Serves until the client leaves or misbehaves; the exit code of the process. A picture that is still being captured
+    /// is waited for: the caller closes the screen next.
+    /// </summary>
     public async Task<int> ServeAsync()
     {
-        var answers = Task.CompletedTask;
+        try
+        {
+            return await ReadAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            await _answers.WaitAsync(FinishTimeout).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    private async Task<int> ReadAsync()
+    {
         while (true)
         {
             var reading = HelperProtocol.ReadAsync(pipe, CancellationToken.None);
@@ -64,15 +82,15 @@ internal sealed class HelperServer(
 
             if (Volatile.Read(ref _waiting) >= MaxWaiting)
             {
-                await answers.ConfigureAwait(false);
+                await _answers.ConfigureAwait(false);
             }
 
             Interlocked.Increment(ref _waiting);
-            answers = AnswerAsync(answers, message);
+            _answers = AnswerAsync(_answers, message);
         }
     }
 
-    /// <summary>Never throws; a failure ends <see cref="ServeAsync"/>.</summary>
+    /// <summary>Never throws; a failure ends <see cref="ReadAsync"/>.</summary>
     private async Task AnswerAsync(Task previous, byte[] message)
     {
         await previous.ConfigureAwait(false);

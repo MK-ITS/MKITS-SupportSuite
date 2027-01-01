@@ -118,6 +118,8 @@ public sealed class PermanentAgentTests : IDisposable
         Assert.Equal("alice", Assert.Single(reader.Query()).UserName);
         loginctl = arguments => arguments[0] == "list-sessions" ? "2 1000 alice seat0\n" : throw new TimeoutException();
         Assert.Equal("alice", Assert.Single(reader.Query()).UserName);
+        loginctl = arguments => arguments[0] == "list-sessions" ? "2 1000 alice seat0\n3 1001 bob seat0\n" : null; // no details of either
+        Assert.Equal("alice", Assert.Single(reader.Query()).UserName);
         loginctl = _ => null; // logind is being restarted
         Assert.Equal("alice", Assert.Single(reader.Query()).UserName);
 
