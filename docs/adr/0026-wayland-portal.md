@@ -12,7 +12,8 @@ stream, input goes through portal D-Bus calls. The desktop always asks the user 
 
 ## Decision
 
-- **D-Bus:** Tmds.DBus.Protocol 0.21.3 (MIT) – the version Avalonia already ships, so there is one copy. The client
+- **D-Bus:** Tmds.DBus.Protocol 0.21.3 (MIT) – the version Avalonia already ships, so there is one copy. (It loses a file descriptor that
+  is read together with an earlier message; `PendingMessages` avoids that until a fixed version is released.) The client
   subscribes to the `Response` signal at the predictable request path before each call (portal ≥ 0.9).
 - **Session:** one RemoteDesktop session with keyboard + pointer, `ScreenCast.SelectSources` for all monitors
   (multiple, cursor embedded), `Start`, then one `OpenPipeWireRemote` per stream. Ad-hoc sessions never request

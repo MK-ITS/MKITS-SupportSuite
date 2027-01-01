@@ -73,9 +73,12 @@ internal static class SleepInhibitor
         return null; // the connection holds it
     }
 
-    internal static async Task<IDisposable?> AskLoginAsync(Connection connection, Target target) =>
-        await connection.CallMethodAsync(Message(connection, target, "ssss", "idle", ApplicationName, Reason, "block"),
+    internal static async Task<IDisposable?> AskLoginAsync(Connection connection, Target target)
+    {
+        await PendingMessages.ReceiveAllAsync(connection).ConfigureAwait(false);
+        return await connection.CallMethodAsync(Message(connection, target, "ssss", "idle", ApplicationName, Reason, "block"),
             static (Message reply, object? _) => reply.GetBodyReader().ReadHandle<SafeFileHandle>()).ConfigureAwait(false);
+    }
 
     private static MessageBuffer Message(Connection connection, Target target, string signature, params string[] arguments)
     {

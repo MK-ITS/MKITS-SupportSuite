@@ -63,6 +63,19 @@ public sealed class SleepInhibitorTests(PipeWireFixture bus) : IClassFixture<Pip
     }
 
     [Fact]
+    public async Task Login_AskedRightAfterConnecting_NeverLosesTheDescriptor()
+    {
+        // The bus announces the connection's name at that moment: read together with the answer, its descriptor was lost.
+        var target = SleepInhibitor.Login with { Service = _desktop!.UniqueName! };
+
+        for (var i = 0; i < 200; i++)
+        {
+            using var hold = await SleepInhibitor.HoldAsync(bus.BusAddress, [target], SleepInhibitor.AskLoginAsync).WaitAsync(Timeout);
+            Assert.NotNull(hold);
+        }
+    }
+
+    [Fact]
     public async Task FirstServiceIsMissing_AsksTheNextOne()
     {
         var target = SleepInhibitor.ScreenSaver with { Service = _desktop!.UniqueName! };

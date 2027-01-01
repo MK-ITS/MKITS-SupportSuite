@@ -328,6 +328,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   lost characters if the application was slow or looked up a key just as the keymap changed. Such text now takes a
   moment longer.
 - Wayland: if the session ends at the very moment the desktop opens its sharing dialog, the dialog is closed again.
+- On a busy computer, sharing the screen on Wayland or keeping the computer awake could fail because an answer of the
+  desktop was lost.
 - Installed agent: when the computer is so busy that it does not say in time who is logged on, the agent no longer takes
   that for "nobody" and keeps the picture, the terminals and the file transfers. While nobody is logged on, it asks every two
   seconds instead of with every picture and mouse movement (dozens of processes a second).
