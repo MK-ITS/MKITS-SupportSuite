@@ -54,10 +54,14 @@ public sealed class QueuedInput(ISessionChannelHandler input) : ISessionChannelH
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(payload);
 
-        // Anything else matters to the input only while the customer has a question open: held keys are released then.
-        var isInput = payload.BodyCase is SessionPayload.BodyOneofCase.PointerEvent or SessionPayload.BodyOneofCase.KeyEvent
-            or SessionPayload.BodyOneofCase.SpecialKey;
-        if (isInput || CustomerQuestions.IsOpen)
+        if (CustomerQuestions.IsOpen)
+        {
+            // Decided now and for good: what a supporter does while the customer has to answer must not be carried out later
+            // either, when the question is closed. Whatever arrives lets go of the keys that are still held.
+            await EnqueueAsync(new Item(viewerId, null, null, CancellationToken.None), cancellationToken).ConfigureAwait(false);
+        }
+        else if (payload.BodyCase is SessionPayload.BodyOneofCase.PointerEvent or SessionPayload.BodyOneofCase.KeyEvent
+            or SessionPayload.BodyOneofCase.SpecialKey)
         {
             foreach (var piece in Pieces(payload))
             {
@@ -133,6 +137,11 @@ public sealed class QueuedInput(ISessionChannelHandler input) : ISessionChannelH
             Task space;
             lock (_gate)
             {
+                if (item.Context is null && _waiting.Last is { Value: { Context: null } release } && release.ViewerId == item.ViewerId)
+                {
+                    return; // about to be released anyway
+                }
+
                 item.OnlyMoves = OnlyMoves(item);
                 if (_waiting.Last is { } last && Overtakes(item, last.Value))
                 {
@@ -142,7 +151,11 @@ public sealed class QueuedInput(ISessionChannelHandler input) : ISessionChannelH
 
                 if (_waiting.Count < MaxWaiting)
                 {
-                    if (item.Payload?.PointerEvent is { } pointer)
+                    if (item.Context is null)
+                    {
+                        _buttons.Remove(item.ViewerId);
+                    }
+                    else if (item.Payload?.PointerEvent is { } pointer)
                     {
                         _buttons[item.ViewerId] = pointer.Buttons;
                     }
@@ -246,7 +259,7 @@ public sealed class QueuedInput(ISessionChannelHandler input) : ISessionChannelH
         }
     }
 
-    /// <summary>No context: the viewer left. No payload: it is ready.</summary>
+    /// <summary>No context: everything the viewer holds is released (it left, or a question to the customer is open). No payload: it is ready.</summary>
     private sealed record Item(string ViewerId, ISessionContext? Context, SessionPayload? Payload, CancellationToken CancellationToken)
     {
         public bool OnlyMoves { get; set; }

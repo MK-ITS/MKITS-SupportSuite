@@ -8,6 +8,7 @@ using MKITS.SupportSuite.Common.Protocol.V0;
 
 namespace MKITS.SupportSuite.Agent.Core.Tests;
 
+[Collection(CustomerQuestionsGroup.Name)]
 public sealed class QueuedInputTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
@@ -59,6 +60,25 @@ public sealed class QueuedInputTests
         await DoneAsync(3);
 
         Assert.Equal(["text " + new string('x', QueuedInput.TextPiece), "gone v1", "text other"], _slow.Done);
+    }
+
+    [Fact]
+    public async Task Input_DuringAQuestionToTheCustomer_IsNotCarriedOutLaterEither()
+    {
+        await SendAsync("v1", Text("before"));
+        await _slow.Entered.WaitAsync(Timeout);
+        using (CustomerQuestions.Open())
+        {
+            await SendAsync("v1", Text("yes"));
+            await SendAsync("v1", Move(5, buttons: 1));
+            await SendAsync("v1", new SessionPayload { FrameAck = new FrameAck { FrameSequence = 1 } });
+        }
+
+        await SendAsync("v1", Text("after"));
+        _slow.Release(); // the input was busy until after the question
+        await DoneAsync(3);
+
+        Assert.Equal(["text before", "gone v1", "text after"], _slow.Done); // only what is held is let go
     }
 
     [Fact]
