@@ -142,8 +142,13 @@ public sealed class SessionDesktopTests : IDisposable
         Assert.Equal(1, resolves); // same session: kept
 
         current = null; // logged out
-        time.Advance(TimeSpan.FromSeconds(10));
-        Assert.True(SpinWait.SpinUntil(() => desktop.GetMonitors().Count == 0, TimeSpan.FromSeconds(60))); // looked up in the background
+        Assert.True(SpinWait.SpinUntil(
+            () =>
+            {
+                time.Advance(TimeSpan.FromSeconds(10)); // looked up in the background, with one of the next calls
+                return desktop.GetMonitors().Count == 0;
+            },
+            TimeSpan.FromSeconds(60)));
         desktop.MovePointer(10, 10); // dropped, no exception
 
         current = session with { Id = "3" }; // logged in again
