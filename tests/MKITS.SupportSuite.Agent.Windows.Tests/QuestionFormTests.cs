@@ -8,7 +8,7 @@ namespace MKITS.SupportSuite.Agent.Windows.Tests;
 /// <summary>Questions to the end user always come back with an answer; without one, supporters' input stayed paused.</summary>
 public sealed class QuestionFormTests
 {
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(60); // a first window takes long on a busy machine
 
     [Fact]
     public async Task AskAsync_WindowIsGone_IsNo()

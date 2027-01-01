@@ -175,12 +175,12 @@ public sealed class InputAndClipboardTests
 
         clipboard.Locked = true;
         await handler.HandleAsync(_context, "v1", new SessionPayload { ClipboardText = new ClipboardText { Text = "from supporter" } }, CancellationToken.None);
-        for (var i = 0; i < 500 && clipboard.Attempts < ClipboardHandler.SetAttempts; i++)
+        for (var i = 0; i < 6000 && handler.IsWriting; i++)
         {
             await Task.Delay(10);
         }
 
-        await Task.Delay(50);
+        Assert.Equal(ClipboardHandler.SetAttempts, clipboard.Attempts);
         await handler.PollAsync(_context, CancellationToken.None);
         clipboard.Locked = false;
         await handler.PollAsync(_context, CancellationToken.None);

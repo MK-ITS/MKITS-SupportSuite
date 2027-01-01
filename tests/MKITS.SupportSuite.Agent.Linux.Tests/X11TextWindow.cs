@@ -9,7 +9,8 @@ namespace MKITS.SupportSuite.Agent.Linux.Tests;
 
 /// <summary>
 /// An application on the X server: a window with the keyboard focus on a connection of its own, which looks up what each
-/// key press means when it gets to it – after <c>delay</c>, as a busy program does. Escape ends it.
+/// key press means when it gets to it – after <c>delay</c>, as a busy program does. Its first key may keep it busy for
+/// <c>afterFirstKey</c>. Escape ends it.
 /// </summary>
 internal sealed partial class X11TextWindow
 {
@@ -25,9 +26,9 @@ internal sealed partial class X11TextWindow
     private readonly StringBuilder _text = new();
     private readonly List<uint> _buttons = [];
 
-    public X11TextWindow(string display, TimeSpan delay)
+    public X11TextWindow(string display, TimeSpan delay, TimeSpan afterFirstKey = default)
     {
-        _thread = new Thread(() => Run(display, delay)) { IsBackground = true };
+        _thread = new Thread(() => Run(display, delay, afterFirstKey)) { IsBackground = true };
         _thread.Start();
         Assert.True(_ready.Task.Wait(TimeSpan.FromSeconds(20)), "the window did not appear");
     }
@@ -39,8 +40,9 @@ internal sealed partial class X11TextWindow
         return (_text.ToString(), _buttons);
     }
 
-    private unsafe void Run(string name, TimeSpan delay)
+    private unsafe void Run(string name, TimeSpan delay, TimeSpan afterFirstKey)
     {
+        WarmUp(name);
         var display = XOpenDisplay(name);
         var window = XCreateSimpleWindow(display, XDefaultRootWindow(display), 0, 0, 400, 300, 0, 0, 0);
         _ = XSelectInput(display, window, 0x1 | 0x4 | 0x20000); // KeyPress, ButtonPress, StructureNotify
@@ -68,7 +70,11 @@ internal sealed partial class X11TextWindow
                     _buttons.Add(*(uint*)((byte*)xevent + 84)); // XButtonEvent.button
                     break;
                 case KeyPress:
-                    Thread.Sleep(delay);
+                    if (delay > TimeSpan.Zero)
+                    {
+                        Thread.Sleep(delay); // not Sleep(0): on a busy machine that waits for all others, with every key
+                    }
+
                     nuint keysym = 0;
                     _ = XLookupString(xevent, buffer, 64, &keysym, 0);
                     if (keysym == Escape)
@@ -77,7 +83,13 @@ internal sealed partial class X11TextWindow
                         return;
                     }
 
-                    Append(keysym);
+                    Append(_text, keysym);
+                    if (afterFirstKey > TimeSpan.Zero)
+                    {
+                        Thread.Sleep(afterFirstKey);
+                        afterFirstKey = TimeSpan.Zero;
+                    }
+
                     break;
                 default:
                     break;
@@ -85,26 +97,50 @@ internal sealed partial class X11TextWindow
         }
     }
 
-    private void Append(nuint keysym)
+    /// <summary>
+    /// Everything that handles a key runs once, on another connection. .NET compiles code when it is first used; on a busy
+    /// machine that took this window longer than any real application takes for a key.
+    /// </summary>
+    private static unsafe void WarmUp(string name)
+    {
+        var display = XOpenDisplay(name);
+        var xevent = stackalloc long[32];
+        new Span<long>(xevent, 32).Clear();
+        *(int*)xevent = KeyPress;
+        xevent[3] = display;
+        *(uint*)((byte*)xevent + 84) = 38; // XKeyEvent.keycode
+        var buffer = stackalloc byte[64];
+        nuint keysym = 0;
+        _ = XLookupString(xevent, buffer, 64, &keysym, 0);
+        var text = new StringBuilder();
+        Append(text, keysym);
+        Append(text, 0x010020AC);
+        *(int*)xevent = MappingNotify;
+        *((int*)xevent + 11) = 1; // XMappingEvent.request: MappingKeyboard
+        _ = XRefreshKeyboardMapping(xevent);
+        _ = XCloseDisplay(display);
+    }
+
+    private static void Append(StringBuilder text, nuint keysym)
     {
         switch (keysym)
         {
             case 0xFF0D:
-                _text.Append('\n');
+                text.Append('\n');
                 break;
             case 0xFF09:
-                _text.Append('\t');
+                text.Append('\t');
                 break;
             case (>= 0xFFE0 and <= 0xFFEF) or (>= 0xFE00 and <= 0xFE0F):
                 break; // Shift, Caps Lock, AltGr
             case < 256:
-                _text.Append((char)keysym);
+                text.Append((char)keysym);
                 break;
             case >= 0x01000000 and <= 0x0110FFFF:
-                _text.Append(new Rune((uint)keysym - 0x01000000).ToString());
+                text.Append(new Rune((uint)keysym - 0x01000000).ToString());
                 break;
             default:
-                _text.Append(CultureInfo.InvariantCulture, $"<{keysym:x}>");
+                text.Append(CultureInfo.InvariantCulture, $"<{keysym:x}>");
                 break;
         }
     }

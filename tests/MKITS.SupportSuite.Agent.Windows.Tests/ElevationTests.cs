@@ -63,7 +63,7 @@ public sealed class ElevationTests
         }
         finally
         {
-            Directory.Delete(directory, recursive: true);
+            TestFolders.Delete(directory);
         }
     }
 

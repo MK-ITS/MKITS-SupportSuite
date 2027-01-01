@@ -15,7 +15,7 @@ public sealed class PermanentAgentTests : IDisposable
 
     public PermanentAgentTests() => Directory.CreateDirectory(_directory);
 
-    public void Dispose() => Directory.Delete(_directory, recursive: true);
+    public void Dispose() => TestFolders.Delete(_directory);
 
     [Theory]
     [InlineData("https://support.example.com", "https://support.example.com/")]
@@ -120,7 +120,7 @@ public sealed class PermanentAgentTests : IDisposable
         {
             running.Kill();
             running.WaitForExit();
-            Directory.Delete(folder, recursive: true);
+            TestFolders.Delete(folder);
         }
     }
 
@@ -153,7 +153,7 @@ public sealed class PermanentAgentTests : IDisposable
         }
         finally
         {
-            Directory.Delete(folder, recursive: true);
+            TestFolders.Delete(folder);
         }
     }
 
@@ -176,7 +176,7 @@ public sealed class PermanentAgentTests : IDisposable
         }
         finally
         {
-            Directory.Delete(folder, recursive: true);
+            TestFolders.Delete(folder);
         }
     }
 
@@ -193,16 +193,19 @@ public sealed class PermanentAgentTests : IDisposable
 
             var held = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read);
             var copying = Task.Run(() => AgentInstaller.CopyExecutable(source, target));
-            await Task.Delay(700);
-            Assert.False(copying.IsCompleted);
-            await held.DisposeAsync();
+            await using (held)
+            {
+                await Task.Delay(700);
+                Assert.False(copying.IsCompleted);
+            }
+
             await copying.WaitAsync(TimeSpan.FromSeconds(15));
 
             Assert.Equal("new", File.ReadAllText(target));
         }
         finally
         {
-            Directory.Delete(folder, recursive: true);
+            TestFolders.Delete(folder);
         }
     }
 
@@ -229,7 +232,7 @@ public sealed class PermanentAgentTests : IDisposable
         }
         finally
         {
-            Directory.Delete(folder, recursive: true);
+            TestFolders.Delete(folder);
         }
     }
 }

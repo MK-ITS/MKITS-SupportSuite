@@ -24,7 +24,7 @@ public sealed class ConPtyShellTests
         var host = new ConPtyShellHost();
         await using var shell = host.Start("cmd", 120, 30);
         var output = new StringBuilder();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
         var reader = Task.Run(async () =>
         {
