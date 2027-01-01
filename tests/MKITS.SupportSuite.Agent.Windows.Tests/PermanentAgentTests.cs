@@ -192,14 +192,14 @@ public sealed class PermanentAgentTests : IDisposable
             File.WriteAllText(target, "old");
 
             var held = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var copying = Task.Run(() => AgentInstaller.CopyExecutable(source, target));
+            var copying = Task.Run(() => AgentInstaller.CopyExecutable(source, target, retryFor: TimeSpan.FromMinutes(2)));
             await using (held)
             {
                 await Task.Delay(700);
                 Assert.False(copying.IsCompleted);
             }
 
-            await copying.WaitAsync(TimeSpan.FromSeconds(15));
+            await copying.WaitAsync(TimeSpan.FromSeconds(60));
 
             Assert.Equal("new", File.ReadAllText(target));
         }

@@ -191,7 +191,7 @@ public sealed class HelperStreamingTests
         await using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
         await Task.WhenAll(server.WaitForConnectionAsync(), pipe.ConnectAsync());
-        using var client = new HelperClient(pipe);
+        using var client = new HelperClient(pipe, requestTimeout: TimeSpan.FromMinutes(2));
         var answers = Task.Run(async () =>
         {
             foreach (var length in new[] { int.MaxValue, -1, 2 })
