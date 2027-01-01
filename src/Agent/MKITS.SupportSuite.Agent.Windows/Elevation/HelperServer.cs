@@ -11,8 +11,10 @@ namespace MKITS.SupportSuite.Agent.Windows.Elevation;
 /// <param name="handler">Carries the requests out.</param>
 /// <param name="onScreenThread">Runs everything but input; one request after the other, answers in request order.</param>
 /// <param name="onInputThread">Runs input.</param>
+/// <param name="finishTimeout">How long a request that is under way may take at the end; default <see cref="FinishTimeout"/>.</param>
 internal sealed class HelperServer(
-    Stream pipe, HelperRequestHandler handler, Func<Func<byte[]?>, Task<byte[]?>> onScreenThread, Func<Func<byte[]?>, Task<byte[]?>> onInputThread)
+    Stream pipe, HelperRequestHandler handler, Func<Func<byte[]?>, Task<byte[]?>> onScreenThread, Func<Func<byte[]?>, Task<byte[]?>> onInputThread,
+    TimeSpan? finishTimeout = null)
 {
     /// <summary>The client sends its next request after the answer; more than a few waiting is a misbehaving client.</summary>
     private const int MaxWaiting = 64;
@@ -36,7 +38,7 @@ internal sealed class HelperServer(
         }
         finally
         {
-            await _answers.WaitAsync(FinishTimeout).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await _answers.WaitAsync(finishTimeout ?? FinishTimeout).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 
@@ -45,7 +47,8 @@ internal sealed class HelperServer(
         while (true)
         {
             var reading = HelperProtocol.ReadAsync(pipe, CancellationToken.None);
-            if (await Task.WhenAny(reading, _failed.Task).ConfigureAwait(false) != reading)
+            _ = await Task.WhenAny(reading, _failed.Task).ConfigureAwait(false);
+            if (_failed.Task.IsCompleted) // also if more has arrived already: nothing after a malformed request is carried out
             {
                 _ = reading.ContinueWith(static t => t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
                 return await _failed.Task.ConfigureAwait(false);

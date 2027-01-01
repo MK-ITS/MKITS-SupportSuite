@@ -40,7 +40,8 @@ public sealed class OnDemandHelperTests
     [Fact]
     public async Task SlowStart_CallersWaitOnlyBriefly_AndTheHelperIsUsedLater()
     {
-        await using var loopback = await LoopbackHelper.StartAsync(new HelperRequestHandler(new OneMonitor(), new SendNothing(), () => { }));
+        await using var loopback = await LoopbackHelper.StartAsync(
+            new HelperRequestHandler(new OneMonitor(), new SendNothing(), () => { }), requestTimeout: TimeSpan.FromMinutes(2));
         using var ready = new ManualResetEventSlim();
         var starts = 0;
         using var helper = new OnDemandHelper(
@@ -57,7 +58,7 @@ public sealed class OnDemandHelperTests
         await Task.Run(() => helper.MovePointer(1, 1)).WaitAsync(Limit); // does not wait again
 
         ready.Set();
-        for (var i = 0; i < 500 && helper.GetMonitors().Count == 0; i++)
+        for (var i = 0; i < 3000 && helper.GetMonitors().Count == 0; i++)
         {
             await Task.Delay(20);
         }

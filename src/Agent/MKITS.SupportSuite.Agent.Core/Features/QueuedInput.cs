@@ -37,6 +37,18 @@ public sealed class QueuedInput(ISessionChannelHandler input) : ISessionChannelH
     private TaskCompletionSource? _space;
     private Exception? _failure;
 
+    /// <summary>Not carried out yet (for tests).</summary>
+    internal int Waiting
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _waiting.Count;
+            }
+        }
+    }
+
     public async Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -84,7 +96,10 @@ public sealed class QueuedInput(ISessionChannelHandler input) : ISessionChannelH
             Start();
         }
 
-        _ = gone.Done.Task.Wait(ReleaseTimeout);
+        if (gone.Done.Task.Wait(ReleaseTimeout))
+        {
+            ThrowIfFailed(); // no further input of this viewer would report it
+        }
     }
 
     /// <summary>Long text in pieces, without tearing surrogate pairs apart; everything else as it is.</summary>

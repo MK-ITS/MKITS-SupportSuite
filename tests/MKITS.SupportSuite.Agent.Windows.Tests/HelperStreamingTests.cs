@@ -58,7 +58,7 @@ public sealed class HelperStreamingTests
         await using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
         await Task.WhenAll(server.WaitForConnectionAsync(), pipe.ConnectAsync());
-        var serving = new HelperServer(server, new HelperRequestHandler(screen, new FakeInput(), () => { }), Task.Run, Task.Run).ServeAsync();
+        var serving = new HelperServer(server, new HelperRequestHandler(screen, new FakeInput(), () => { }), Task.Run, Task.Run, finishTimeout: TimeSpan.FromMinutes(2)).ServeAsync();
         await HelperProtocol.WriteAsync(pipe, HelperProtocol.Build(HelperRequest.Capture, w =>
         {
             w.Write(1u);

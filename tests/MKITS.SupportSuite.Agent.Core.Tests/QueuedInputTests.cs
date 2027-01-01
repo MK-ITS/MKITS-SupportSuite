@@ -48,7 +48,11 @@ public sealed class QueuedInputTests
         await SendAsync("v2", Text("other"));
 
         var gone = Task.Run(() => _input.OnViewerGone("v1"));
-        await Task.Delay(100);
+        for (var i = 0; i < 6000 && _input.Waiting != 2; i++) // the departure and the other viewer's text
+        {
+            await Task.Delay(10);
+        }
+
         Assert.False(gone.IsCompleted); // the keys are released when it returns: the desktop may be closed then
         _slow.Release();
         await gone.WaitAsync(Timeout);
@@ -108,6 +112,24 @@ public sealed class QueuedInputTests
 
         Assert.Equal("broken", error.Message); // logged by the caller (ChannelHandlers)
         await DoneAsync(1);
+    }
+
+    [Fact]
+    public void FailedRelease_IsReportedAtOnce()
+    {
+        var input = new QueuedInput(new BrokenRelease());
+
+        // On an overloaded machine the first call may give up waiting; the failure is reported with the next one then.
+        var error = Enumerable.Range(0, 12).Select(_ => Record.Exception(() => input.OnViewerGone("v1"))).First(e => e is not null);
+
+        Assert.Equal("stuck", error!.Message);
+    }
+
+    private sealed class BrokenRelease : ISessionChannelHandler
+    {
+        public Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public void OnViewerGone(string viewerId) => throw new InvalidOperationException("stuck");
     }
 
     [Fact]

@@ -125,36 +125,46 @@ internal static class LoginSessions
 /// <param name="run">Runs <c>loginctl</c> with arguments; <c>null</c> if it failed, <see cref="TimeoutException"/> if it took too long.</param>
 internal sealed class LoginSessionReader(Func<string[], string?> run)
 {
+    private readonly Lock _gate = new();
     private IReadOnlyList<LoginSession> _last = [];
 
+    /// <summary>One at a time: a slow answer must not replace a newer one, and the computer is busy enough.</summary>
     public IReadOnlyList<LoginSession> Query()
     {
-        try
+        lock (_gate)
         {
-            if (run(["list-sessions", "--no-legend"]) is not { } list)
+            try
             {
-                return Volatile.Read(ref _last); // logind is being restarted; without logind there never was an answer
-            }
-
-            var last = Volatile.Read(ref _last);
-            var sessions = new List<LoginSession>();
-            foreach (var id in LoginSessions.ParseSessionIds(list))
-            {
-                // No details: it ended just now and is missing from the next list, or the call failed. Either way what was
-                // known of it holds until then.
-                var session = run(["show-session", id]) is { } details ? LoginSessions.ParseSession(details) : last.FirstOrDefault(s => s.Id == id);
-                if (session is not null)
+                if (run(["list-sessions", "--no-legend"]) is { } list)
                 {
-                    sessions.Add(session);
+                    _last = Details(list);
                 }
+
+                // Otherwise logind is being restarted; without logind there never was an answer.
+            }
+            catch (TimeoutException)
+            {
+                // the last answer holds
             }
 
-            Volatile.Write(ref _last, sessions);
-            return sessions;
+            return _last;
         }
-        catch (TimeoutException)
+    }
+
+    private List<LoginSession> Details(string list)
+    {
+        var sessions = new List<LoginSession>();
+        foreach (var id in LoginSessions.ParseSessionIds(list))
         {
-            return Volatile.Read(ref _last);
+            // No details: it ended just now and is missing from the next list, or the call failed. Either way what was
+            // known of it holds until then.
+            var session = run(["show-session", id]) is { } details ? LoginSessions.ParseSession(details) : _last.FirstOrDefault(s => s.Id == id);
+            if (session is not null)
+            {
+                sessions.Add(session);
+            }
         }
+
+        return sessions;
     }
 }
