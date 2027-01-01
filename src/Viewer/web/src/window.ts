@@ -37,8 +37,9 @@ export class AdaptiveWindow {
     this.onTheWay.push({ total: this.sent, ahead: this.sent - this.acknowledged, sentAt: this.now() });
   }
 
-  /** The receiver has `total` bytes since the start. */
-  acknowledge(total: number): void {
+  /** The receiver has `claimed` bytes since the start. */
+  acknowledge(claimed: number): void {
+    const total = Math.min(claimed, this.sent); // more than was sent would open the window for good
     if (total <= this.acknowledged) {
       return;
     }

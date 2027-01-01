@@ -85,6 +85,14 @@ describe("AdaptiveWindow", () => {
     expect(room()).toBe(2 * SMALL_CHUNK_SIZE);
   });
 
+  it("does not open when more is acknowledged than was sent", () => {
+    const window = uploadWindow(() => 0);
+    window.sending(SMALL_CHUNK_SIZE);
+    window.acknowledge(Number.MAX_SAFE_INTEGER);
+    expect(window.canSend(window.size)).toBe(true);
+    expect(window.canSend(window.size + 1)).toBe(false);
+  });
+
   it("closes for a measurement only until the link answered", () => {
     let now = 0;
     const window: AdaptiveWindow = uploadWindow(() => now);

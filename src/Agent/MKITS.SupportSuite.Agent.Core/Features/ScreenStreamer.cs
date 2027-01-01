@@ -236,6 +236,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
         }
 
         viewer.Codec = codec;
+        viewer.StreamFailed = false;
     }
 
     private static MonitorDescriptor? Primary(IReadOnlyList<MonitorDescriptor> monitors) =>
@@ -326,7 +327,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
 
             EncodedFrame? frame;
             var refined = false;
-            if (viewer.Codec != VideoCodec.Jpeg)
+            if (viewer.Codec != VideoCodec.Jpeg && !viewer.StreamFailed)
             {
                 // Own encoder per viewer: every encoded frame must reach this viewer's decoder.
                 var keyframe = viewer.TakeForce();
@@ -341,37 +342,24 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
                     continue;
                 }
 
-                // JPEG in place of the stream (an image the encoder cannot do): unchanged images are not sent again, and
-                // once encoding works again the stream starts with a keyframe (the viewer's decoder missed it all).
+                // JPEG in place of the stream (an image the encoder cannot do): from now on treated like JPEG.
                 if (frame.Codec == VideoCodec.Jpeg)
                 {
-                    var hash = SHA256.HashData(frame.Data);
-                    viewer.ForceNextFrame();
-                    if (viewer.IsUnchanged(hash) && !viewer.IsRefreshDue(now))
-                    {
-                        continue;
-                    }
-
-                    viewer.Remember(hash, viewer.Quality, now);
+                    viewer.StreamFailed = true;
+                    viewer.Remember(SHA256.HashData(frame.Data), viewer.Quality, now);
                 }
             }
             else
             {
-                var monitor = viewer.MonitorId;
-                (frame, refined) = NextImage(viewer, now, quality =>
-                {
-                    var key = (monitor, quality);
-                    if (!captured.TryGetValue(key, out var image))
-                    {
-                        image = _source.Capture(monitor, quality, cancellationToken);
-                        captured[key] = image;
-                    }
-
-                    return image;
-                });
+                (frame, refined) = NextImage(viewer, now, Capture(viewer, viewerId, captured, cancellationToken));
                 if (frame is null)
                 {
                     continue;
+                }
+
+                if (frame.Codec != VideoCodec.Jpeg)
+                {
+                    viewer.StreamFailed = false; // encoding works again; this is the keyframe the decoder needs
                 }
             }
 
@@ -406,6 +394,31 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
     }
 
     /// <summary>
+    /// Captures in a given quality: a JPEG image that all viewers of a monitor share, or for a viewer whose stream failed
+    /// the source's image in its place – or the stream again, always with a keyframe.
+    /// </summary>
+    private Func<int, EncodedFrame?> Capture(ViewerStream viewer, string viewerId, Dictionary<(uint Monitor, int Quality), EncodedFrame?> captured, CancellationToken cancellationToken)
+    {
+        var monitor = viewer.MonitorId;
+        if (viewer.Codec is var codec && codec != VideoCodec.Jpeg)
+        {
+            return quality => _source.CaptureStream(monitor, viewerId, codec, quality, keyframe: true, cancellationToken);
+        }
+
+        return quality =>
+        {
+            var key = (monitor, quality);
+            if (!captured.TryGetValue(key, out var image))
+            {
+                image = _source.Capture(monitor, quality, cancellationToken);
+                captured[key] = image;
+            }
+
+            return image;
+        };
+    }
+
+    /// <summary>
     /// The JPEG image to send now, if any. The screen is compared in the quality of the last image sent – another
     /// quality would look like a change. Once it stays still, a lower quality is made up for with a full one.
     /// </summary>
@@ -415,9 +428,9 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
         if (viewer.SentQuality is { } sent)
         {
             var image = capture(sent);
-            if (image is null)
+            if (image is null || image.Codec != VideoCodec.Jpeg)
             {
-                return default;
+                return (image, false);
             }
 
             if (viewer.IsUnchanged(SHA256.HashData(image.Data)))
@@ -515,6 +528,9 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
         public int Quality { get; set; } = 60;
 
         public VideoCodec Codec { get; set; } = VideoCodec.Jpeg;
+
+        /// <summary>The source sends JPEG in place of the stream (only used by the streaming loop and when the codec changes).</summary>
+        public bool StreamFailed { get; set; }
 
         /// <summary>The codecs the viewer can decode, as it last told (the source may gain or lose support later).</summary>
         public IReadOnlyList<VideoCodec> AcceptedCodecs { get; set; } = [];

@@ -51,10 +51,19 @@ public sealed class SlowLinkTests : IAsyncDisposable
         Assert.InRange(_context.Frames("v1").Count, 180, 201); // 10 frames per second
     }
 
-    [Fact]
-    public async Task ScreenBecomesStill_GetsFullQualityOnce_ThenTheLinkIsIdle()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the viewer wants H.264, but the encoder cannot do this size
+    public async Task ScreenBecomesStill_GetsFullQualityOnce_ThenTheLinkIsIdle(bool inPlaceOfStream)
     {
         await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        if (inPlaceOfStream)
+        {
+            _screen.Streams.Add(VideoCodec.H264);
+            _screen.StreamAsJpeg = true;
+            await _streamer.HandleAsync(_context, "v1", new SessionPayload { QualitySettings = new QualitySettings { Codecs = { VideoCodec.H264 } } }, CancellationToken.None);
+        }
+
         await RunAsync(seconds: 20, bytesPerSecond: 125_000, changing: true);
         Assert.InRange(_context.Frames("v1")[^1].Data[^1], 1, 59);
         var before = _context.Frames("v1").Count;

@@ -85,15 +85,16 @@ public sealed class AdaptiveWindowTests
     }
 
     [Fact]
-    public void Acknowledge_MoreThanWasSent_IsHarmless()
+    public void Acknowledge_MoreThanWasSent_DoesNotOpenTheWindow()
     {
         var window = Create();
         window.Sending(Chunk);
 
         Assert.True(window.Acknowledge(ulong.MaxValue));
 
-        Assert.True(window.CanSend(Chunk));
-        Assert.InRange(window.Size, Minimum, TransferFiles.AckWindow);
+        Assert.True(window.CanSend(window.Size));
+        Assert.False(window.CanSend(window.Size + 1));
+        Assert.Equal(Start, window.Size);
     }
 
     private AdaptiveWindow Create() => new(Minimum, Start, TransferFiles.AckWindow, _clock);

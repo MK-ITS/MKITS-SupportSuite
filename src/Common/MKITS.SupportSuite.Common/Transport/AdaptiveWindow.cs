@@ -85,7 +85,7 @@ public sealed class AdaptiveWindow
     {
         lock (_gate)
         {
-            var value = (long)Math.Min(total, (ulong)long.MaxValue);
+            var value = (long)Math.Min(total, (ulong)_sent); // more than was sent would open the window for good
             if (value <= _acknowledged)
             {
                 return false;
