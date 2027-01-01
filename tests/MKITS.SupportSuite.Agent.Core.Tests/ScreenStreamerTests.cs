@@ -35,6 +35,7 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
         await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
 
         await TickAsync();
+        await Ack("v1");
         _screen.Content++;
         await TickAsync();
 
@@ -85,51 +86,70 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
         _screen.Streams.Add(VideoCodec.H264); // inter frames: a decoder that missed frames needs a keyframe
         await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
         await AcceptAsync("v1", VideoCodec.H264);
+        await OpenWindowAsync();
+        var before = _context.Frames("v1").Count;
         for (var i = 0; i < 3; i++)
         {
             _screen.Content++;
             await TickAsync();
         }
 
-        Assert.Equal(ScreenStreamer.MaxFramesInFlight, _context.Frames("v1").Count);
+        Assert.Equal(before + ScreenStreamer.MaxFramesInFlight, _context.Frames("v1").Count);
         for (var i = 0; i < 12; i++)
         {
             _screen.Content++;
             await TickAsync(); // 14 s after the first frame of the window: still waiting
         }
 
-        Assert.Equal(ScreenStreamer.MaxFramesInFlight, _context.Frames("v1").Count);
+        Assert.Equal(before + ScreenStreamer.MaxFramesInFlight, _context.Frames("v1").Count);
 
         _screen.Content++;
         await TickAsync(TimeSpan.FromSeconds(3)); // 17 s: the window counts as lost
 
         var frames = _context.Frames("v1");
-        Assert.Equal(ScreenStreamer.MaxFramesInFlight + 1, frames.Count);
+        Assert.Equal(before + ScreenStreamer.MaxFramesInFlight + 1, frames.Count);
         Assert.All(frames, f => Assert.Equal(VideoCodec.H264, f.Codec));
-        Assert.Equal([true, false, false, true], frames.Select(f => f.Keyframe));
+        Assert.Equal([true, false, false, false, false, true], frames.Select(f => f.Keyframe));
     }
 
     [Fact]
     public async Task FlowControl_StopsAfterThreeUnacknowledged_AndResumesAfterAck()
     {
         await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await OpenWindowAsync();
+        var before = _context.Frames("v1").Count;
+        var step = TimeSpan.FromMilliseconds(100);
 
-        for (var i = 0; i < 6; i++)
-        {
-            _screen.Content++;
-            await TickAsync();
-        }
-
-        Assert.Equal(ScreenStreamer.MaxFramesInFlight, _context.Frames("v1").Count);
-
-        await _streamer.HandleAsync(_context, "v1", new SessionPayload { FrameAck = new FrameAck { FrameSequence = 2 } }, CancellationToken.None);
         for (var i = 0; i < 4; i++)
         {
             _screen.Content++;
+            await TickAsync(step);
+        }
+
+        Assert.Equal(before + ScreenStreamer.MaxFramesInFlight, _context.Frames("v1").Count);
+
+        await _streamer.HandleAsync(_context, "v1", new SessionPayload { FrameAck = new FrameAck { FrameSequence = (ulong)before + 2 } }, CancellationToken.None);
+        for (var i = 0; i < 4; i++)
+        {
+            _screen.Content++;
+            await TickAsync(step);
+        }
+
+        Assert.Equal(before + ScreenStreamer.MaxFramesInFlight + 2, _context.Frames("v1").Count);
+    }
+
+    [Fact]
+    public async Task FlowControl_UnknownLink_OneFrameUntilTheFirstAcknowledgment()
+    {
+        await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+
+        for (var i = 0; i < 3; i++)
+        {
+            _screen.Content++;
             await TickAsync();
         }
 
-        Assert.Equal(5, _context.Frames("v1").Count);
+        Assert.Single(_context.Frames("v1"));
     }
 
     [Fact]
@@ -143,8 +163,7 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
         await TickAsync(TimeSpan.FromMilliseconds(500));
         Assert.Single(_context.Frames("v1"));
 
-        _time.Advance(TimeSpan.FromSeconds(1));
-        await TickAsync();
+        await TickAsync(ScreenStreamer.RefreshInterval);
         Assert.Equal(2, _context.Frames("v1").Count);
     }
 
@@ -155,6 +174,7 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
         await _streamer.HandleAsync(_context, "v1", new SessionPayload { SelectMonitor = new SelectMonitor { MonitorId = 2 } }, CancellationToken.None);
         await TickAsync();
         Assert.Equal(2u, _context.Frames("v1")[^1].MonitorId);
+        await Ack("v1");
 
         _screen.Monitors.RemoveAll(m => m.Id == 2); // the right-hand monitor was unplugged
         await TickAsync(ScreenStreamer.MonitorCheckInterval);
@@ -292,6 +312,7 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
         await AcceptAsync("v1", VideoCodec.H264, VideoCodec.Jpeg);
 
         await TickAsync();
+        await Ack("v1");
         await TickAsync(); // unchanged content: a stream still sends (the encoder decides how small)
         await _streamer.HandleAsync(_context, "v1", new SessionPayload { SelectMonitor = new SelectMonitor { MonitorId = 2 } }, CancellationToken.None);
         await Ack("v1");
@@ -384,6 +405,17 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
         var settings = new QualitySettings();
         settings.Codecs.AddRange(codecs);
         return _streamer.HandleAsync(_context, viewerId, new SessionPayload { QualitySettings = settings }, CancellationToken.None);
+    }
+
+    /// <summary>Prompt acknowledgments: the link is fast, and the whole window may be used.</summary>
+    private async Task OpenWindowAsync()
+    {
+        for (var i = 1; i < ScreenStreamer.MaxFramesInFlight; i++)
+        {
+            _screen.Content++;
+            await TickAsync();
+            await Ack("v1");
+        }
     }
 
     private async Task TickAsync(TimeSpan? advance = null)

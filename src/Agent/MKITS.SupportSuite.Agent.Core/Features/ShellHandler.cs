@@ -6,6 +6,7 @@ using Google.Protobuf;
 using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Transport;
 
 namespace MKITS.SupportSuite.Agent.Core.Features;
 
@@ -40,9 +41,9 @@ public interface IShellHost
 /// <paramref name="elevatedHost"/> (ADR-0028); without one – or without a normal <paramref name="host"/> – such
 /// requests are refused (exit code -1). Administrator shells also need the viewer's
 /// <see cref="ViewerPermissions.ShellAdmin"/> permission (ADR-0029); a refused request is never downgraded.
-/// Flow control: output is read from the shell only while less than <see cref="OutputWindow"/> bytes are
-/// unacknowledged by the viewer (<c>ShellAck</c>) – a fast command does not flood a slow viewer (the relay would
-/// disconnect it); the shell waits instead, as over SSH.
+/// Flow control: output is read from the shell only while the viewer acknowledges it (<c>ShellAck</c>) – a fast command
+/// does not flood a slow viewer (the relay would disconnect it); the shell waits instead, as over SSH. How much may be
+/// on the way follows the link, at most <see cref="OutputWindow"/>: on a slow one Ctrl+C otherwise showed seconds later.
 /// </summary>
 /// <param name="host">Shells with the rights of the logged-on user; <c>null</c> if this handler only serves elevated shells.</param>
 /// <param name="elevatedHost">Administrator/root shells; <c>null</c> if this agent cannot elevate (right now).</param>
@@ -59,6 +60,14 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
 
     /// <summary>Most output bytes sent ahead of the viewer's acknowledgment.</summary>
     internal const long OutputWindow = 512 * 1024;
+
+    /// <summary>
+    /// The viewer acknowledges in steps of 64 KiB: with a smaller window both sides would wait for each other for ever.
+    /// </summary>
+    internal const long MinOutputWindow = (64 * 1024) + OutputChunkSize;
+
+    /// <summary>The window until something is known about the link.</summary>
+    internal const long StartOutputWindow = 128 * 1024;
 
     /// <summary>Most input bytes that wait for a program which does not read them; more of it ends the shell.</summary>
     internal const long MaxPendingInput = 8 * 1024 * 1024;
@@ -185,12 +194,12 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
         var token = shell.Stopping.Token;
         try
         {
-            long sent = 0, afterExit = 0;
+            long afterExit = 0;
             while (true)
             {
                 // Once the shell has exited only a remainder is left, which goes out without waiting for the viewer – unless
                 // a program in the background goes on writing: that must not keep the terminal open.
-                await shell.WaitForWindowAsync(sent, token).ConfigureAwait(false);
+                await shell.WaitForWindowAsync(token).ConfigureAwait(false);
                 var exited = shell.Process.Exited.IsCompleted;
                 if (exited && afterExit >= OutputWindow)
                 {
@@ -203,11 +212,11 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
                     break;
                 }
 
+                shell.Window.Sending(read);
                 await context.SendAsync(viewerId, new SessionPayload
                 {
                     ShellData = new ShellData { ShellId = shellId, Data = ByteString.CopyFrom(buffer, 0, read) },
                 }, token).ConfigureAwait(false);
-                sent += read;
                 afterExit += exited ? read : 0;
             }
 
@@ -277,6 +286,8 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
 
         public CancellationTokenSource Stopping { get; } = new();
 
+        public AdaptiveWindow Window { get; } = new(MinOutputWindow, StartOutputWindow, OutputWindow);
+
         public Task? Pump { get; set; }
 
         public Task? Input { get; set; }
@@ -293,7 +304,6 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
 
         private long _pendingInput;
 
-        private long _acknowledged;
         private TaskCompletionSource _progress = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void Enqueue(ReadOnlyMemory<byte> data)
@@ -330,28 +340,21 @@ public sealed class ShellHandler(IShellHost? host, IShellHost? elevatedHost = nu
         /// <summary>The viewer processed <paramref name="received"/> output bytes (acknowledgments only move forward).</summary>
         public void Acknowledge(ulong received)
         {
-            var value = (long)Math.Min(received, (ulong)long.MaxValue);
-            long current;
-            while (value > (current = Interlocked.Read(ref _acknowledged)))
+            if (Window.Acknowledge(received))
             {
-                if (Interlocked.CompareExchange(ref _acknowledged, value, current) == current)
-                {
-                    Interlocked.Exchange(ref _progress, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
-                    return;
-                }
+                Interlocked.Exchange(ref _progress, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
             }
         }
 
         /// <summary>
-        /// Waits until less than <see cref="OutputWindow"/> of <paramref name="sent"/> is unacknowledged (no timeout: the shell
-        /// just waits) or the shell has exited.
+        /// Waits until more output may be sent (no timeout: the shell just waits) or the shell has exited.
         /// </summary>
-        public async Task WaitForWindowAsync(long sent, CancellationToken cancellationToken)
+        public async Task WaitForWindowAsync(CancellationToken cancellationToken)
         {
-            while (sent - Interlocked.Read(ref _acknowledged) >= OutputWindow && !Process.Exited.IsCompleted)
+            while (!Window.CanSend(OutputChunkSize) && !Process.Exited.IsCompleted)
             {
                 var progress = Volatile.Read(ref _progress);
-                if (sent - Interlocked.Read(ref _acknowledged) < OutputWindow)
+                if (Window.CanSend(OutputChunkSize))
                 {
                     break;
                 }

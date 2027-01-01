@@ -59,7 +59,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
     private readonly ConcurrentDictionary<string, Incoming> _incoming = new(StringComparer.Ordinal);
     /// <summary>Offers to the customer: <c>null</c> once accepted, otherwise why not (<see cref="Declined"/>, or a reason to show).</summary>
     private readonly ConcurrentDictionary<string, TaskCompletionSource<string?>> _decisions = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, Upload> _uploads = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, OutgoingTransfer> _uploads = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Question> _asking = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -238,7 +238,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
 
     private async Task<bool> StreamFileAsync(string transferId, string name, FileInfo info, CancellationToken cancellationToken)
     {
-        using var upload = new Upload(cancellationToken);
+        using var upload = new OutgoingTransfer(_timeProvider, cancellationToken);
         _uploads[transferId] = upload;
         try
         {
@@ -247,7 +247,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         catch (OperationCanceledException) when (upload.Reason is { } reason && !cancellationToken.IsCancellationRequested)
         {
             ui.OnTransferFailed(name, reason);
-            if (reason == Upload.TimeoutReason)
+            if (reason == OutgoingTransfer.TimeoutReason)
             {
                 // The customer's side is still there but stopped acknowledging: tell it, so it drops the partial file.
                 await send(new SessionPayload { FileCancel = new FileCancel { TransferId = transferId, Reason = reason } }, cancellationToken).ConfigureAwait(false);
@@ -269,7 +269,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         }
     }
 
-    private async Task<bool> StreamChunksAsync(string transferId, string name, FileInfo info, Upload upload)
+    private async Task<bool> StreamChunksAsync(string transferId, string name, FileInfo info, OutgoingTransfer upload)
     {
         var cancellationToken = upload.Token;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -283,9 +283,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
             long offset = 0;
             while (offset < info.Length)
             {
-                // Flow control: at most AckWindow ahead of what the customer's side stored.
-                await upload.WaitForWindowAsync(offset, _timeProvider).ConfigureAwait(false);
-                var wanted = (int)Math.Min(buffer.Length, info.Length - offset);
+                var wanted = await upload.WaitForChunkAsync(info.Length - offset).ConfigureAwait(false); // flow control
                 var read = await stream.ReadAsync(buffer.AsMemory(0, wanted), cancellationToken).ConfigureAwait(false);
                 if (read == 0)
                 {
@@ -295,6 +293,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
                 }
 
                 hash.AppendData(buffer, 0, read);
+                upload.Sending(read);
                 var chunk = new FileChunk { TransferId = transferId, Offset = (ulong)offset, Data = ByteString.CopyFrom(buffer, 0, read) };
                 if (!await send(new SessionPayload { FileChunk = chunk }, cancellationToken).ConfigureAwait(false))
                 {
@@ -316,7 +315,7 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         }
 
         // Sent is not saved: the customer's side may still fail the checksum or have nowhere to put the file.
-        await upload.WaitForSavedAsync(_timeProvider).ConfigureAwait(false);
+        await upload.WaitForSavedAsync().ConfigureAwait(false);
         return true;
     }
 
@@ -556,99 +555,6 @@ public sealed class FileTransfers(Func<SessionPayload, CancellationToken, Task<b
         transfer.Discard();
         ui.OnTransferFailed(transfer.FileName, reason);
         await send(new SessionPayload { FileCancel = new FileCancel { TransferId = transferId, Reason = reason } }, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// An upload that the customer's side can stop (FileCancel) or that ends with the keys; it sends ahead of the
-    /// customer's acknowledgments by at most <see cref="TransferFiles.AckWindow"/>.
-    /// </summary>
-    private sealed class Upload(CancellationToken sessionToken) : IDisposable
-    {
-        public const string TimeoutReason = "timeout";
-
-        private readonly CancellationTokenSource _cts = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
-        private string? _reason;
-        private long _acknowledged;
-        private TaskCompletionSource _progress = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource _saved = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public CancellationToken Token => _cts.Token;
-
-        public string? Reason => Volatile.Read(ref _reason);
-
-        public void Cancel(string reason)
-        {
-            if (Interlocked.CompareExchange(ref _reason, reason, null) is null)
-            {
-                try
-                {
-                    _cts.Cancel();
-                }
-                catch (ObjectDisposedException)
-                {
-                    // the upload just finished
-                }
-            }
-        }
-
-        /// <summary>The customer's side stored <paramref name="received"/> bytes (acknowledgments only move forward).</summary>
-        public void Acknowledge(ulong received)
-        {
-            var value = (long)Math.Min(received, (ulong)long.MaxValue);
-            long current;
-            while (value > (current = Interlocked.Read(ref _acknowledged)))
-            {
-                if (Interlocked.CompareExchange(ref _acknowledged, value, current) == current)
-                {
-                    Interlocked.Exchange(ref _progress, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
-                    return;
-                }
-            }
-        }
-
-        /// <summary>Waits until a chunk at <paramref name="offset"/> is within the window; cancels with <c>timeout</c> if acknowledgments stop.</summary>
-        public async Task WaitForWindowAsync(long offset, TimeProvider timeProvider)
-        {
-            while (offset - Interlocked.Read(ref _acknowledged) >= TransferFiles.AckWindow)
-            {
-                var progress = Volatile.Read(ref _progress);
-                if (offset - Interlocked.Read(ref _acknowledged) < TransferFiles.AckWindow)
-                {
-                    break; // acknowledged in between
-                }
-
-                try
-                {
-                    await progress.Task.WaitAsync(TransferFiles.AckTimeout, timeProvider, Token).ConfigureAwait(false);
-                }
-                catch (TimeoutException)
-                {
-                    Cancel(TimeoutReason);
-                    Token.ThrowIfCancellationRequested();
-                }
-            }
-        }
-
-        /// <summary>The receiver confirmed that it verified the file and stored it under its final name.</summary>
-        public void MarkSaved() => _saved.TrySetResult();
-
-        /// <summary>
-        /// Waits for the receiver's confirmation after <c>FileComplete</c>. A <c>FileCancel</c> (checksum, storage)
-        /// cancels instead; no answer within <see cref="TransferFiles.SaveTimeout"/> counts as sent (older receiver).
-        /// </summary>
-        public async Task WaitForSavedAsync(TimeProvider timeProvider)
-        {
-            try
-            {
-                await _saved.Task.WaitAsync(TransferFiles.SaveTimeout, timeProvider, Token).ConfigureAwait(false);
-            }
-            catch (TimeoutException)
-            {
-                // A receiver before protocol 0.8 never confirms; it would have cancelled on a failure.
-            }
-        }
-
-        public void Dispose() => _cts.Dispose();
     }
 
     /// <summary>An open question to the supporter; <see cref="Withdraw"/> closes it (FileCancel, reset).</summary>

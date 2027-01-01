@@ -60,7 +60,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     private readonly Lock _gate = new();
     /// <summary>Viewers that were offered a file: <c>null</c> once accepted, otherwise why not (<see cref="Declined"/>, or a reason to show).</summary>
     private readonly ConcurrentDictionary<string, TaskCompletionSource<string?>> _pendingDecisions = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, Outgoing> _outgoing = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, OutgoingTransfer> _outgoing = new(StringComparer.Ordinal);
 
     public async Task HandleAsync(ISessionContext context, string viewerId, SessionPayload payload, CancellationToken cancellationToken)
     {
@@ -278,7 +278,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     {
         var key = Key(viewerId, transferId);
         var name = SanitizeFileName(Path.GetFileName(path));
-        using var outgoing = new Outgoing(cancellationToken);
+        using var outgoing = new OutgoingTransfer(_timeProvider, cancellationToken);
         _outgoing[key] = outgoing;
         try
         {
@@ -293,14 +293,15 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
                 long offset = 0;
                 while (offset < size)
                 {
-                    await outgoing.WaitForWindowAsync((ulong)offset, _timeProvider).ConfigureAwait(false);
-                    var read = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, size - offset)), outgoing.Token).ConfigureAwait(false);
+                    var wanted = await outgoing.WaitForChunkAsync(size - offset).ConfigureAwait(false); // flow control
+                    var read = await stream.ReadAsync(buffer.AsMemory(0, wanted), outgoing.Token).ConfigureAwait(false);
                     if (read == 0)
                     {
                         throw new IOException("The file became shorter while it was sent.");
                     }
 
                     hash.AppendData(buffer, 0, read);
+                    outgoing.Sending(read);
                     await context.SendAsync(viewerId, new SessionPayload
                     {
                         FileChunk = new FileChunk { TransferId = transferId, Offset = (ulong)offset, Data = ByteString.CopyFrom(buffer, 0, read) },
@@ -316,13 +317,13 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
             }, outgoing.Token).ConfigureAwait(false);
 
             // Sent is not saved: the viewer may still fail the checksum or have nowhere to put the file.
-            await outgoing.WaitForSavedAsync(_timeProvider).ConfigureAwait(false);
+            await outgoing.WaitForSavedAsync().ConfigureAwait(false);
             return true;
         }
         catch (OperationCanceledException) when (outgoing.Reason is { } reason && !cancellationToken.IsCancellationRequested)
         {
             ui.OnTransferFailed(name, reason);
-            if (reason == Outgoing.TimeoutReason)
+            if (reason == OutgoingTransfer.TimeoutReason)
             {
                 // The viewer is still there but stopped acknowledging: tell it, so it drops the partial file.
                 await context.SendAsync(viewerId, new SessionPayload { FileCancel = new FileCancel { TransferId = transferId, Reason = reason } }, cancellationToken).ConfigureAwait(false);
@@ -476,7 +477,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
 
             return question.Task.IsCompleted ? (null, "cancelled")
                 : cancellationToken.IsCancellationRequested ? (null, null)
-                : (null, Outgoing.TimeoutReason);
+                : (null, OutgoingTransfer.TimeoutReason);
         }
         finally
         {
@@ -598,99 +599,6 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     internal static bool IsValidTransferId(string? transferId) => TransferFiles.IsValidTransferId(transferId);
 
     internal static string UniquePath(string directory, string fileName) => TransferFiles.UniquePath(directory, fileName);
-
-    /// <summary>
-    /// An outgoing stream that the receiving viewer can stop (FileCancel) or that ends when the viewer leaves; it sends
-    /// ahead of the viewer's acknowledgments by at most <see cref="TransferFiles.AckWindow"/>.
-    /// </summary>
-    private sealed class Outgoing(CancellationToken sessionToken) : IDisposable
-    {
-        public const string TimeoutReason = "timeout";
-
-        private readonly CancellationTokenSource _cts = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
-        private string? _reason;
-        private long _acknowledged;
-        private TaskCompletionSource _progress = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource _saved = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public CancellationToken Token => _cts.Token;
-
-        public string? Reason => Volatile.Read(ref _reason);
-
-        public void Cancel(string reason)
-        {
-            if (Interlocked.CompareExchange(ref _reason, reason, null) is null)
-            {
-                try
-                {
-                    _cts.Cancel();
-                }
-                catch (ObjectDisposedException)
-                {
-                    // the stream just finished
-                }
-            }
-        }
-
-        /// <summary>The viewer stored <paramref name="received"/> bytes (acknowledgments only move forward).</summary>
-        public void Acknowledge(ulong received)
-        {
-            var value = (long)Math.Min(received, (ulong)long.MaxValue);
-            long current;
-            while (value > (current = Interlocked.Read(ref _acknowledged)))
-            {
-                if (Interlocked.CompareExchange(ref _acknowledged, value, current) == current)
-                {
-                    Interlocked.Exchange(ref _progress, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
-                    return;
-                }
-            }
-        }
-
-        /// <summary>Waits until a chunk at <paramref name="offset"/> is within the window; cancels with <c>timeout</c> if acknowledgments stop.</summary>
-        public async Task WaitForWindowAsync(ulong offset, TimeProvider timeProvider)
-        {
-            while ((long)offset - Interlocked.Read(ref _acknowledged) >= TransferFiles.AckWindow)
-            {
-                var progress = Volatile.Read(ref _progress);
-                if ((long)offset - Interlocked.Read(ref _acknowledged) < TransferFiles.AckWindow)
-                {
-                    break; // acknowledged in between
-                }
-
-                try
-                {
-                    await progress.Task.WaitAsync(TransferFiles.AckTimeout, timeProvider, Token).ConfigureAwait(false);
-                }
-                catch (TimeoutException)
-                {
-                    Cancel(TimeoutReason);
-                    Token.ThrowIfCancellationRequested();
-                }
-            }
-        }
-
-        /// <summary>The receiver confirmed that it verified the file and stored it under its final name.</summary>
-        public void MarkSaved() => _saved.TrySetResult();
-
-        /// <summary>
-        /// Waits for the receiver's confirmation after <c>FileComplete</c>. A <c>FileCancel</c> (checksum, storage)
-        /// cancels instead; no answer within <see cref="TransferFiles.SaveTimeout"/> counts as sent (older receiver).
-        /// </summary>
-        public async Task WaitForSavedAsync(TimeProvider timeProvider)
-        {
-            try
-            {
-                await _saved.Task.WaitAsync(TransferFiles.SaveTimeout, timeProvider, Token).ConfigureAwait(false);
-            }
-            catch (TimeoutException)
-            {
-                // A receiver before protocol 0.8 never confirms; it would have cancelled on a failure.
-            }
-        }
-
-        public void Dispose() => _cts.Dispose();
-    }
 
     private sealed class Incoming(string fileName, long size, string partPath, FileStream stream, string directory) : IDisposable
     {

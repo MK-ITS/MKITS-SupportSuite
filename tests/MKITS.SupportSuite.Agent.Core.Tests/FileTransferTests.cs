@@ -336,7 +336,7 @@ public sealed class FileTransferTests : IDisposable
     {
         Directory.CreateDirectory(_directory);
         var path = Path.Combine(_directory, "log.txt");
-        var content = RandomNumberGenerator.GetBytes(FileTransferHandler.ChunkSize + 10);
+        var content = RandomNumberGenerator.GetBytes(TransferFiles.SmallChunkSize + 10);
         await File.WriteAllBytesAsync(path, content);
 
         var sending = _handler.SendFileAsync(_context, "v1", path, CancellationToken.None);
@@ -610,12 +610,12 @@ public sealed class FileTransferTests : IDisposable
     }
 
     [Fact]
-    public async Task Send_KeepsAtMostTheAckWindowUnacknowledged()
+    public async Task Send_KeepsAtMostTheWindowUnacknowledged()
     {
         Directory.CreateDirectory(_directory);
         var path = Path.Combine(_directory, "big.bin");
-        var windowChunks = (int)(TransferFiles.AckWindow / FileTransferHandler.ChunkSize);
-        await File.WriteAllBytesAsync(path, new byte[(windowChunks + 2) * FileTransferHandler.ChunkSize]);
+        const int windowChunks = 4; // at the start; later it follows the link (AdaptiveWindowTests)
+        await File.WriteAllBytesAsync(path, new byte[(windowChunks + 2) * TransferFiles.SmallChunkSize]);
 
         var sending = _handler.SendFileAsync(_context, "v1", path, CancellationToken.None);
         var transferId = (await WaitForAsync(SessionPayload.BodyOneofCase.FileOffer)).FileOffer.TransferId;
@@ -626,12 +626,12 @@ public sealed class FileTransferTests : IDisposable
         Assert.Equal(windowChunks, Chunks()); // the window is full: waits for the viewer
         Assert.False(sending.IsCompleted);
 
-        await AckAsync(transferId, FileTransferHandler.ChunkSize); // one chunk stored: one more may go
+        await AckAsync(transferId, TransferFiles.SmallChunkSize); // one chunk stored: one more may go
         await WaitForChunksAsync(windowChunks + 1);
         await Task.Delay(100);
         Assert.Equal(windowChunks + 1, Chunks());
 
-        await AckAsync(transferId, (windowChunks + 2) * FileTransferHandler.ChunkSize);
+        await AckAsync(transferId, (windowChunks + 2) * TransferFiles.SmallChunkSize);
         Assert.True(await sending.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal(windowChunks + 2, Chunks());
     }

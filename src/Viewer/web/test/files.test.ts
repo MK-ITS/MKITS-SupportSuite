@@ -5,8 +5,8 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 import {
   ACK_TIMEOUT_MS,
-  ACK_WINDOW,
   CHUNK_SIZE,
+  SMALL_CHUNK_SIZE,
   DECISION_TIMEOUT_MS,
   FILE_FAILURE_REASONS,
   FileTransfers,
@@ -253,7 +253,7 @@ describe("FileTransfers", () => {
 
   it("uploads in chunks after the customer accepted, with checksum", async () => {
     const { transfers, sent } = setup();
-    const content = new Uint8Array(CHUNK_SIZE * 2 + 1).map((_, i) => (i * 7) & 0xff);
+    const content = new Uint8Array(SMALL_CHUNK_SIZE * 2 + 1).map((_, i) => (i * 7) & 0xff);
     const file = { name: "tool.zip", size: content.length, slice: (s: number, e: number) => ({ arrayBuffer: async () => content.slice(s, e).buffer }) };
 
     const upload = transfers.upload(file);
@@ -369,10 +369,10 @@ describe("FileTransfers", () => {
     expect(acks).toEqual([4n, 10n]);
   });
 
-  it("keeps at most the ack window unacknowledged", async () => {
+  it("keeps at most the window unacknowledged", async () => {
     const { transfers, sent } = setup();
-    const windowChunks = ACK_WINDOW / CHUNK_SIZE;
-    const content = new Uint8Array((windowChunks + 2) * CHUNK_SIZE);
+    const windowChunks = 4; // at the start; later it follows the link (AdaptiveWindow)
+    const content = new Uint8Array((windowChunks + 2) * SMALL_CHUNK_SIZE);
     const file = { name: "big.bin", size: content.length, slice: (s: number, e: number) => ({ arrayBuffer: async () => content.slice(s, e).buffer }) };
     const chunks = () => sent.filter((p) => p.body.case === "fileChunk").length;
     const ack = (received: number) => transfers.handle(payload({ body: { case: "fileAck", value: { transferId, received: BigInt(received) } } }));
@@ -384,7 +384,7 @@ describe("FileTransfers", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(chunks()).toBe(windowChunks); // the window is full: waits for the customer
 
-    await ack(CHUNK_SIZE); // one chunk stored: one more may go
+    await ack(SMALL_CHUNK_SIZE); // one chunk stored: one more may go
     await new Promise((r) => setTimeout(r, 50));
     expect(chunks()).toBe(windowChunks + 1);
 
@@ -470,7 +470,7 @@ describe("FileTransfers", () => {
     vi.useFakeTimers();
     try {
       const { transfers, sent, events } = setup();
-      const content = new Uint8Array(ACK_WINDOW + CHUNK_SIZE);
+      const content = new Uint8Array(5 * CHUNK_SIZE);
       const file = { name: "big.bin", size: content.length, slice: (s: number, e: number) => ({ arrayBuffer: async () => content.slice(s, e).buffer }) };
 
       const upload = transfers.upload(file);
