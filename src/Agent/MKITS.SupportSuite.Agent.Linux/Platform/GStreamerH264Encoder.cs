@@ -24,15 +24,23 @@ internal sealed class GStreamerH264Encoder : IDisposable
         ("openh264enc", "openh264enc usage-type=screen complexity=low gop-size=300 bitrate={0}"),
     ];
 
-    private static readonly TimeSpan FirstFrameTimeout = TimeSpan.FromSeconds(5); // pipeline start, plugin loading
-    private static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(1);
-    private static readonly Lazy<string?> Selected = new(SelectEncoder);
+    /// <summary>
+    /// How long a frame may take: pipeline start, plugin loading, or a computer that is busy with something else. An
+    /// encoder that is given up starts again with a whole picture, which takes even longer.
+    /// </summary>
+    private static readonly TimeSpan FrameTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>After this, encoders that are installed but did not work are tried again: perhaps they were only slow.</summary>
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(5);
+
+    private static readonly Lock SelectGate = new();
+    private static string? _selected;
+    private static long? _selectedAt; // Environment.TickCount64
 
     private readonly string _settings;
     private nint _pipeline;
     private nint _source;
     private nint _sink;
-    private bool _running;
 
     /// <summary>Starts a pipeline: <c>settings</c> from <see cref="Candidates"/>, even sizes, bitrate in bit/s.</summary>
     internal GStreamerH264Encoder(string settings, int width, int height, bool bgrx, int bitrate)
@@ -58,8 +66,8 @@ internal sealed class GStreamerH264Encoder : IDisposable
         }
     }
 
-    /// <summary>Whether GStreamer and a working H.264 encoder are installed (checked once, by encoding a test frame).</summary>
-    public static bool IsAvailable => Selected.Value is not null;
+    /// <summary>Whether GStreamer and a working H.264 encoder are installed (checked by encoding a test frame, until one works).</summary>
+    public static bool IsAvailable => Selected() is not null;
 
     public int Width { get; }
 
@@ -71,7 +79,7 @@ internal sealed class GStreamerH264Encoder : IDisposable
 
     /// <summary>A new encoder with the selected element; throws if none <see cref="IsAvailable"/>.</summary>
     public static GStreamerH264Encoder Create(int width, int height, bool bgrx, int bitrate) =>
-        new(Selected.Value ?? throw new InvalidOperationException("No H.264 encoder found in GStreamer."), width, height, bgrx, bitrate);
+        new(Selected() ?? throw new InvalidOperationException("No H.264 encoder found in GStreamer."), width, height, bgrx, bitrate);
 
     /// <summary>The pipeline in gst-launch syntax. Only numbers and fixed strings go into it – nothing from outside.</summary>
     internal static string Describe(string settings, int width, int height, bool bgrx, int bitrate)
@@ -124,8 +132,7 @@ internal sealed class GStreamerH264Encoder : IDisposable
             throw new InvalidOperationException("The H.264 pipeline refused the frame.");
         }
 
-        var timeout = _running ? FrameTimeout : FirstFrameTimeout;
-        var sample = GStreamerNative.AppSinkTryPullSample(_sink, (ulong)timeout.Ticks * 100);
+        var sample = GStreamerNative.AppSinkTryPullSample(_sink, (ulong)FrameTimeout.Ticks * 100);
         if (sample == 0)
         {
             // Never return an older frame later: the caller drops this encoder and starts again with a keyframe.
@@ -135,7 +142,6 @@ internal sealed class GStreamerH264Encoder : IDisposable
         try
         {
             var data = Extract(GStreamerNative.SampleGetBuffer(sample));
-            _running = true;
             keyframe = AnnexB.HasNal(data, 5); // IDR slice
             return data;
         }
@@ -188,6 +194,20 @@ internal sealed class GStreamerH264Encoder : IDisposable
         }
 
         return data;
+    }
+
+    private static string? Selected()
+    {
+        lock (SelectGate)
+        {
+            if (_selected is null && (_selectedAt is not { } at || Environment.TickCount64 - at >= RetryInterval.TotalMilliseconds))
+            {
+                _selected = SelectEncoder();
+                _selectedAt = Environment.TickCount64;
+            }
+
+            return _selected;
+        }
     }
 
     /// <summary>Initializes GStreamer and returns the settings of the first candidate that encodes a test frame.</summary>

@@ -68,7 +68,7 @@ internal sealed class AdHocSessionHost(
         await using var shells = new ShellHandler(new PtyShellHost());
         _session = new AgentSession(
             options, new ClientWebSocketConnector(), ui,
-            [streamer, new InputHandler(_desktop.Input, _desktop.Screen), .. userHandlers, shells]);
+            [streamer, new QueuedInput(new InputHandler(_desktop.Input, _desktop.Screen)), .. userHandlers, shells]);
         if (_endedByUser.IsCancellationRequested)
         {
             await _session.EndAsync().ConfigureAwait(false); // ended while the session was being created
@@ -126,7 +126,7 @@ internal sealed class BridgeSessionHost : ISessionHost
             handlers.Add(desktop); // before the streamer: opens the desktop again if it got lost
             _streamer = new ScreenStreamer(desktop);
             handlers.Add(_streamer);
-            handlers.Add(new InputHandler(desktop, desktop));
+            handlers.Add(new QueuedInput(new InputHandler(desktop, desktop)));
             ui = new AssignmentHook(ui, desktop.Start);
         }
 

@@ -104,6 +104,28 @@ public sealed class PermanentAgentTests : IDisposable
     }
 
     [Fact]
+    public void LoginSessionReader_WithoutAnAnswer_KeepsTheLastOne()
+    {
+        const string Alice = "Id=2\nUser=1000\nName=alice\nType=x11\nActive=yes\nRemote=no\nClass=user\n";
+        Func<string[], string?> loginctl = _ => null; // not installed
+        var reader = new LoginSessionReader(arguments => loginctl(arguments));
+        Assert.Empty(reader.Query());
+
+        loginctl = arguments => arguments[0] == "list-sessions" ? "2 1000 alice seat0\n" : Alice;
+        Assert.Equal("alice", Assert.Single(reader.Query()).UserName);
+
+        loginctl = _ => throw new TimeoutException(); // the computer is busy: alice is still there
+        Assert.Equal("alice", Assert.Single(reader.Query()).UserName);
+        loginctl = arguments => arguments[0] == "list-sessions" ? "2 1000 alice seat0\n" : throw new TimeoutException();
+        Assert.Equal("alice", Assert.Single(reader.Query()).UserName);
+        loginctl = _ => null; // logind is being restarted
+        Assert.Equal("alice", Assert.Single(reader.Query()).UserName);
+
+        loginctl = _ => string.Empty; // an answer: she logged off
+        Assert.Empty(reader.Query());
+    }
+
+    [Fact]
     public void LoginSessions_SelectScreen_FallsBackToAnX11LoginScreen()
     {
         var x11Greeter = new LoginSession("c1", 120, "lightdm", "x11", ":0", true, false, "greeter");

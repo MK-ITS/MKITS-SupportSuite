@@ -28,7 +28,8 @@ internal sealed partial class HelperClient : IScreenSource, IInputInjector, IDis
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
 
     private readonly Stream _pipe;
-    private readonly SemaphoreSlim _lock = new(1, 1);
+    private readonly SemaphoreSlim _lock = new(1, 1); // one request with a response at a time
+    private readonly SemaphoreSlim _writeLock = new(1, 1); // input goes out while a response is awaited
     private IReadOnlyList<MonitorDescriptor> _monitors = [];
     private IReadOnlyCollection<VideoCodec>? _streamCodecs;
     private DateTime _monitorsLoaded;
@@ -124,6 +125,11 @@ internal sealed partial class HelperClient : IScreenSource, IInputInjector, IDis
         if (DateTime.UtcNow - _monitorsLoaded < MonitorCacheTime)
         {
             return _monitors;
+        }
+
+        if (_monitors.Count > 0 && _lock.CurrentCount == 0)
+        {
+            return _monitors; // a picture is on its way: a mouse movement does not wait for it just to hear the same again
         }
 
         var response = Request(HelperProtocol.Build(HelperRequest.GetMonitors));
@@ -266,6 +272,7 @@ internal sealed partial class HelperClient : IScreenSource, IInputInjector, IDis
     {
         _pipe.Dispose();
         _lock.Dispose();
+        _writeLock.Dispose();
     }
 
     private static EncodedFrame? ReadFrame(byte[]? response)
@@ -303,9 +310,41 @@ internal sealed partial class HelperClient : IScreenSource, IInputInjector, IDis
         }
     }
 
-    private void Send(byte[] message) => _ = Request(message, expectResponse: false);
+    private void Send(byte[] message)
+    {
+        if (Volatile.Read(ref _broken) != 0)
+        {
+            return;
+        }
 
-    private byte[]? Request(byte[] message, bool expectResponse = true)
+        try
+        {
+            using var limit = new CancellationTokenSource(_requestTimeout);
+            Write(message, limit.Token);
+        }
+        catch (Exception ex) when (IsBreak(ex))
+        {
+            Break();
+        }
+    }
+
+    private void Write(byte[] message, CancellationToken cancellationToken)
+    {
+        _writeLock.Wait(cancellationToken);
+        try
+        {
+            HelperProtocol.WriteAsync(_pipe, message, cancellationToken).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    private static bool IsBreak(Exception ex) =>
+        ex is IOException or ObjectDisposedException or InvalidDataException or EndOfStreamException or OperationCanceledException;
+
+    private byte[]? Request(byte[] message)
     {
         if (Volatile.Read(ref _broken) != 0)
         {
@@ -321,10 +360,10 @@ internal sealed partial class HelperClient : IScreenSource, IInputInjector, IDis
             }
 
             using var limit = new CancellationTokenSource(_requestTimeout);
-            HelperProtocol.WriteAsync(_pipe, message, limit.Token).GetAwaiter().GetResult();
-            return expectResponse ? HelperProtocol.ReadAsync(_pipe, limit.Token).GetAwaiter().GetResult() ?? Break() : null;
+            Write(message, limit.Token);
+            return HelperProtocol.ReadAsync(_pipe, limit.Token).GetAwaiter().GetResult() ?? Break();
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidDataException or EndOfStreamException or OperationCanceledException)
+        catch (Exception ex) when (IsBreak(ex))
         {
             return Break();
         }

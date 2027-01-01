@@ -218,6 +218,7 @@ internal sealed class X11Display : IDisposable
             }
 
             _ = X11Native.XCloseDisplay(Handle);
+            Volatile.Write(ref _broken, 1); // input that is still on its way must not use the freed connection
         }
     }
 }

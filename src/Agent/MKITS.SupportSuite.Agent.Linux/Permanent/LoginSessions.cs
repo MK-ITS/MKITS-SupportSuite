@@ -20,26 +20,10 @@ internal static class LoginSessions
 {
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(5);
 
+    private static readonly LoginSessionReader Reader = new(Run);
+
     /// <summary>All sessions; empty if logind is not available (containers, minimal servers).</summary>
-    public static IReadOnlyList<LoginSession> Query()
-    {
-        var list = Run("list-sessions", "--no-legend");
-        if (list is null)
-        {
-            return [];
-        }
-
-        var sessions = new List<LoginSession>();
-        foreach (var id in ParseSessionIds(list))
-        {
-            if (Run("show-session", id) is { } details && ParseSession(details) is { } session)
-            {
-                sessions.Add(session);
-            }
-        }
-
-        return sessions;
-    }
+    public static IReadOnlyList<LoginSession> Query() => Reader.Query();
 
     /// <summary>The first column of <c>loginctl list-sessions --no-legend</c>; only plausible ids.</summary>
     internal static IEnumerable<string> ParseSessionIds(string output) =>
@@ -93,7 +77,9 @@ internal static class LoginSessions
         return SelectGraphical(list) ?? list.FirstOrDefault(s => s.IsLocalGreeter && s.Type == "x11" && s.Uid != 0);
     }
 
-    private static string? Run(params string[] arguments)
+    /// <summary>What <c>loginctl</c> prints; <c>null</c> if it failed or is not installed.</summary>
+    /// <exception cref="TimeoutException">No answer in time.</exception>
+    private static string? Run(string[] arguments)
     {
         var start = new ProcessStartInfo("loginctl")
         {
@@ -119,7 +105,7 @@ internal static class LoginSessions
             if (!process.WaitForExit(CommandTimeout))
             {
                 process.Kill();
-                return null;
+                throw new TimeoutException();
             }
 
             return process.ExitCode == 0 ? output.GetAwaiter().GetResult() : null;
@@ -127,6 +113,45 @@ internal static class LoginSessions
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
             return null; // loginctl not installed
+        }
+    }
+}
+
+/// <summary>
+/// Asks logind for the sessions. If it does not answer, the last answer holds: a computer that is so busy that
+/// <c>loginctl</c> takes many seconds is just where support is needed, and "nobody is logged on" would end the picture,
+/// the terminals and the file transfers in the user's session.
+/// </summary>
+/// <param name="run">Runs <c>loginctl</c> with arguments; <c>null</c> if it failed, <see cref="TimeoutException"/> if it took too long.</param>
+internal sealed class LoginSessionReader(Func<string[], string?> run)
+{
+    private IReadOnlyList<LoginSession> _last = [];
+
+    public IReadOnlyList<LoginSession> Query()
+    {
+        try
+        {
+            if (run(["list-sessions", "--no-legend"]) is not { } list)
+            {
+                return Volatile.Read(ref _last); // logind is being restarted; without logind there never was an answer
+            }
+
+            var sessions = new List<LoginSession>();
+            foreach (var id in LoginSessions.ParseSessionIds(list))
+            {
+                // No details: the session ended just now.
+                if (run(["show-session", id]) is { } details && LoginSessions.ParseSession(details) is { } session)
+                {
+                    sessions.Add(session);
+                }
+            }
+
+            Volatile.Write(ref _last, sessions);
+            return sessions;
+        }
+        catch (TimeoutException)
+        {
+            return Volatile.Read(ref _last);
         }
     }
 }

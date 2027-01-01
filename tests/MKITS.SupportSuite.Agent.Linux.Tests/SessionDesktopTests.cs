@@ -143,13 +143,74 @@ public sealed class SessionDesktopTests : IDisposable
 
         current = null; // logged out
         time.Advance(TimeSpan.FromSeconds(10));
-        Assert.Empty(desktop.GetMonitors());
+        Assert.True(SpinWait.SpinUntil(() => desktop.GetMonitors().Count == 0, TimeSpan.FromSeconds(60))); // looked up in the background
         desktop.MovePointer(10, 10); // dropped, no exception
 
         current = session with { Id = "3" }; // logged in again
         time.Advance(TimeSpan.FromSeconds(10));
         Assert.Single(desktop.GetMonitors());
         Assert.Equal(2, resolves);
+    }
+
+    [Fact]
+    public void SessionDesktop_GoesOn_WhileLogindDoesNotAnswer()
+    {
+        var time = new ManualTime();
+        var session = new LoginSession("2", 1000, "alice", "x11", _display, true, false, "user");
+        using var answer = new ManualResetEventSlim();
+        using var asked = new ManualResetEventSlim();
+        var lookups = 0;
+        using var desktop = new SessionDesktop(
+            () =>
+            {
+                if (Interlocked.Increment(ref lookups) > 1)
+                {
+                    asked.Set();
+                    answer.Wait(TimeSpan.FromSeconds(60));
+                }
+
+                return session;
+            },
+            s => (new UserDesktop(s, new UserAccount(1000, 1000, "alice", "/home/alice"), _display, _cookie, new Dictionary<string, string>()), DesktopProblem.None),
+            time);
+        var monitor = Assert.Single(desktop.GetMonitors());
+
+        time.Advance(TimeSpan.FromSeconds(10));
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.NotNull(desktop.Capture(monitor.Id, 60, CancellationToken.None)); // would wait a minute for the answer
+        }
+
+        Assert.True(asked.Wait(TimeSpan.FromSeconds(60)));
+        Assert.Equal(2, Volatile.Read(ref lookups)); // one at a time
+        answer.Set();
+        Assert.Single(desktop.GetMonitors());
+    }
+
+    [Fact]
+    public void SessionDesktop_WithNobodyLoggedOn_AsksOnlyNowAndThen()
+    {
+        var time = new ManualTime();
+        var lookups = 0;
+        using var desktop = new SessionDesktop(
+            () =>
+            {
+                lookups++;
+                return null;
+            },
+            _ => (null, DesktopProblem.NoDisplay),
+            time);
+
+        for (var i = 0; i < 50; i++)
+        {
+            Assert.Null(desktop.Capture(0, 60, CancellationToken.None)); // a viewer waits: ten and more a second
+            desktop.MovePointer(i, i);
+        }
+
+        Assert.Equal(1, lookups);
+        time.Advance(TimeSpan.FromSeconds(3));
+        Assert.Empty(desktop.GetMonitors());
+        Assert.Equal(2, lookups);
     }
 
     /// <summary>Why the display could not be opened (for CI logs).</summary>

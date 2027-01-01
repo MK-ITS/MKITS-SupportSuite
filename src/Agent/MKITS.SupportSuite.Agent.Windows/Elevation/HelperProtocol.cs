@@ -30,7 +30,7 @@ internal enum HelperRequest : byte
 /// Length-prefixed binary messages over the helper pipe: <c>u32 length (LE) ‖ payload</c>, payload starts with a
 /// <see cref="HelperRequest"/> byte. Only <see cref="HelperRequest.GetMonitors"/>, <see cref="HelperRequest.Capture"/>,
 /// <see cref="HelperRequest.StreamCodecs"/>, <see cref="HelperRequest.CaptureStream"/> and <see cref="HelperRequest.ShellStart"/> have responses; responses
-/// arrive in request order. Everything is size-limited – the helper runs as SYSTEM and treats
+/// arrive in request order; input does not wait for them (<see cref="HelperServer"/>). Everything is size-limited – the helper runs as SYSTEM and treats
 /// every message as hostile.
 /// </summary>
 internal static class HelperProtocol

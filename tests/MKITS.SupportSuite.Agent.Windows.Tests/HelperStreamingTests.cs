@@ -33,6 +33,84 @@ public sealed class HelperStreamingTests
     }
 
     [Fact]
+    public async Task Input_DoesNotWaitForThePicture()
+    {
+        using var screen = new HangingSource();
+        var input = new NotingInput();
+        await using var helper = await LoopbackHelper.StartAsync(new HelperRequestHandler(screen, input, () => { }));
+        var capturing = Task.Run(() => helper.Client.Capture(1, 60, CancellationToken.None));
+        await screen.Capturing.Task.WaitAsync(TimeSpan.FromSeconds(60));
+
+        await Task.Run(() => helper.Client.Key("KeyA", down: true)).WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal("KeyA", await input.Pressed.Task.WaitAsync(TimeSpan.FromSeconds(60)));
+        Assert.False(capturing.IsCompleted);
+
+        screen.Finish.Set();
+        Assert.Equal([7], (await capturing.WaitAsync(TimeSpan.FromSeconds(60)))!.Data);
+        Assert.False(helper.Client.IsBroken);
+    }
+
+    [Fact]
+    public async Task MalformedRequest_EndsTheHelper()
+    {
+        var name = $"mkits-test-{Guid.NewGuid():N}";
+        await using var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        await using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await Task.WhenAll(server.WaitForConnectionAsync(), pipe.ConnectAsync());
+        var serving = new HelperServer(server, new HelperRequestHandler(new FakeSource(), new FakeInput(), () => { }), Task.Run, Task.Run).ServeAsync();
+
+        await HelperProtocol.WriteAsync(pipe, [200], CancellationToken.None); // on the screen thread: noticed while the next message is awaited
+
+        Assert.Equal(5, await serving.WaitAsync(TimeSpan.FromSeconds(60)));
+    }
+
+    /// <summary>A computer that takes ages for a picture.</summary>
+    private sealed class HangingSource : IScreenSource, IDisposable
+    {
+        public TaskCompletionSource Capturing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public ManualResetEventSlim Finish { get; } = new();
+
+        public IReadOnlyList<MonitorDescriptor> GetMonitors() => [];
+
+        public EncodedFrame? Capture(uint monitorId, int quality, CancellationToken cancellationToken)
+        {
+            Capturing.TrySetResult();
+            Finish.Wait(TimeSpan.FromSeconds(5), cancellationToken); // less than the client waits (10 s)
+            return new EncodedFrame(VideoCodec.Jpeg, 64, 48, [7], Keyframe: true);
+        }
+
+        public void Dispose() => Finish.Dispose();
+    }
+
+    private sealed class NotingInput : IInputInjector
+    {
+        public TaskCompletionSource<string> Pressed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void MovePointer(int x, int y)
+        {
+        }
+
+        public void SetButton(PointerButtons button, bool down)
+        {
+        }
+
+        public void Wheel(int deltaX, int deltaY)
+        {
+        }
+
+        public void Key(string code, bool down) => Pressed.TrySetResult(code);
+
+        public void Text(string text)
+        {
+        }
+
+        public void Special(SpecialKeyKind kind)
+        {
+        }
+    }
+
+    [Fact]
     public void Handler_RefusesUnsupportedCodecsTooManyStreamsAndBadKeys()
     {
         var screen = new FakeSource(VideoCodec.H264);

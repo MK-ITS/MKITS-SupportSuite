@@ -235,7 +235,7 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
         _screenSource = new Platform.SwitchableScreenSource(_screen.Source);
         _inputInjector = new Platform.SwitchableInputInjector(new Platform.SendInputInjector());
         var streamer = new ScreenStreamer(_screenSource);
-        var input = new InputHandler(_inputInjector, _screenSource);
+        var input = new QueuedInput(new InputHandler(_inputInjector, _screenSource));
 
         using var awake = new KeepAwakeHandler(Platform.PowerRequest.HoldAsync);
 
