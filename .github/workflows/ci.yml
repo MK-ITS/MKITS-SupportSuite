@@ -296,8 +296,9 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
           set +e
-          xvfb-run -a artifacts/linux/MKITS-Support-${{ matrix.appimage }}.AppImage --terminal
-          code=$?
+          # The program's own exit code: xvfb-run sometimes fails to remove its folder after such a short run (code 5).
+          xvfb-run -a sh -c 'artifacts/linux/MKITS-Support-${{ matrix.appimage }}.AppImage --terminal; echo $? > "$RUNNER_TEMP/exit-code"'
+          code=$(cat "$RUNNER_TEMP/exit-code")
           [ "$code" -eq 2 ] || { echo "::error::terminal mode exited with $code (expected 2)"; exit 1; }
           timeout 15 xvfb-run -a artifacts/linux/MKITS-Support-${{ matrix.appimage }}.AppImage
           code=$?
