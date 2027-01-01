@@ -30,6 +30,9 @@ public sealed class QueuedInput(ISessionChannelHandler input) : ISessionChannelH
 
     private readonly Lock _gate = new();
     private readonly LinkedList<Item> _waiting = new();
+
+    /// <summary>The buttons of each viewer's last pointer event.</summary>
+    private readonly Dictionary<string, uint> _buttons = new(StringComparer.Ordinal);
     private bool _running;
     private TaskCompletionSource? _space;
     private Exception? _failure;
@@ -75,6 +78,7 @@ public sealed class QueuedInput(ISessionChannelHandler input) : ISessionChannelH
                 node = next;
             }
 
+            _buttons.Remove(viewerId);
             _waiting.AddFirst(gone); // releases what it holds, before anybody else's input
             MakeSpace();
             Start();
@@ -114,6 +118,7 @@ public sealed class QueuedInput(ISessionChannelHandler input) : ISessionChannelH
             Task space;
             lock (_gate)
             {
+                item.OnlyMoves = OnlyMoves(item);
                 if (_waiting.Last is { } last && Overtakes(item, last.Value))
                 {
                     last.Value = item;
@@ -122,6 +127,11 @@ public sealed class QueuedInput(ISessionChannelHandler input) : ISessionChannelH
 
                 if (_waiting.Count < MaxWaiting)
                 {
+                    if (item.Payload?.PointerEvent is { } pointer)
+                    {
+                        _buttons[item.ViewerId] = pointer.Buttons;
+                    }
+
                     _waiting.AddLast(item);
                     Start();
                     return;
@@ -134,11 +144,17 @@ public sealed class QueuedInput(ISessionChannelHandler input) : ISessionChannelH
         }
     }
 
-    /// <summary>Two movements in a row with the same buttons: the pointer only has to go to the newer place.</summary>
+    /// <summary>
+    /// The pointer moves and nothing else: no button is pressed or released here – that has to happen at exactly this
+    /// place – and the wheel is not turned. Caller holds the lock.
+    /// </summary>
+    private bool OnlyMoves(Item item) =>
+        item.Payload?.PointerEvent is { WheelX: 0, WheelY: 0 } pointer && pointer.Buttons == _buttons.GetValueOrDefault(item.ViewerId);
+
+    /// <summary>Two movements in a row: the pointer only has to go to the newer place.</summary>
     private static bool Overtakes(Item newer, Item older) =>
-        newer.Payload?.PointerEvent is { } to && older.Payload?.PointerEvent is { } from
-        && newer.ViewerId == older.ViewerId && to.MonitorId == from.MonitorId && to.Buttons == from.Buttons
-        && to is { WheelX: 0, WheelY: 0 } && from is { WheelX: 0, WheelY: 0 };
+        newer.OnlyMoves && older.OnlyMoves && newer.ViewerId == older.ViewerId
+        && newer.Payload!.PointerEvent.MonitorId == older.Payload!.PointerEvent.MonitorId;
 
     /// <summary>Caller holds the lock.</summary>
     private void Start()
@@ -218,6 +234,8 @@ public sealed class QueuedInput(ISessionChannelHandler input) : ISessionChannelH
     /// <summary>No context: the viewer left. No payload: it is ready.</summary>
     private sealed record Item(string ViewerId, ISessionContext? Context, SessionPayload? Payload, CancellationToken CancellationToken)
     {
+        public bool OnlyMoves { get; set; }
+
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }
