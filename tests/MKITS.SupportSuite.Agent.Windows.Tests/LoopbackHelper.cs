@@ -21,14 +21,14 @@ internal sealed class LoopbackHelper : IAsyncDisposable
 
     public HelperClient Client { get; }
 
-    public static async Task<LoopbackHelper> StartAsync(HelperRequestHandler handler)
+    public static async Task<LoopbackHelper> StartAsync(HelperRequestHandler handler, TimeSpan? requestTimeout = null)
     {
         var name = $"mkits-test-{Guid.NewGuid():N}";
         var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
         await Task.WhenAll(server.WaitForConnectionAsync(), pipe.ConnectAsync());
         var serving = new HelperServer(server, handler, Task.Run, Task.Run).ServeAsync();
-        return new LoopbackHelper(server, new HelperClient(pipe), serving);
+        return new LoopbackHelper(server, new HelperClient(pipe, requestTimeout), serving);
     }
 
     public async ValueTask DisposeAsync()

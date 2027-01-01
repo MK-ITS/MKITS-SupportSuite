@@ -58,6 +58,7 @@ jobs:
         shell: python
         env:
           ROUNDS: ${{ inputs.rounds || '5' }}
+          PYTHONUTF8: 1 # the texts of failed tests, on Windows as well
         run: |
           # Two busy loops per core, and all test projects at the same time.
           import collections, glob, os, subprocess, sys

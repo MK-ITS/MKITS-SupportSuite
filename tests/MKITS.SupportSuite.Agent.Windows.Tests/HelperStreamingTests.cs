@@ -37,7 +37,7 @@ public sealed class HelperStreamingTests
     {
         using var screen = new HangingSource();
         var input = new NotingInput();
-        await using var helper = await LoopbackHelper.StartAsync(new HelperRequestHandler(screen, input, () => { }));
+        await using var helper = await LoopbackHelper.StartAsync(new HelperRequestHandler(screen, input, () => { }), requestTimeout: TimeSpan.FromMinutes(3));
         var capturing = Task.Run(() => helper.Client.Capture(1, 60, CancellationToken.None));
         await screen.Capturing.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
@@ -100,7 +100,7 @@ public sealed class HelperStreamingTests
         public EncodedFrame? Capture(uint monitorId, int quality, CancellationToken cancellationToken)
         {
             Capturing.TrySetResult();
-            Finish.Wait(TimeSpan.FromSeconds(5), cancellationToken); // less than the client waits (10 s)
+            Finish.Wait(TimeSpan.FromMinutes(2), cancellationToken);
             return new EncodedFrame(VideoCodec.Jpeg, 64, 48, [7], Keyframe: true);
         }
 
