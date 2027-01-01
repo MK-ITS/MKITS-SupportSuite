@@ -15,6 +15,7 @@ Common (`Transport`), shared with the native viewer.
 | `Sessions/ISessionChannelHandler` | implemented per feature; receives decrypted payloads, `OnViewerReadyAsync` after the key exchange, `OnViewerGone` |
 | `Features/ScreenStreamer` + `IScreenSource` | screen streaming with flow control (≤ 3 frames in flight), change detection, per-viewer fps/quality/monitor |
 | `Features/InputHandler` + `IInputInjector` | normalized coordinates → desktop pixels, button transitions, stuck-key release |
+| `Features/QueuedInput` | wraps `InputHandler` on every platform: input is carried out in order outside the receive loop; overtaken mouse movements are left out, long text is typed in pieces and stops when the viewer leaves |
 | `Features/ClipboardHandler` + `IClipboard` | text both ways, no echo, current content is not pushed to a new supporter |
 | `Features/ChatHandler` + `IChatPresenter` | chat with length limits; local arrival time is displayed |
 | `Recording/SessionRecorder` | session recording when the server asks (ADR-0031): stills of the primary monitor (≤ 2/s, when changed), chat, file offers, viewers and shells as events – sealed to the server's recording key, sent in order, dropped instead of blocking; capability `recording.v0`; `IAgentUserInterface.OnRecordingChanged` and `ConsentPrompt.Recording` tell the user; stills come from the handlers' `IRecordingStillSource`s (`RecordingStills.From`: the screen streamer, also inside a `SwitchableHandler`, and `UserSessionBridge` when the desktop is in the user's session) |

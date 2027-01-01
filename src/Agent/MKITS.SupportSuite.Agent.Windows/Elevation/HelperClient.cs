@@ -30,7 +30,7 @@ internal sealed partial class HelperClient : IScreenSource, IInputInjector, IDis
     private readonly Stream _pipe;
     private readonly SemaphoreSlim _lock = new(1, 1); // one request with a response at a time
     private readonly SemaphoreSlim _writeLock = new(1, 1); // input goes out while a response is awaited
-    private IReadOnlyList<MonitorDescriptor> _monitors = [];
+    private List<MonitorDescriptor> _monitors = [];
     private IReadOnlyCollection<VideoCodec>? _streamCodecs;
     private DateTime _monitorsLoaded;
     private int _broken;
