@@ -1,6 +1,6 @@
 # Wire protocol
 
-> Status: **implemented on the server (Phase 5, permanent devices Phase 10)**, protocol version **0.9**. Normative schema: [`proto/mkits/v0/`](../proto/mkits/v0/).
+> Status: **implemented on the server (Phase 5, permanent devices Phase 10)**, protocol version **0.10**. Normative schema: [`proto/mkits/v0/`](../proto/mkits/v0/).
 > Versioning rules: [`ProtocolVersion`](../src/Common/MKITS.SupportSuite.Common/Protocol/ProtocolVersion.cs). Serialization decision: ADR-0017. Encryption: ADR-0018.
 
 ## 1. Transport
@@ -85,6 +85,8 @@ Handshake timeouts: `Hello` within 10 s after the upgrade, `Authenticate` within
 | `ViewerJoined` / `ViewerLeft` | server → agent | supporter (display name, role) joined/left |
 | `ConsentRequest` | server → agent | ask the end user for one viewer (`viewer_id`); agent answers `ConsentResponse{viewer_id, granted}`. A `ViewerLeft` for that viewer (or a new request for it) withdraws the question: the agent closes the dialog and answers nothing |
 | `SessionState` | server → peers | state changes (see [session-lifecycle.md](session-lifecycle.md)) |
+| `SessionParticipants` | server → viewer | who is in the session, their permissions, who has mouse and keyboard |
+| `TakeControl` | viewer → server | take mouse and keyboard |
 | `EndSession` | any → server | end with reason |
 | `KeyExchange` | agent ↔ viewer (relayed) | ephemeral ECDH public keys (see §6) – relayed as control because it precedes encryption |
 | `Ping` / `Pong` | both | heartbeat |
@@ -108,9 +110,10 @@ Handshake timeouts: `Hello` within 10 s after the upgrade, `Authenticate` within
 - Ad-hoc agents check this themselves: they answer a `KeyExchange` only for a viewer the customer allowed in the agent's own consent dialog (kept across a resume of the same session). When the viewer leaves, the consent is kept for 10 minutes, and only for a `ViewerJoined` that names the old id in `previous_viewer_ids`, has the same display name and no additional permission. Permanent agents follow the group's consent policy, which only the server knows.
 - The relay overwrites `viewer_id` on frames from viewers with the sender's real id (no spoofing).
 - `SessionData` from the agent with an empty `viewer_id` goes to all granted viewers, otherwise to that viewer only.
-- Channel `INPUT` is accepted only from the controlling viewer (the first granted viewer; explicit hand-over follows with the viewer UI).
+- Channel `INPUT` is accepted only from the controlling viewer – the first granted one with *control*, until another one takes it with `TakeControl` (also from a colleague, without asking: one who is away would block the session). A further window of the supporter who has it gets it at once. When a viewer leaves, it passes on. The agent releases keys and buttons another viewer still holds as soon as input of the new one arrives.
+- `SessionParticipants` tells every granted viewer who else is in the session, what each may do and who has the control, whenever that changes. A viewer that joins a running session gets `AWAITING_CONSENT` as its state until the customer allowed it.
 - At most 5 viewers per session.
-- **Permissions** (permanent devices, per device group): a viewer may only send *and* receive on channels it has the permission for – `VIDEO`/`DISPLAY`/`CHAT`: *view*, `INPUT`: *control*, `CLIPBOARD`: *clipboard*, `FILE`: *files*, `SHELL`: *shell*; unknown channels need all permissions. Administrator shells (`elevated`, and every shell of the Linux service) additionally need *shell_admin*, checked by the agent (ADR-0029). The relay only needs the plaintext channel header for this; the agent rejects payloads that do not match their channel, so a viewer cannot smuggle a payload through another channel. The controlling viewer is the first granted viewer with *control*. Ad-hoc sessions grant all permissions to the owner and Admins. `ViewerJoined.permissions` and `ConsentRequest.requested_permissions` tell the agent what a viewer may do.
+- **Permissions** (permanent devices, per device group): a viewer may only send *and* receive on channels it has the permission for – `VIDEO`/`DISPLAY`/`CHAT`: *view*, `INPUT`: *control*, `CLIPBOARD`: *clipboard*, `FILE`: *files*, `SHELL`: *shell*; unknown channels need all permissions. Administrator shells (`elevated`, and every shell of the Linux service) additionally need *shell_admin*, checked by the agent (ADR-0029). The relay only needs the plaintext channel header for this; the agent rejects payloads that do not match their channel, so a viewer cannot smuggle a payload through another channel. Ad-hoc sessions grant all permissions to the owner and Admins. `ViewerJoined.permissions` and `ConsentRequest.requested_permissions` tell the agent what a viewer may do.
 - **Consent policy** (`SessionAssigned.consent_policy`): *ask* → `ConsentRequest` per viewer; *notify* → no question, the agent shows a visible banner; *silent* → no question, no banner. Ad-hoc sessions always ask.
 
 **Codec (ADR-0027):** `QualitySettings.codecs` lists the codecs the viewer decodes (most preferred first; empty = JPEG
@@ -205,5 +208,5 @@ P-256 is chosen over X25519 because it is available in WebCrypto in all supporte
 - Unknown fields are ignored (Protobuf default) – allows adding fields in minor versions.
 - Unknown message types and channels are ignored and logged at debug level.
 - Version history: **0.1** initial schema; **0.2** adds `Authenticate.resume`, `AuthResult.resume_token`, `ConsentRequest.viewer_id`, `ConsentResponse.viewer_id`; **0.3** adds `ViewerJoined.permissions` and implements enrollment, device signatures and presence on the server; **0.4** adds `SessionAssigned.recording_key`, `Frame.recording_data` (`RecordingData`, `RecordingHeader`) and `recording.proto` (ADR-0031; capability `recording.v0`); **0.5** adds `VideoFrame.part` and `VideoFrame.part_count` (large frames in parts); **0.6** adds `FileAck` (flow control for files); **0.7** adds `ShellAck` (flow control for terminal output); **0.8** adds `FileAck.saved` (a file counts as sent only once
-the receiver stored it); **0.9** adds `ViewerJoined.previous_viewer_ids` and resume tokens for viewers (capability `viewer.resume` of the agents).
+the receiver stored it); **0.9** adds `ViewerJoined.previous_viewer_ids` and resume tokens for viewers (capability `viewer.resume` of the agents); **0.10** adds `SessionParticipants` and `TakeControl`.
 - Peers announce optional features in `Hello.capabilities` (e.g. `video.h264`, `video.jpeg`, `shell.conpty`, `clipboard.files`); features are only used if both sides announce them.

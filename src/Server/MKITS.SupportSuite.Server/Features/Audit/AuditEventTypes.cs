@@ -40,6 +40,7 @@ public static class AuditEventTypes
     public const string SessionAgentConnected = "session.agent_connected";
     public const string SessionViewerJoined = "session.viewer_joined";
     public const string SessionViewerLeft = "session.viewer_left";
+    public const string SessionControlTaken = "session.control_taken";
     public const string SessionConsent = "session.consent";
     public const string SessionStarted = "session.started";
     public const string SessionSuspended = "session.suspended";

@@ -124,6 +124,33 @@ public sealed class NativeViewerEndToEndTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task SecondWindow_HasControl_AndTheFirstCanTakeItBack()
+    {
+        var created = (await Sessions.CreateAdHocAsync(_supporterId, null)).Session!;
+        var ui = new RecordingUi(grant: true);
+        await using var agent = new AgentSession(AgentOptions(created.Code), new TestServerConnector(_factory.Server), ui, [new EchoChatHandler()]);
+        var agentRun = agent.RunAsync(CancellationToken.None);
+        await ui.WaitForStatusAsync(AgentStatus.WaitingForSupporter);
+        var (firstEvents, secondEvents) = (new ViewerEvents(), new ViewerEvents());
+        await using var first = new ViewerSession(await LinkAsync(created.SessionId), new TestServerConnector(_factory.Server), firstEvents, "linux");
+        var firstRun = first.RunAsync(CancellationToken.None);
+        await firstEvents.WaitForControlAsync(true);
+
+        await using var second = new ViewerSession(await LinkAsync(created.SessionId), new TestServerConnector(_factory.Server), secondEvents, "linux");
+        var secondRun = second.RunAsync(CancellationToken.None);
+        await secondEvents.WaitForControlAsync(true);
+        await firstEvents.WaitForControlAsync(false);
+        Assert.True(firstEvents.Participants.Last().TakenOverBy?.SameUser);
+
+        await first.TakeControlAsync(CancellationToken.None);
+        await firstEvents.WaitForControlAsync(true);
+        await secondEvents.WaitForControlAsync(false);
+
+        await first.EndAsync(CancellationToken.None);
+        await Task.WhenAll(firstRun, secondRun, agentRun).WaitAsync(Timeout);
+    }
+
+    [Fact]
     public async Task PermanentDevice_SignedKeyExchange_IsVerifiedAgainstTheEnrolledKey()
     {
         var groupId = (await Devices.CreateGroupAsync(_supporterId, "Customer A", null, DeviceConsentPolicy.Silent, false)).Id!.Value;
@@ -318,6 +345,20 @@ public sealed class NativeViewerEndToEndTests : IAsyncLifetime, IDisposable
         }
 
         public void OnReconnecting() => Reconnects++;
+
+        public ConcurrentQueue<ParticipantsView> Participants { get; } = new();
+
+        public void OnParticipantsChanged(ParticipantsView participants) => Participants.Enqueue(participants);
+
+        public async Task WaitForControlAsync(bool hasControl)
+        {
+            var deadline = DateTime.UtcNow + NativeViewerEndToEndTests.Timeout;
+            while (Participants.LastOrDefault()?.HasControl != hasControl)
+            {
+                Assert.True(DateTime.UtcNow < deadline, $"control is not {hasControl}");
+                await Task.Delay(50);
+            }
+        }
 
         public void OnStatusChanged(WireStatus status, string? endReason) => Statuses.Enqueue(status);
 

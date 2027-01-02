@@ -58,6 +58,11 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     private readonly FileTransfers _files;
     private readonly CancellationTokenSource _closing = new();
     private readonly TextBlock _status = new() { FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _others = new() { VerticalAlignment = VerticalAlignment.Center, IsVisible = false, MaxWidth = 360, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly Button _takeControl = new() { Content = Ui.Get("Viewer_TakeControl"), IsVisible = false };
+
+    /// <summary>Buttons for something not every supporter may do on a device, with the permission it takes.</summary>
+    private readonly List<(Control Button, ViewerPermissions Needs)> _restricted = [];
     private readonly TextBlock _securityCode = new() { VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
     private readonly ComboBox _monitors = new() { MinWidth = 180, IsVisible = false };
     private readonly ComboBox _quality = new() { MinWidth = 150 };
@@ -88,6 +93,8 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     /// <summary>The customer's computer offers no screen (not shared yet or any more, nobody logged on).</summary>
     private bool _noScreen;
     private bool _inputBlocked;
+    private bool _active;
+    private ParticipantsView? _participants;
     private SessionPayload? _pendingMove;
     private bool _moveScheduled;
     private TimeSpan _lastMove;
@@ -127,6 +134,8 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
 
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8), ItemSpacing = 8, LineSpacing = 8 };
         toolbar.Children.Add(_status);
+        toolbar.Children.Add(_others);
+        toolbar.Children.Add(_takeControl);
         toolbar.Children.Add(_securityCode);
         toolbar.Children.Add(_monitors);
         toolbar.Children.Add(_quality);
@@ -141,6 +150,9 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         toolbar.Children.Add(_fileSend);
         toolbar.Children.Add(_end);
         toolbar.Children.Add(_reopen);
+        _restricted.Add((_clipboardSend, ViewerPermissions.Clipboard));
+        _restricted.Add((_clipboardType, ViewerPermissions.Control));
+        _restricted.Add((_fileSend, ViewerPermissions.Files));
 
         var send = new Button { Content = Ui.Get("Viewer_ChatSend"), IsDefault = false };
         var chatInputRow = new DockPanel { LastChildFill = true };
@@ -186,6 +198,12 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             }
 
             _stage.Focus();
+        };
+        ToolTip.SetTip(_takeControl, Ui.Get("Viewer_TakeControlHint"));
+        _takeControl.Click += async (_, _) =>
+        {
+            _stage.Focus();
+            await _session.TakeControlAsync(CancellationToken.None);
         };
         _reopen.Click += async (_, _) => await ReopenAsync();
         send.Click += (_, _) => SendChat();
@@ -256,6 +274,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         Dispatcher.UIThread.Post(() =>
         {
             ForgetKeys();
+            ShowParticipants(null); // announced anew
             _status.Text = Ui.Get("Viewer_Reconnecting");
         });
     }
@@ -263,6 +282,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     /// <summary>What belongs to the keys of the connection: announced anew with the next ones.</summary>
     private void ForgetKeys()
     {
+        _active = false;
         _noScreen = false;
         _inputBlocked = false;
         _streaming = false; // starts again after the next key exchange
@@ -271,6 +291,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
 
     private void ShowStatus(SessionStatus status, string? endReason)
     {
+        _active = status == SessionStatus.Active;
         _status.Text = status == SessionStatus.Ended
             ? Ui.Format("Viewer_StatusEnded", Ui.ForEndReason(endReason ?? "ended"))
             : status == SessionStatus.Active ? ActiveStatus() : Ui.Get("Viewer_Status_" + WireName(status));
@@ -280,8 +301,50 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         }
     }
 
-    private string ActiveStatus() =>
-        Ui.Get(_noScreen ? "Viewer_NoScreen" : _inputBlocked ? "Viewer_InputBlocked" : "Viewer_Status_ACTIVE");
+    private string ActiveStatus()
+    {
+        if (_noScreen)
+        {
+            return Ui.Get("Viewer_NoScreen");
+        }
+
+        return _participants switch
+        {
+            { HasControl: false, CanTakeControl: false } => Ui.Get("Viewer_ViewOnly"),
+            { HasControl: false, Controller: { } controller } => Ui.Format("Viewer_Watching", NameOf(controller)),
+            { HasControl: false } => Ui.Get("Viewer_Status_ACTIVE"),
+            _ => Ui.Get(_inputBlocked ? "Viewer_InputBlocked" : "Viewer_Status_ACTIVE"),
+        };
+    }
+
+    private static string NameOf(OtherViewer viewer) => viewer.SameUser ? Ui.Get("Viewer_OwnOtherWindow") : viewer.Name;
+
+    public void OnParticipantsChanged(ParticipantsView participants) => Dispatcher.UIThread.Post(() =>
+    {
+        ShowParticipants(participants);
+        if (_active)
+        {
+            _status.Text = ActiveStatus();
+        }
+
+        if (participants.TakenOverBy is { } other)
+        {
+            AddChatLine(Ui.Get("App_Title"), Ui.Format("Viewer_ControlTaken", NameOf(other)));
+        }
+    });
+
+    private void ShowParticipants(ParticipantsView? participants)
+    {
+        _participants = participants;
+        _takeControl.IsVisible = participants is { CanTakeControl: true };
+        _others.IsVisible = participants is { Others.Count: > 0 };
+        _others.Text = participants is null ? string.Empty : Ui.Format("Viewer_Others", string.Join(", ", participants.Others.Select(NameOf)));
+        ToolTip.SetTip(_others, _others.Text);
+        foreach (var (button, needs) in _restricted)
+        {
+            button.IsVisible = participants is null || participants.Permissions.HasFlag(needs);
+        }
+    }
 
     public void OnReady(string securityCode) => Dispatcher.UIThread.Post(() =>
     {
@@ -360,6 +423,8 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         }
 
         _streaming = false;
+        _active = false;
+        ShowParticipants(null);
         _status.Text = result.ErrorCode is { } error
             ? Ui.ForError(error)
             : Ui.Format("Viewer_StatusEnded", Ui.ForEndReason(result.EndReason ?? "ended"));
@@ -746,6 +811,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             Send(new SessionPayload { SpecialKey = new SpecialKey { Kind = kind } });
             _stage.Focus(); // left on the button, the next Enter or Space would press it again
         };
+        _restricted.Add((button, ViewerPermissions.Control));
         return button;
     }
 

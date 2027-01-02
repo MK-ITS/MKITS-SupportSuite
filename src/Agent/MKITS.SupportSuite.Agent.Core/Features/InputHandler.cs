@@ -55,7 +55,8 @@ public interface IInputInjector
 /// <summary>
 /// Turns viewer input into injected input: normalized coordinates (0..65535 per monitor) → desktop pixels,
 /// button masks → press/release transitions. Keys still pressed when a viewer leaves are released, so nothing
-/// stays stuck on the customer's machine. The relay only accepts input from the controlling viewer. While the customer
+/// stays stuck on the customer's machine. The relay only accepts input from the controlling viewer, so input of one means that
+/// no other has the control any more: what those still hold is released too. While the customer
 /// has a question open (<see cref="CustomerQuestions"/>), input is not injected and anything pressed is released.
 /// </summary>
 public sealed class InputHandler(IInputInjector injector, IScreenSource screens) : ISessionChannelHandler
@@ -81,6 +82,14 @@ public sealed class InputHandler(IInputInjector injector, IScreenSource screens)
             {
                 Release(state); // the customer answers, not the supporter
                 return Task.CompletedTask;
+            }
+
+            foreach (var (id, other) in _viewers)
+            {
+                if (id != viewerId)
+                {
+                    Release(other); // it lost the control: its releases do not arrive any more
+                }
             }
 
             switch (payload.BodyCase)

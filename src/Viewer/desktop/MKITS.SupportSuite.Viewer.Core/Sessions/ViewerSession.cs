@@ -56,6 +56,9 @@ public sealed class ViewerSession : IAsyncDisposable
     /// <summary>From the last <c>AuthResult</c>; <c>null</c> before the first and with a server that has none (before 0.9).</summary>
     private string? _resumeToken;
 
+    /// <summary>The last list of this connection (used by the receive loop only).</summary>
+    private ParticipantsView? _participants;
+
     // Held while encrypting and sending (sequence numbers must reach the wire in order) and while the cipher is
     // replaced, so a cipher is never disposed while it is in use.
     private readonly SemaphoreSlim _sendLock = new(1, 1);
@@ -175,6 +178,27 @@ public sealed class ViewerSession : IAsyncDisposable
         finally
         {
             _sendLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Asks for mouse and keyboard; the answer is <see cref="IViewerSessionEvents.OnParticipantsChanged"/>. Without a
+    /// connection nothing happens.
+    /// </summary>
+    public async Task TakeControlAsync(CancellationToken cancellationToken)
+    {
+        if (_socket is not { } socket || Interlocked.CompareExchange(ref _authenticated, 0, 0) == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await socket.SendAsync(new Frame { TakeControl = new TakeControl { SessionId = _sessionId } }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException)
+        {
+            // just lost: the receive loop reconnects, and the button is there again
         }
     }
 
@@ -357,6 +381,7 @@ public sealed class ViewerSession : IAsyncDisposable
         }
 
         _socket = socket;
+        _participants = null;
         try
         {
             return await ServeAsync(socket, cancellationToken).ConfigureAwait(false);
@@ -495,6 +520,14 @@ public sealed class ViewerSession : IAsyncDisposable
         {
             case Frame.BodyOneofCase.SessionState:
                 return await OnStateAsync(socket, frame.SessionState, cancellationToken).ConfigureAwait(false);
+            case Frame.BodyOneofCase.SessionParticipants:
+                if (ParticipantsView.From(frame.SessionParticipants, ViewerId ?? string.Empty, _participants) is { } participants)
+                {
+                    _participants = participants;
+                    _events.OnParticipantsChanged(participants);
+                }
+
+                break;
             case Frame.BodyOneofCase.KeyExchange:
                 await OnKeyExchangeAsync(frame.KeyExchange, cancellationToken).ConfigureAwait(false);
                 break;

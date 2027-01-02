@@ -420,7 +420,7 @@ public sealed partial class SessionHub : IDisposable
             _sessionByPeer[viewer.Id] = live;
 
             viewer.Send(new Frame { AuthResult = new AuthResult { Ok = true, PeerId = viewer.Id, ResumeToken = peer.Token.Take() } });
-            viewer.Send(StateFrame(live));
+            viewer.Send(StateFrame(live, peer));
 
             await AuditAsync(live, AuditEventTypes.SessionViewerJoined, AuditActorType.User, grant.UserId.ToString(), viewer, cancellationToken).ConfigureAwait(false);
 
@@ -512,6 +512,7 @@ public sealed partial class SessionHub : IDisposable
 
             live.RefreshGrantedViewers();
             await AnnounceResumedViewerLockedAsync(live, peer, cancellationToken).ConfigureAwait(false);
+            AnnounceParticipantsLocked(live);
             return ViewerResumeResult.Resumed;
         }
         finally
@@ -538,7 +539,7 @@ public sealed partial class SessionHub : IDisposable
         agent.Send(ViewerJoinedFrame(live, peer));
         if (peer.Consent != ViewerConsent.Granted)
         {
-            viewer.Send(StateFrame(live));
+            viewer.Send(StateFrame(live, peer));
             await RequestConsentLockedAsync(live, peer, cancellationToken).ConfigureAwait(false);
         }
         else if (live.Status == SessionStatus.Active)
@@ -640,6 +641,9 @@ public sealed partial class SessionHub : IDisposable
                 // Not canceled with the connection: a client that says no, or ends the session, often closes right away.
                 await HandleConsentResponseAsync(live, frame.ConsentResponse, CancellationToken.None).ConfigureAwait(false);
                 break;
+            case Frame.BodyOneofCase.TakeControl when from.Role == PeerRole.Viewer:
+                await TakeControlAsync(live, from, cancellationToken).ConfigureAwait(false);
+                break;
             case Frame.BodyOneofCase.EndSession:
                 await EndAsync(
                     live,
@@ -651,6 +655,66 @@ public sealed partial class SessionHub : IDisposable
             default:
                 LogIgnoredFrame(_logger, frame.BodyCase, from.Role);
                 break;
+        }
+    }
+
+    /// <summary>
+    /// A supporter takes mouse and keyboard, also from a colleague: both were allowed to use them by the customer and by
+    /// the device's permissions, and both see who has them. Asking the other one first would block the session when that
+    /// one is not at the computer.
+    /// </summary>
+    private async Task TakeControlAsync(LiveSession live, PeerConnection from, CancellationToken cancellationToken)
+    {
+        await live.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (live.IsEnded || live.ControllerViewerId == from.Id || !live.GrantedViewers.TryGetValue(from.Id, out var viewer)
+                || !viewer.Permissions.HasFlag(DevicePermissions.Control))
+            {
+                return;
+            }
+
+            live.ControllerViewerId = from.Id;
+            AnnounceParticipantsLocked(live);
+            await AuditAsync(live, AuditEventTypes.SessionControlTaken, AuditActorType.User, viewer.UserId.ToString(), from, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            live.Gate.Release();
+        }
+    }
+
+    /// <summary>Tells every granted viewer who is in the session and who has mouse and keyboard, if that changed.</summary>
+    private static void AnnounceParticipantsLocked(LiveSession live)
+    {
+        var granted = live.Viewers.Values.Where(v => v.Consent == ViewerConsent.Granted).ToList();
+        var now = live.ControllerViewerId + "|" + string.Join(',', granted.Select(v => v.Connection.Id));
+        if (now == live.AnnouncedParticipants)
+        {
+            return;
+        }
+
+        live.AnnouncedParticipants = now;
+        foreach (var receiver in granted)
+        {
+            receiver.Connection.Send(new Frame
+            {
+                SessionParticipants = new SessionParticipants
+                {
+                    SessionId = live.WireId,
+                    ControllerViewerId = live.ControllerViewerId ?? string.Empty,
+                    Participants =
+                    {
+                        granted.Select(v => new Participant
+                        {
+                            ViewerId = v.Connection.Id,
+                            DisplayName = v.DisplayName,
+                            Permissions = { DeviceService.PermissionNames(v.Permissions) },
+                            SameUser = v.UserId == receiver.UserId,
+                        }),
+                    },
+                },
+            });
         }
     }
 
@@ -703,6 +767,7 @@ public sealed partial class SessionHub : IDisposable
                 live.AddDeparted(viewer, _timeProvider.GetUtcNow());
                 live.RefreshGrantedViewers();
                 live.Agent?.Send(ViewerLeftFrame(live, viewer));
+                AnnounceParticipantsLocked(live);
                 await AuditAsync(live, AuditEventTypes.SessionViewerLeft, AuditActorType.User, viewer.UserId.ToString(), peer, CancellationToken.None).ConfigureAwait(false);
 
                 if (live.GrantedViewers.IsEmpty && live.Status is SessionStatus.Active or SessionStatus.AwaitingConsent
@@ -933,6 +998,7 @@ public sealed partial class SessionHub : IDisposable
             }
 
             live.RefreshGrantedViewers();
+            AnnounceParticipantsLocked(live);
         }
 
         if (sendAuthResult)
@@ -1049,6 +1115,14 @@ public sealed partial class SessionHub : IDisposable
     private async Task GrantLockedAsync(LiveSession live, ViewerPeer viewer, string auditResult, CancellationToken cancellationToken)
     {
         viewer.Consent = ViewerConsent.Granted;
+        if (live.ControllerViewerId is { } controller && viewer.Permissions.HasFlag(DevicePermissions.Control)
+            && live.Viewers.TryGetValue(controller, out var controlling) && controlling.UserId == viewer.UserId)
+        {
+            // The same supporter opened another window (the desktop viewer, a second tab): the newest one is used. The old
+            // one kept mouse and keyboard, and the new one showed a picture on which nothing could be clicked.
+            live.ControllerViewerId = viewer.Connection.Id;
+        }
+
         live.RefreshGrantedViewers();
         await AuditConsentAsync(live, viewer, auditResult, cancellationToken).ConfigureAwait(false);
 
@@ -1060,6 +1134,8 @@ public sealed partial class SessionHub : IDisposable
         {
             viewer.Connection.Send(StateFrame(live));
         }
+
+        AnnounceParticipantsLocked(live);
 
         if (!live.WasStarted)
         {
@@ -1428,6 +1504,7 @@ public sealed partial class SessionHub : IDisposable
             viewer.Connection.Send(ErrorFrame(ErrorCodes.AccessRevoked, "access withdrawn"));
             viewer.Connection.Complete();
             live.Agent?.Send(ViewerLeftFrame(live, viewer));
+            AnnounceParticipantsLocked(live);
             if (live.GrantedViewers.IsEmpty && live.Status is SessionStatus.Active or SessionStatus.AwaitingConsent
                 && !live.Viewers.Values.Any(v => v.Consent == ViewerConsent.Requested))
             {
@@ -1499,10 +1576,10 @@ public sealed partial class SessionHub : IDisposable
             LogStatusNotStored(_logger, ex, live.WireId, status);
         }
 
-        var frame = StateFrame(live);
-        foreach (var peer in live.Peers())
+        live.Agent?.Send(StateFrame(live));
+        foreach (var viewer in live.Viewers.Values)
         {
-            peer.Send(frame);
+            viewer.Connection.Send(StateFrame(live, viewer));
         }
     }
 
@@ -1523,6 +1600,21 @@ public sealed partial class SessionHub : IDisposable
 
     private static Frame StateFrame(LiveSession live) =>
         new() { SessionState = new SessionState { SessionId = live.WireId, Status = (WireStatus)(int)live.Status } };
+
+    /// <summary>
+    /// The state as <paramref name="viewer"/> sees it: in a running session, one the customer has not allowed yet waits
+    /// for the answer. "Active" told it "connected", and nothing happened.
+    /// </summary>
+    private static Frame StateFrame(LiveSession live, ViewerPeer viewer)
+    {
+        var frame = StateFrame(live);
+        if (live.Status == SessionStatus.Active && viewer.Consent != ViewerConsent.Granted)
+        {
+            frame.SessionState.Status = WireStatus.AwaitingConsent;
+        }
+
+        return frame;
+    }
 
     internal static Frame ErrorFrame(string code, string detail) => new() { Error = new Error { Code = code, Detail = detail } };
 

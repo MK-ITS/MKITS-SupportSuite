@@ -30,6 +30,8 @@ message Frame {
     ViewerLeft viewer_left = 15;
     EndSession end_session = 16;
     KeyExchange key_exchange = 17;
+    SessionParticipants session_participants = 18; // since 0.10
+    TakeControl take_control = 19;                 // since 0.10
     SessionData session_data = 20;
     RecordingData recording_data = 21; // since 0.4
   }
@@ -183,6 +185,26 @@ message ViewerJoined {
 message ViewerLeft {
   string session_id = 1;
   string viewer_id = 2;
+}
+
+// Server -> every granted viewer, when somebody joins or leaves or the control changes: who is in the session, and who of
+// them has mouse and keyboard (empty: nobody).
+message SessionParticipants {
+  string session_id = 1;
+  string controller_viewer_id = 2;
+  repeated Participant participants = 3;
+}
+
+message Participant {
+  string viewer_id = 1;
+  string display_name = 2;
+  repeated string permissions = 3; // as in ViewerJoined
+  bool same_user = 4;              // the receiver's own user: this viewer itself or another window of the same supporter
+}
+
+// Viewer -> server: give mouse and keyboard to this viewer, which needs the permission "control".
+message TakeControl {
+  string session_id = 1;
 }
 
 message EndSession {

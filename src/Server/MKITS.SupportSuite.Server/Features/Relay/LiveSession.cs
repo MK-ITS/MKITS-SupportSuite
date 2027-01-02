@@ -138,8 +138,14 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
     /// <summary>Snapshot of viewers allowed on the data plane.</summary>
     public ImmutableDictionary<string, ViewerPeer> GrantedViewers => _grantedViewers;
 
-    /// <summary>Viewer allowed to send input (first granted viewer with the Control permission; explicit hand-over follows with the viewer UI).</summary>
+    /// <summary>
+    /// Viewer allowed to send input: the first granted one with the Control permission, until another one takes it
+    /// (<c>TakeControl</c>) or it leaves.
+    /// </summary>
     public string? ControllerViewerId { get; set; }
+
+    /// <summary>What the viewers were told last about who is there and who has control.</summary>
+    public string AnnouncedParticipants { get; set; } = string.Empty;
 
     /// <summary><c>true</c> once the session was Active at least once (audit <c>session.started</c> only once).</summary>
     public bool WasStarted { get; set; }

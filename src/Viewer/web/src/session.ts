@@ -10,12 +10,13 @@ import {
 } from "./gen/mkits/v0/frame_pb";
 import { Channel, type SessionPayload, SessionPayloadSchema } from "./gen/mkits/v0/session_pb";
 import { computeSecurityCode, type E2EKeyPair, establish, generateKeyPair, type SessionCipher, verifyDeviceSignature } from "./crypto";
+import { type ParticipantsView, participantsView } from "./participants";
 
 type FrameBody = NonNullable<MessageInitShape<typeof FrameSchema>["body"]>;
 
 /** Protocol major/minor this viewer speaks (src/Common/.../ProtocolVersion.cs). */
 export const PROTOCOL_MAJOR = 0;
-export const PROTOCOL_MINOR = 9;
+export const PROTOCOL_MINOR = 10;
 /** Without any frame for this long the connection counts as lost (three missed server pings). */
 export const IDLE_TIMEOUT_MS = 90_000;
 const WATCHDOG_INTERVAL_MS = 5_000;
@@ -43,6 +44,8 @@ export interface ViewerEvents {
   securityCode?(code: string): void;
   /** The keys of an established session were dropped (the agent reconnected); a new key exchange follows. */
   keysReset?(): void;
+  /** Somebody joined or left the session, or mouse and keyboard changed hands. */
+  participants?(view: ParticipantsView): void;
   payload?(payload: SessionPayload): void;
   error?(code: string): void;
   closed?(): void;
@@ -117,6 +120,8 @@ export class ViewerSession {
   /** From the server with every connection: brings this viewer back after a lost one (empty: a ticket is needed). */
   private resumeToken = "";
   private resuming = false;
+  private viewerId = "";
+  private participants: ParticipantsView | null = null;
   private endRequested = false;
   /** The server accepted the ticket: before that it expects `Hello` and `Authenticate` only, and refuses anything else. */
   private authenticated = false;
@@ -222,6 +227,7 @@ export class ViewerSession {
     this.cipher = null;
     this.keyPair = null;
     this.authenticated = false;
+    this.participants = null;
     this.events.closed?.();
   }
 
@@ -273,6 +279,13 @@ export class ViewerSession {
     }, PROBE_TIMEOUT_MS);
   }
 
+  /** Asks for mouse and keyboard; the answer is the next list of participants. */
+  takeControl(): void {
+    if (this.authenticated) {
+      this.sendFrame({ case: "takeControl", value: { sessionId: this.sessionId } });
+    }
+  }
+
   close(): void {
     this.socket?.close();
   }
@@ -303,6 +316,7 @@ export class ViewerSession {
           break;
         }
         this.authenticated = true;
+        this.viewerId = body.value.peerId;
         this.resuming = false;
         this.resumeToken = body.value.resumeToken;
         if (this.endRequested) {
@@ -312,6 +326,14 @@ export class ViewerSession {
       case "sessionState":
         await this.onState(socket, body.value.status, body.value.endReason);
         break;
+      case "sessionParticipants": {
+        const view = participantsView(body.value, this.viewerId, this.participants);
+        if (view) {
+          this.participants = view;
+          this.events.participants?.(view);
+        }
+        break;
+      }
       case "keyExchange":
         await this.onKeyExchange(socket, body.value.ephemeralPublicKey, body.value.deviceSignature);
         break;

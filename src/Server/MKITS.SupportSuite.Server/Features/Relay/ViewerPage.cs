@@ -51,6 +51,7 @@ public static class ViewerPage
     [
         "Viewer_Connecting", "Viewer_Closed", "Viewer_Reconnecting", "Viewer_SecurityCode", "Viewer_Monitor", "Viewer_Primary", "Viewer_ChatYou",
         "Viewer_ClipboardDenied", "Viewer_ClipboardCopied", "Viewer_ClipboardReceived", "Viewer_TypeTooLong", "Viewer_ClipboardTooLarge", "Viewer_ClipboardEmpty", "Viewer_NotConnected", "Viewer_NoScreen", "Viewer_InputBlocked",
+        "Viewer_Watching", "Viewer_ViewOnly", "Viewer_Others", "Viewer_OwnOtherWindow", "Viewer_ControlTaken",
         "Viewer_FileOffered", "Viewer_FileAccept", "Viewer_FileDecline", "Viewer_FileDownload", "Viewer_FileFailed", "Viewer_EndConfirm", "Viewer_FileTooMany", "Viewer_EndsSoon", "Viewer_FolderNotSent",
         "Viewer_FileFailedBecause", "Viewer_FileReason_io", "Viewer_FileReason_disk_full", "Viewer_FileReason_checksum", "Viewer_FileReason_invalid_chunk",
         "Viewer_FileReason_timeout", "Viewer_FileReason_connection", "Viewer_FileReason_cancelled",
@@ -254,6 +255,8 @@ public static class ViewerPage
               <header class="viewer-toolbar">
                 <a href="/sessions">{T("Viewer_Back")}</a>
                 <span id="viewer-status" role="status" aria-live="polite"></span>
+                <span id="viewer-others" hidden></span>
+                <button type="button" id="viewer-control" title="{T("Viewer_TakeControlHint")}" hidden>{T("Viewer_TakeControl")}</button>
                 <span id="viewer-code" class="security-code" title="{T("Viewer_SecurityCodeHint")}" hidden></span>
                 <select id="viewer-monitor" aria-label="{T("Viewer_Monitor")}" hidden></select>
                 <select id="viewer-quality" aria-label="{T("Viewer_Quality")}" title="{T("Viewer_Quality")}">
@@ -263,16 +266,16 @@ public static class ViewerPage
                 </select>
                 <button type="button" class="secondary" id="viewer-actual-size" aria-pressed="false" title="{T("Viewer_ActualSizeHint")}">{T("Viewer_ActualSize")}</button>
                 <button type="button" class="secondary" id="viewer-fullscreen" aria-pressed="false" title="{T("Viewer_FullscreenHint")}">{T("Viewer_Fullscreen")}</button>
-                <button type="button" class="secondary" data-special="CTRL_ALT_DEL">{T("Viewer_Key_CtrlAltDel")}</button>
-                <button type="button" class="secondary" data-special="WIN">{T("Viewer_Key_Win")}</button>
-                <button type="button" class="secondary" data-special="ALT_TAB">{T("Viewer_Key_AltTab")}</button>
-                <button type="button" class="secondary" data-special="PRINT_SCREEN">{T("Viewer_Key_PrintScreen")}</button>
-                <button type="button" class="secondary" id="viewer-clipboard-send">{T("Viewer_ClipboardSend")}</button>
-                <button type="button" class="secondary" id="viewer-clipboard-type" title="{T("Viewer_ClipboardTypeHint")}">{T("Viewer_ClipboardType")}</button>
+                <button type="button" class="secondary" data-special="CTRL_ALT_DEL" data-needs="control">{T("Viewer_Key_CtrlAltDel")}</button>
+                <button type="button" class="secondary" data-special="WIN" data-needs="control">{T("Viewer_Key_Win")}</button>
+                <button type="button" class="secondary" data-special="ALT_TAB" data-needs="control">{T("Viewer_Key_AltTab")}</button>
+                <button type="button" class="secondary" data-special="PRINT_SCREEN" data-needs="control">{T("Viewer_Key_PrintScreen")}</button>
+                <button type="button" class="secondary" id="viewer-clipboard-send" data-needs="clipboard">{T("Viewer_ClipboardSend")}</button>
+                <button type="button" class="secondary" id="viewer-clipboard-type" data-needs="control" title="{T("Viewer_ClipboardTypeHint")}">{T("Viewer_ClipboardType")}</button>
                 <button type="button" class="secondary" id="viewer-clipboard-copy" hidden>{T("Viewer_ClipboardCopy")}</button>
-                <button type="button" class="secondary" id="viewer-file-send">{T("Viewer_FileSend")}</button>
-                <button type="button" class="secondary" id="viewer-terminal-open">{T("Viewer_Terminal")}</button>
-                <button type="button" class="secondary" id="viewer-terminal-elevated" title="{T("Viewer_TerminalElevatedHint")}">{T("Viewer_TerminalElevated")}</button>
+                <button type="button" class="secondary" id="viewer-file-send" data-needs="files">{T("Viewer_FileSend")}</button>
+                <button type="button" class="secondary" id="viewer-terminal-open" data-needs="shell">{T("Viewer_Terminal")}</button>
+                <button type="button" class="secondary" id="viewer-terminal-elevated" data-needs="shell shell_admin" title="{T("Viewer_TerminalElevatedHint")}">{T("Viewer_TerminalElevated")}</button>
                 <input type="file" id="viewer-file-input" hidden>
                 <button type="button" class="danger" id="viewer-end">{T("Sessions_Action_End")}</button>
               </header>

@@ -153,6 +153,11 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   that silently died (network switch, sleeping laptop) is noticed within about half a minute instead of showing a frozen
   picture, and both viewers reconnect by themselves for up to three minutes. The customer is not asked again, and mouse and
   keyboard work at once: the lost connection kept them for up to 90 seconds.
+- Several supporters in one session see who else is there and who has mouse and keyboard, and can take them over with one
+  click. Until now only the first one could click and type, and nothing told the others why. The newest window of the same
+  supporter gets both by itself, e.g. the desktop viewer opened from the browser.
+- Buttons for something a supporter may not do on a device (terminal, files, clipboard, special keys) are hidden; they did
+  nothing. With view permission only, the viewer says so.
 - A session waits three minutes instead of one for a customer's computer that lost its connection – long enough for a
   router or the computer itself to restart (`Mkits__Sessions__SuspendGracePeriod`).
 - Chat (the customer sees each supporter's account name, which a viewer cannot change), file transfer both ways,

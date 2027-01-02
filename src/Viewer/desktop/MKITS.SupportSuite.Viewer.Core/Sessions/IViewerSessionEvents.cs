@@ -29,6 +29,9 @@ public interface IViewerSessionEvents
     /// </summary>
     void OnReconnecting();
 
+    /// <summary>Somebody joined or left the session, or mouse and keyboard changed hands.</summary>
+    void OnParticipantsChanged(ParticipantsView participants);
+
     /// <summary>A decrypted payload from the agent (already checked: authentic, in order, on the right channel).</summary>
     void OnPayload(SessionPayload payload);
 
