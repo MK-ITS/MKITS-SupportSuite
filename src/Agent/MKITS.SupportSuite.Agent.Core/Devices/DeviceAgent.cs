@@ -370,6 +370,7 @@ public sealed class DeviceAgent : IAsyncDisposable
                 {
                     DeviceId = _identity!.DeviceId.ToString(),
                     Signature = ByteString.CopyFrom(_identity.Sign(ack!.Nonce.ToByteArray())),
+                    MachineName = _options.Machine.MachineName,
                 },
             },
         }, cancellationToken).ConfigureAwait(false);

@@ -281,7 +281,39 @@ public sealed class RecordingStore(
             Details: new Dictionary<string, string?> { ["session"] = sessionId.ToString(), ["key"] = keyId }), cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Removes the file of a recording that never got its row: nothing else would ever delete it.</summary>
+    /// <summary>
+    /// Deletes recording files without a row once they are older than the retention period: left by a crash, or the
+    /// database was restored without them. Nobody can play or delete them in the web UI, but they hold a customer's screen.
+    /// Not earlier: the right database may still be restored.
+    /// </summary>
+    internal async Task<int> DeleteUnlistedAsync(CancellationToken cancellationToken)
+    {
+        var folder = new DirectoryInfo(dataDirectory.RecordingsPath);
+        if (!folder.Exists)
+        {
+            return 0;
+        }
+
+        var limit = timeProvider.GetUtcNow().UtcDateTime.AddDays(-options.CurrentValue.RetentionDays);
+        var old = folder.GetFiles("*.mkrec").Where(f => f.LastWriteTimeUtc < limit).ToList();
+        if (old.Count == 0)
+        {
+            return 0;
+        }
+
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var listed = (await db.Recordings.AsNoTracking().Select(r => r.FileName).ToListAsync(cancellationToken).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
+        var deleted = 0;
+        foreach (var file in old.Where(f => !listed.Contains(f.Name)))
+        {
+            DeleteUnlisted(file.FullName);
+            deleted++;
+        }
+
+        return deleted;
+    }
+
+    /// <summary>Removes the file of a recording that has no row.</summary>
     private static void DeleteUnlisted(string path)
     {
         try
@@ -290,7 +322,7 @@ public sealed class RecordingStore(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // It is empty; the error that led here is the one to report.
+            // Tried again with the next pass of the retention.
         }
     }
 
@@ -371,6 +403,11 @@ public sealed partial class RecordingRetention(
                 cancellationToken).ConfigureAwait(false);
         }
 
+        if (await store.DeleteUnlistedAsync(cancellationToken).ConfigureAwait(false) is > 0 and var unlisted)
+        {
+            LogUnlistedDeleted(logger, unlisted);
+        }
+
         return deleted;
     }
 
@@ -393,6 +430,9 @@ public sealed partial class RecordingRetention(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Expired recording {RecordingId} could not be deleted; trying again later")]
     private static partial void LogDeleteFailed(ILogger logger, Exception exception, Guid recordingId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Deleted {Count} old recording files that are not in the database")]
+    private static partial void LogUnlistedDeleted(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Recording retention pass failed")]
     private static partial void LogPassFailed(ILogger logger, Exception exception);

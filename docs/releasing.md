@@ -23,7 +23,7 @@ Pushing a tag `vX.Y.Z` runs the *Publish server image* workflow ([`publish.yml`]
    | `mkits-agent_X.Y.Z_amd64.deb`, `…_arm64.deb` | Installed Linux agent |
    | `MKITS-Viewer-X.Y.Z-windows-x64.exe`, `MKITS-Viewer-X.Y.Z-*.AppImage` | Native viewer |
    | `docker-compose.yml`, `env.example` | Deployment files, **pinned to this release's image** (`X.Y`; a pre-release: `X.Y.Z-rc.N`) instead of `edge` |
-   | `mkits.conf`, `mkits-backup.sh` | nginx site and backup script of this release |
+   | `mkits.conf`, `mkits-backup.sh`, `mkits-restore.sh` | nginx site, backup and restore scripts of this release |
    | `SHA256SUMS` | SHA-256 of all files |
 
    Every file has a build provenance attestation (Sigstore, stored by GitHub), and the release notes are the

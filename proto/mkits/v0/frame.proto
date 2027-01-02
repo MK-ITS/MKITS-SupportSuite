@@ -84,6 +84,7 @@ message AdHocCode {
 message DeviceSignature {
   string device_id = 1;
   bytes signature = 2;            // ECDSA P-256 / SHA-256 over HelloAck.nonce
+  string machine_name = 3;        // since 0.12: names the computer on the Admins' list if the server does not know the device
 }
 
 // Registers a new device. On success AuthResult.peer_id is the new device id and the server closes the

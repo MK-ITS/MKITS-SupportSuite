@@ -49,6 +49,11 @@ public sealed record AdminNotification(string SubjectKey, string BodyKey, IReadO
         "Mail_ClockJumped_Body",
         [before, now]);
 
+    public static AdminNotification DatabaseDamaged(string problem) => new(
+        "Mail_DatabaseDamaged_Subject",
+        "Mail_DatabaseDamaged_Body",
+        [problem]);
+
     public static AdminNotification ClockWrong(string serverTime, string realTime) => new(
         "Mail_ClockWrong_Subject",
         "Mail_ClockWrong_Body",

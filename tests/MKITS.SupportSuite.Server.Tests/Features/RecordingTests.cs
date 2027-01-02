@@ -254,6 +254,24 @@ public sealed class RecordingTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task Retention_DeletesOldFilesThatAreNotInTheDatabase_ButNotRecentOnes()
+    {
+        var folder = _factory.Services.GetRequiredService<DataDirectory>().RecordingsPath;
+        var (old, recent, other) = (Path.Combine(folder, "old.mkrec"), Path.Combine(folder, "recent.mkrec"), Path.Combine(folder, "notes.txt"));
+        foreach (var (file, days) in new[] { (old, 31), (recent, 29), (other, 365) })
+        {
+            await File.WriteAllTextAsync(file, "x");
+            File.SetLastWriteTimeUtc(file, _time.GetUtcNow().UtcDateTime.AddDays(-days));
+        }
+
+        await _factory.Services.GetRequiredService<RecordingRetention>().DeleteExpiredAsync(CancellationToken.None);
+
+        Assert.False(File.Exists(old)); // the database was restored without it a month ago
+        Assert.True(File.Exists(recent)); // the right database may still come back
+        Assert.True(File.Exists(other));
+    }
+
+    [Fact]
     public async Task Library_PlaysBackTheTimelineAndStills_AuditsViewing_AndDeletes()
     {
         var store = _factory.Services.GetRequiredService<RecordingStore>();

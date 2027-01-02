@@ -24,6 +24,9 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
   lifting the ban works.
 - [ ] Switching the language (German/English) under *My account*.
 - [ ] A wrong authenticator code: the message shows the server's time, and it is right.
+- [ ] `mkits-backup.sh`, then change something (a user, a device), then `mkits-restore.sh` with that archive: the change is
+  undone, devices reconnect, logging in and playing back a recording work. A device enrolled after the backup appears under
+  *Devices* → *Unknown computers*, and `--install … --reenroll` brings it back.
 - [ ] *Audit log*: *Verify integrity* reports no problem; *Export CSV* opens in a spreadsheet.
 
 ## 2. Ad-hoc session – Windows 10/11

@@ -3,7 +3,8 @@
 # Copyright (C) MK-ITSolutions and contributors
 #
 # Consistent backup of the MKITS data volume (database, keys, recordings, agent packages) with a short downtime, and
-# rotation: only the newest KEEP archives stay. Run as root, e.g. daily from cron (installation guide, section 10):
+# rotation: only the newest KEEP archives stay. The settings (.env, docker-compose.yml) go into a small archive of their
+# own next to it. mkits-restore.sh puts a backup back. Run as root, e.g. daily from cron (installation guide, section 10):
 #
 #   mkits-backup.sh [backup directory]          default: /var/backups/mkits
 #
@@ -59,7 +60,8 @@ if [ "$free_kb" -lt "$needed_kb" ]; then
   exit 3
 fi
 
-name="mkits-data-$(date +%Y-%m-%d_%H%M%S).tar.gz"
+stamp=$(date +%Y-%m-%d_%H%M%S)
+name="mkits-data-$stamp.tar.gz"
 partial="$backup_dir/$name.partial"
 
 # The server is stopped only for the copy; it is started again whatever happens. sh (dash) does not run the EXIT trap when
@@ -79,9 +81,18 @@ mv "$partial" "$backup_dir/$name"
 "$docker" compose start server
 trap - EXIT HUP INT TERM
 
+# The settings are not in the volume: without them a new machine lacks the address, the mail server and everything else
+# that was set. Not fatal: the data is what cannot be replaced.
+if [ -f .env ]; then
+  if ! tar czf "$backup_dir/mkits-config-$stamp.tar.gz" .env docker-compose.yml; then
+    rm -f "$backup_dir/mkits-config-$stamp.tar.gz"
+    echo "the settings (.env, docker-compose.yml) could not be saved" >&2
+  fi
+fi
+
 # Rotation: the newest KEEP archives stay (the names sort by time).
 ls -1 "$backup_dir" | grep -E '^mkits-data-[0-9_-]+\.tar\.gz$' | sort -r | tail -n +"$((keep + 1))" | while read -r old; do
-  rm -f -- "$backup_dir/$old"
+  rm -f -- "$backup_dir/$old" "$backup_dir/mkits-config-${old#mkits-data-}"
 done
 
 echo "backup written: $backup_dir/$name"

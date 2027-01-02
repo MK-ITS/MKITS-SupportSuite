@@ -201,7 +201,8 @@ Backup (short downtime, consistent) with the script from the repository. It stop
 ```bash
 cd /opt/mkits
 sudo curl -fsSLO https://github.com/MK-ITS/MKITS-SupportSuite/releases/latest/download/mkits-backup.sh
-sudo chmod 700 mkits-backup.sh
+sudo curl -fsSLO https://github.com/MK-ITS/MKITS-SupportSuite/releases/latest/download/mkits-restore.sh
+sudo chmod 700 mkits-backup.sh mkits-restore.sh
 sudo ./mkits-backup.sh /var/backups/mkits        # test run
 # daily at 03:17:
 echo '17 3 * * * root /opt/mkits/mkits-backup.sh /var/backups/mkits >> /var/log/mkits-backup.log 2>&1' | sudo tee /etc/cron.d/mkits-backup
@@ -209,19 +210,36 @@ echo '17 3 * * * root /opt/mkits/mkits-backup.sh /var/backups/mkits >> /var/log/
 
 Each archive is as large as the volume (recordings hardly compress), so 7 archives need about 7 × the volume. Keep the backup folder on **another disk** or copy the archives off the server: on the same disk they use the space the server needs, and below `Mkits__Storage__MinFreeMegabytes` free the server stops recordings (administration guide § 9). A backup on the server's own disk also does not survive the loss of that disk.
 
-Restore – into the same or a newer server version (database migrations only run forward):
+Next to each archive, the script saves your settings (`.env` and `docker-compose.yml`) as `mkits-config-….tar.gz`; they are not in the volume.
+
+**Restore** – into the same or a newer server version (database migrations only run forward; an older server refuses a newer database and says so in its log):
 
 ```bash
 cd /opt/mkits
-sudo docker compose down
-sudo docker volume rm mkits_mkits-data
-sudo docker volume create mkits_mkits-data
-sudo docker run --rm -v mkits_mkits-data:/data -v /var/backups:/backup alpine \
-     sh -c "tar xzf /backup/mkits/mkits-data-YYYY-MM-DD_HHMMSS.tar.gz -C /data && chown -R 1654:1654 /data"
-sudo docker compose up -d
+sudo ./mkits-restore.sh /var/backups/mkits/mkits-data-YYYY-MM-DD_HHMMSS.tar.gz
 ```
 
-(`1654` is the non-root `app` user of the official .NET images.) Store backups encrypted and off-site – they contain key material.
+The script reads the whole archive before it changes anything, asks, saves the current data as `mkits-before-restore-….tar.gz` in the same folder (`SAFETY_COPY=no` skips this, e.g. if the current data cannot be read), replaces the data and starts the server. If it fails half-way, the server stays stopped and the script says what to do. Delete the `mkits-before-restore` archive once everything works – it holds personal data.
+
+On a **new machine**, set up Docker and nginx first (sections 2, 3 and 5), then unpack your settings instead of creating new ones, and restore. The DNS name has to point to the new machine; the agents connect to it by themselves:
+
+```bash
+sudo mkdir -p /opt/mkits && cd /opt/mkits
+sudo tar xzf /path/to/mkits-config-YYYY-MM-DD_HHMMSS.tar.gz
+# download mkits-restore.sh as above, then:
+sudo ./mkits-restore.sh /path/to/mkits-data-YYYY-MM-DD_HHMMSS.tar.gz
+```
+
+**After a restore**, everything since the backup is undone:
+
+- **Access that was revoked since then is valid again.** Check *Users* (removed or disabled accounts, roles, changed passwords), the permissions of the device groups and the enrollment tokens.
+- **Devices enrolled since then are missing**, and their agents are refused. They try every five minutes; *Devices* lists them under *Unknown computers*. Run the install command there again with `--reenroll` and a new token.
+- Devices removed since then are back in the list; their agents are usually gone. Remove them again.
+- Recordings, sessions and audit entries since then are lost. If the backup is older than a week, the server takes that for a jump of its clock: it deletes nothing for a day and sends an e-mail (administration guide § 10, `Mkits__History__RetentionDays`).
+
+The server reads through its database once a day and e-mails the Admins if it is damaged. Then stop the daily backup at once, or it replaces the last good archive, and restore the newest one from before the damage.
+
+Store backups encrypted and off-site – they contain key material and, with the settings, the password of your mail server.
 
 ## 11. Uninstall
 
@@ -238,6 +256,7 @@ sudo systemctl reload nginx
 |---|---|
 | `502 Bad Gateway` | container not running: `sudo docker compose ps`, `sudo docker compose logs server` |
 | Container restarts in a loop | configuration error – the log names the invalid setting (`OptionsValidationException`) |
+| … and the log says *The database was used by a newer server* | the image is older than the database, e.g. after going back to an earlier version: run the newer image again, or restore the backup made before the update (section 10) |
 | `/health` returns `Unhealthy` | data volume not writable – check volume and ownership (`1654`) |
 | the only Admin is locked out (password or authenticator lost) | `sudo docker compose exec server dotnet MKITS.SupportSuite.Server.dll recover-admin <user name>` (administration guide § 4) |
 | `/health` returns `Degraded` | data volume almost full, recordings have stopped – free space (`sudo docker system df -v`, delete old recordings) or enlarge the volume (administration guide § 9) |

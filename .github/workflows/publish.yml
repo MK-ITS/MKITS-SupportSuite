@@ -182,7 +182,7 @@ jobs:
           sed "s|^MKITS_IMAGE=.*|MKITS_IMAGE=$image|" deploy/docker/.env.example > dist/env.example
           sed "s|mkits-supportsuite-server:edge}|mkits-supportsuite-server:$tag}|" deploy/docker/docker-compose.yml > dist/docker-compose.yml
           cp deploy/nginx/mkits.conf dist/mkits.conf
-          cp deploy/docker/mkits-backup.sh dist/mkits-backup.sh
+          cp deploy/docker/mkits-backup.sh deploy/docker/mkits-restore.sh dist/
           grep -qx "MKITS_IMAGE=$image" dist/env.example || { echo "::error::MKITS_IMAGE not pinned in env.example"; exit 1; }
           grep -qF "mkits-supportsuite-server:$tag}" dist/docker-compose.yml || { echo "::error::image not pinned in docker-compose.yml"; exit 1; }
           if grep -q ':edge' dist/env.example dist/docker-compose.yml; then

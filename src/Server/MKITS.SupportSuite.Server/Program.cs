@@ -46,7 +46,12 @@ var app = builder.Build();
 
 // ---- startup tasks ----
 app.PrepareDataDirectory();
-await app.InitializeDatabaseAsync().ConfigureAwait(false);
+if (!await app.InitializeDatabaseAsync().ConfigureAwait(false))
+{
+    await app.DisposeAsync().ConfigureAwait(false); // writes out the log: it says why
+    return 1;
+}
+
 if (AdminRecoveryCommand.IsRequested(args))
 {
     // Emergency access from the server's command line (ADR-0038); the web server is not started.
