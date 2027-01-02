@@ -67,6 +67,23 @@ public sealed class BackupScriptTests : IDisposable
     }
 
     [LinuxFact]
+    public async Task Backup_ThatCannotSaveTheSettings_KeepsTheLastGoodOnes()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_root, "compose", ".env"), "MKITS_IMAGE=x"); // no docker-compose.yml: tar fails
+        foreach (var kind in new[] { "data", "config" })
+        {
+            await File.WriteAllTextAsync(Path.Combine(_backups, $"mkits-{kind}-2026-01-01_000000.tar.gz"), "old");
+        }
+
+        var (exitCode, output) = await RunAsync(keep: "1");
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("could not be saved", output, StringComparison.Ordinal);
+        Assert.Equal("mkits-config-2026-01-01_000000.tar.gz", Path.GetFileName(Assert.Single(Directory.GetFiles(_backups, "mkits-config-*"))));
+        Assert.Single(Directory.GetFiles(_backups, "mkits-data-*"));
+    }
+
+    [LinuxFact]
     public async Task Backup_WithAnInvalidKeep_StopsBeforeAnything()
     {
         foreach (var keep in new[] { "0", "00", "x", "-1" })

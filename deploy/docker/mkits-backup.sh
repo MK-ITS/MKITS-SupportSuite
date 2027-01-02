@@ -106,9 +106,12 @@ if [ -f .env ]; then
   fi
 fi
 
-# Rotation: the newest KEEP archives stay (the names sort by time).
-ls -1 "$backup_dir" | grep -E '^mkits-data-[0-9_-]+\.tar\.gz$' | sort -r | tail -n +"$((keep + 1))" | while read -r old; do
-  rm -f -- "$backup_dir/$old" "$backup_dir/mkits-config-${old#mkits-data-}"
+# Rotation: the newest KEEP archives stay (the names sort by time). Each kind by itself: if the settings cannot be saved
+# for a while, their last good archives stay.
+for kind in data config; do
+  ls -1 "$backup_dir" | grep -E "^mkits-$kind-[0-9_-]+\.tar\.gz\$" | sort -r | tail -n +"$((keep + 1))" | while read -r old; do
+    rm -f -- "$backup_dir/$old"
+  done
 done
 
 echo "backup written: $backup_dir/$name"
