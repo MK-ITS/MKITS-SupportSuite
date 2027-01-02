@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { concat } from "../src/crypto";
 import { type Frame, FrameSchema, PeerRole, SessionStatus } from "../src/gen/mkits/v0/frame_pb";
 import { Channel, SessionPayloadSchema } from "../src/gen/mkits/v0/session_pb";
-import { channelFor, CONNECT_TIMEOUT_MS, IDLE_TIMEOUT_MS, MAX_PAYLOAD_SIZE, payloadFits, PROBE_TIMEOUT_MS, type SocketLike, ViewerSession } from "../src/session";
+import { ASK_AFTER_MS, ASK_TIMEOUT_MS, channelFor, CONNECT_TIMEOUT_MS, IDLE_TIMEOUT_MS, MAX_PAYLOAD_SIZE, payloadFits, PROBE_TIMEOUT_MS, type SocketLike, ViewerSession } from "../src/session";
 
 const { subtle } = globalThis.crypto;
 const enc = new TextEncoder();
@@ -292,6 +292,75 @@ describe("ViewerSession", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("asks a silent connection, and gives it up when nothing comes back", async () => {
+    vi.useFakeTimers();
+    try {
+      const socket = new FakeSocket();
+      let closed = 0;
+      const session = new ViewerSession({ closed: () => closed++ }, () => socket);
+      session.connect("wss://example.test/ws/viewer", "ticket", SESSION_ID);
+      socket.open();
+      socket.deliver({ body: { case: "authResult", value: { ok: true } } });
+      await vi.advanceTimersByTimeAsync(ASK_AFTER_MS + 5_000);
+      const pings = () => socket.sent.filter((f) => f.body.case === "ping").length;
+      expect(pings()).toBe(1);
+      socket.deliver({ body: { case: "pong", value: { timestampMs: 1n } } });
+      await vi.advanceTimersByTimeAsync(ASK_AFTER_MS + 5_000);
+      expect(pings()).toBe(2); // silent again
+      expect(closed).toBe(0);
+      await vi.advanceTimersByTimeAsync(ASK_TIMEOUT_MS);
+      expect(pings()).toBe(2);
+      expect(closed).toBe(1); // after 40 seconds at most, not 90
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("comes back with the resume token, and needs a ticket again once that is refused", async () => {
+    const sockets: FakeSocket[] = [];
+    const errors: string[] = [];
+    const session = new ViewerSession({ error: (code) => errors.push(code) }, () => {
+      const socket = new FakeSocket();
+      sockets.push(socket);
+      return socket;
+    });
+    const connect = async (ticket: string) => {
+      session.connect("wss://example.test/ws/viewer", ticket, SESSION_ID);
+      const socket = sockets.at(-1)!;
+      socket.open();
+      socket.deliver({ body: { case: "helloAck", value: {} } });
+      await until(() => socket.sent.length > 1);
+      const auth = socket.sent[1];
+      return { socket, method: auth?.body.case === "authenticate" ? auth.body.value.method : undefined };
+    };
+
+    const first = await connect("ticket-1");
+    expect(first.method).toMatchObject({ case: "viewerTicket", value: { ticket: "ticket-1" } });
+    expect(session.canResume).toBe(false);
+    first.socket.deliver({ body: { case: "authResult", value: { ok: true, resumeToken: "token-1" } } });
+    await until(() => session.canResume);
+    first.socket.close();
+    await flush();
+
+    const second = await connect("");
+    expect(second.method).toMatchObject({ case: "resume", value: { sessionId: SESSION_ID, token: "token-1" } });
+    second.socket.close(); // lost before the answer: the token still counts
+    await flush();
+    const third = await connect("");
+    expect(third.method).toMatchObject({ case: "resume", value: { token: "token-1" } });
+
+    third.socket.deliver({ body: { case: "error", value: { code: "AUTH_FAILED" } } });
+    await until(() => !session.canResume);
+    expect(errors).toEqual([]); // no reason to give up: the page gets a new ticket
+    third.socket.close();
+    await flush();
+    const fourth = await connect("ticket-2");
+    expect(fourth.method).toMatchObject({ case: "viewerTicket", value: { ticket: "ticket-2" } });
+    fourth.socket.deliver({ body: { case: "error", value: { code: "SESSION_ENDED" } } });
+    await until(() => errors.length > 0);
+    expect(errors).toEqual(["SESSION_ENDED"]);
   });
 
   it("treats a silent connection as lost", () => {

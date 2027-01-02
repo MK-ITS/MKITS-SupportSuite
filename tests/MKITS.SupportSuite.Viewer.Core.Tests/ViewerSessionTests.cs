@@ -208,6 +208,10 @@ public sealed class ViewerSessionTests
         {
         }
 
+        public void OnReconnecting()
+        {
+        }
+
         public void OnError(string code)
         {
         }

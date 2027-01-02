@@ -34,7 +34,22 @@ public sealed class ViewerPeer(PeerConnection connection, Guid userId, string di
     public ViewerConsent Consent { get; set; } = ViewerConsent.NotAsked;
 
     public DateTimeOffset ConsentRequestedAt { get; set; }
+
+    /// <summary>The consent was given to an earlier connection; worth nothing to an agent that does not keep it.</summary>
+    public bool ConsentCarriedOver { get; init; }
+
+    /// <summary>Lets this supporter come back after a lost connection.</summary>
+    public ResumeToken Token { get; init; } = ResumeToken.Create();
+
+    /// <summary>The ids of this supporter's lost connections, newest last (the agent knows the consent by one of them).</summary>
+    public IReadOnlyList<string> PreviousIds { get; init; } = [];
 }
+
+/// <summary>A supporter whose connection ended; may come back for a while without being asked about again.</summary>
+/// <param name="Viewer">The supporter.</param>
+/// <param name="LeftAt">When the connection ended.</param>
+/// <param name="HadControl">Gets mouse and keyboard back, also from a colleague who had them in the meantime.</param>
+public sealed record DepartedViewer(ViewerPeer Viewer, DateTimeOffset LeftAt, bool HadControl);
 
 /// <summary>
 /// In-memory state of a session with at least one connected peer. All changes happen while holding
@@ -43,6 +58,12 @@ public sealed class ViewerPeer(PeerConnection connection, Guid userId, string di
 /// </summary>
 public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, SessionStatus status, DateTimeOffset now)
 {
+    /// <summary>
+    /// Far longer than a viewer tries to come back: one that is too late is recognized, and not taken for somebody who
+    /// guesses tokens (IP bans).
+    /// </summary>
+    private static readonly TimeSpan DepartedRetention = TimeSpan.FromMinutes(15);
+
     private long _bytesRelayed;
     private volatile PeerConnection? _agent;
     private volatile ImmutableDictionary<string, ViewerPeer> _grantedViewers = ImmutableDictionary<string, ViewerPeer>.Empty;
@@ -99,8 +120,17 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
 
     public string? OperatorName { get; set; }
 
-    /// <summary>SHA-256 of the agent's current resume token.</summary>
-    public byte[]? ResumeTokenHash { get; set; }
+    /// <summary>Lets an ad-hoc agent come back after a lost connection.</summary>
+    public ResumeToken? AgentToken { get; set; }
+
+    /// <summary>The agent keeps the customer's consent for a viewer that comes back (<c>viewer.resume</c>).</summary>
+    public bool AgentKeepsConsent { get; set; }
+
+    /// <summary>Supporters whose connection ended, oldest first. Only touched under <see cref="Gate"/>.</summary>
+    public List<DepartedViewer> Departed { get; } = [];
+
+    /// <summary>Taken out of the hub because nobody was there: whoever waited for <see cref="Gate"/> needs a new one.</summary>
+    public bool IsDiscarded { get; set; }
 
     /// <summary>All viewers (any consent state), keyed by viewer id. Only touched under <see cref="Gate"/>.</summary>
     public Dictionary<string, ViewerPeer> Viewers { get; } = new(StringComparer.Ordinal);
@@ -131,6 +161,16 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
             .Where(v => v.Permissions.HasFlag(DevicePermissions.Control))
             .Select(v => v.Connection.Id)
             .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Remembers a supporter whose connection ended. Before <see cref="RefreshGrantedViewers"/>, which
+    /// passes the control on.
+    /// </summary>
+    public void AddDeparted(ViewerPeer viewer, DateTimeOffset now)
+    {
+        Departed.RemoveAll(d => now - d.LeftAt > DepartedRetention);
+        Departed.Add(new DepartedViewer(viewer, now, ControllerViewerId == viewer.Connection.Id));
     }
 
     /// <summary>All connected peers.</summary>

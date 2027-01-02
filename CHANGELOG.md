@@ -150,8 +150,11 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   monitor in or out, or changing its resolution, updates the monitor list; a viewer of a removed monitor switches to the
   primary one. Keys and mouse buttons held while the viewer loses focus (Alt+Tab, another browser tab) are released on
   the remote computer instead of staying pressed, also after a fast drag. A connection
-  that silently died (network switch, sleeping laptop) is reported within 90 s instead of showing a frozen picture, and
-  the viewer reconnects by itself (fresh ticket, for up to three minutes).
+  that silently died (network switch, sleeping laptop) is noticed within about half a minute instead of showing a frozen
+  picture, and both viewers reconnect by themselves for up to three minutes. The customer is not asked again, and mouse and
+  keyboard work at once: the lost connection kept them for up to 90 seconds.
+- A session waits three minutes instead of one for a customer's computer that lost its connection – long enough for a
+  router or the computer itself to restart (`Mkits__Sessions__SuspendGracePeriod`).
 - Chat (the customer sees each supporter's account name, which a viewer cannot change), file transfer both ways,
   clipboard, terminals (user and admin); a command with a flood of output waits for
   the supporter's browser instead of overflowing the relay. A transfer that the other side cancels (also

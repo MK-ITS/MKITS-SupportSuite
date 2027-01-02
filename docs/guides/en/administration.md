@@ -226,7 +226,7 @@ Environment variables (`Section__Key`) override settings from the admin UI. ✅ 
 | `Mkits__Sessions__MaxActiveCodes` | `50` | ✅ | server-wide limit of open codes (with 8 digits at most 1000) |
 | `Mkits__Sessions__MaxActiveCodesPerUser` | `10` | ✅ | open codes per supporter |
 | `Mkits__Sessions__ConsentTimeout` | `00:02:00` | ✅ | time for the end user to approve |
-| `Mkits__Sessions__SuspendGracePeriod` | `00:01:00` | ✅ | reconnect window after connection loss |
+| `Mkits__Sessions__SuspendGracePeriod` | `00:03:00` | ✅ | how long a session waits for the customer's computer after a lost connection, and for how long (5 minutes at most) a supporter comes back without the customer being asked again |
 | `Mkits__Sessions__MaxDuration` | `08:00:00` | ✅ | maximum session length |
 | `Mkits__Security__RequireTwoFactorForUsers` | `false` | ✅ | 2FA also for Users: without it they are sent to the set-up page after login and can open no session, device list or viewer |
 | `Mkits__Smtp__Host`, `__Port` (587), `__Security` (StartTls), `__UserName`, `__Password`, `__From` | – | ✅ | e-mail (section 8); empty Host = disabled |

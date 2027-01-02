@@ -93,6 +93,37 @@ public sealed class NativeViewerEndToEndTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task ConnectionLoss_ViewerComesBack_WithNewKeys_AndTheCustomerIsNotAskedAgain()
+    {
+        var created = (await Sessions.CreateAdHocAsync(_supporterId, null)).Session!;
+        var ui = new RecordingUi(grant: true);
+        var chat = new EchoChatHandler();
+        await using var agent = new AgentSession(AgentOptions(created.Code), new TestServerConnector(_factory.Server), ui, [chat]);
+        var agentRun = agent.RunAsync(CancellationToken.None);
+        await ui.WaitForStatusAsync(AgentStatus.WaitingForSupporter);
+
+        var events = new ViewerEvents();
+        var connector = new TestServerConnector(_factory.Server, "198.51.100.40");
+        await using var viewer = new ViewerSession(await LinkAsync(created.SessionId), connector, events, "linux");
+        var viewerRun = viewer.RunAsync(CancellationToken.None);
+        await events.Ready.Task.WaitAsync(Timeout);
+        var firstId = viewer.ViewerId;
+
+        connector.LastSocket!.Abort(); // the supporter's Wi-Fi is gone for a moment
+
+        await events.WaitForReadyAsync(2);
+        Assert.Equal(1, events.Reconnects);
+        Assert.NotEqual(firstId, viewer.ViewerId);
+        Assert.True(await viewer.SendAsync(Chat("back again"), CancellationToken.None));
+        Assert.Equal("back again", await chat.Received.Task.WaitAsync(Timeout));
+        Assert.Single(ui.Prompts);
+
+        await viewer.EndAsync(CancellationToken.None);
+        Assert.Equal(SessionEndReasons.EndedBySupporter, (await viewerRun.WaitAsync(Timeout)).EndReason);
+        Assert.True((await agentRun.WaitAsync(Timeout)).Succeeded);
+    }
+
+    [Fact]
     public async Task PermanentDevice_SignedKeyExchange_IsVerifiedAgainstTheEnrolledKey()
     {
         var groupId = (await Devices.CreateGroupAsync(_supporterId, "Customer A", null, DeviceConsentPolicy.Silent, false)).Id!.Value;
@@ -273,6 +304,20 @@ public sealed class NativeViewerEndToEndTests : IAsyncLifetime, IDisposable
         public TaskCompletionSource<SessionPayload> FirstPayload { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public int ReadyCount => Volatile.Read(ref _readyCount);
+
+        public int Reconnects { get; private set; }
+
+        public async Task WaitForReadyAsync(int count)
+        {
+            var deadline = DateTime.UtcNow + NativeViewerEndToEndTests.Timeout;
+            while (ReadyCount < count)
+            {
+                Assert.True(DateTime.UtcNow < deadline, $"ready {ReadyCount} times instead of {count}");
+                await Task.Delay(50);
+            }
+        }
+
+        public void OnReconnecting() => Reconnects++;
 
         public void OnStatusChanged(WireStatus status, string? endReason) => Statuses.Enqueue(status);
 

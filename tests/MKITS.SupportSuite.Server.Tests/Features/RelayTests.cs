@@ -35,7 +35,11 @@ public sealed class RelayTests : IAsyncLifetime, IDisposable
             ConfigureServices = services => services.AddSingleton<TimeProvider>(_time),
 
             // Shorter than the heartbeat timeout, so advancing the clock does not also disconnect the peers.
-            Settings = new Dictionary<string, string> { ["Mkits:Sessions:ConsentTimeout"] = "00:00:10" },
+            Settings = new Dictionary<string, string>
+            {
+                ["Mkits:Sessions:ConsentTimeout"] = "00:00:10",
+                ["Mkits:Sessions:SuspendGracePeriod"] = "00:01:00",
+            },
         };
         _ = _factory.Server; // start the host
 

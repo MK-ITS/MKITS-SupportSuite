@@ -2,8 +2,6 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
-using System.Text;
 using Google.Protobuf;
 using Microsoft.Extensions.Options;
 using MKITS.SupportSuite.Common.Protocol;
@@ -21,6 +19,18 @@ using WireStatus = MKITS.SupportSuite.Common.Protocol.V0.SessionStatus;
 
 namespace MKITS.SupportSuite.Server.Features.Relay;
 
+/// <summary>Outcome of <see cref="SessionHub.ResumeViewerAsync"/>.</summary>
+public enum ViewerResumeResult
+{
+    Resumed,
+
+    /// <summary>Too late, or the supporter's access changed: a new ticket may still work.</summary>
+    Unavailable,
+
+    /// <summary>Nobody in this session ever had this token.</summary>
+    UnknownToken,
+}
+
 /// <summary>
 /// The session broker (docs/session-lifecycle.md §3, docs/protocol.md §4–5): attaches authenticated peers to
 /// sessions, drives the state machine (consent, suspend/resume, timeouts), and routes session-plane frames.
@@ -33,8 +43,17 @@ public sealed partial class SessionHub : IDisposable
     /// <summary>Upper limit of supporters watching one session.</summary>
     internal const int MaxViewersPerSession = 5;
 
+    /// <summary>More lost connections in a row, while the agent was away as well, and the customer is asked again.</summary>
+    private const int MaxPreviousIds = 10;
+
     internal static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan HeartbeatTimeout = TimeSpan.FromSeconds(90);
+
+    /// <summary>
+    /// Longest time after which a supporter comes back without another consent question, whatever
+    /// <see cref="SessionOptions.SuspendGracePeriod"/> says. Agents accept it for a little longer.
+    /// </summary>
+    internal static readonly TimeSpan MaxViewerResumePeriod = TimeSpan.FromMinutes(5);
     internal static readonly TimeSpan PresenceInterval = TimeSpan.FromMinutes(15);
 
     private readonly ConcurrentDictionary<Guid, LiveSession> _sessions = new();
@@ -256,8 +275,7 @@ public sealed partial class SessionHub : IDisposable
             return false;
         }
 
-        var live = _sessions.GetOrAdd(sessionId, _ => new LiveSession(facts.Id, facts.Kind, facts.OwnerUserId, facts.Status, _timeProvider.GetUtcNow()));
-        await live.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var live = await EnterAdHocSessionAsync(facts, cancellationToken).ConfigureAwait(false);
         try
         {
             if (live.IsEnded || live.Agent is not null)
@@ -305,7 +323,12 @@ public sealed partial class SessionHub : IDisposable
         await live.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (live.IsEnded || live.ResumeTokenHash is null || !CryptographicOperations.FixedTimeEquals(live.ResumeTokenHash, HashToken(token)))
+            if (live.Agent is { IsConfirmed: true })
+            {
+                live.AgentToken?.Confirm();
+            }
+
+            if (live.IsEnded || live.AgentToken is null || !live.AgentToken.Matches(token))
             {
                 return false;
             }
@@ -323,6 +346,7 @@ public sealed partial class SessionHub : IDisposable
                 return false;
             }
 
+            live.AgentToken = ResumeToken.Create(presented: token);
             await ConnectAgentLockedAsync(live, agent, resumed: true, sendAuthResult: true, cancellationToken).ConfigureAwait(false);
             return true;
         }
@@ -351,23 +375,22 @@ public sealed partial class SessionHub : IDisposable
         }
 
         // Permanent sessions exist live only while the device is bound to them (created by StartDeviceSessionAsync).
-        LiveSession? live;
-        if (facts.Kind == SessionKind.Permanent)
+        LiveSession live;
+        if (facts.Kind != SessionKind.Permanent)
         {
-            live = _sessions.TryGetValue(grant.SessionId, out var existing) ? existing : null;
+            live = await EnterAdHocSessionAsync(facts, cancellationToken).ConfigureAwait(false);
+        }
+        else if (_sessions.TryGetValue(grant.SessionId, out var existing))
+        {
+            live = existing;
+            await live.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         else
-        {
-            live = _sessions.GetOrAdd(grant.SessionId, _ => new LiveSession(facts.Id, facts.Kind, facts.OwnerUserId, facts.Status, _timeProvider.GetUtcNow()));
-        }
-
-        if (live is null)
         {
             viewer.Send(ErrorFrame(ErrorCodes.SessionEnded, "session ended"));
             return false;
         }
 
-        await live.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (live.IsEnded)
@@ -396,7 +419,7 @@ public sealed partial class SessionHub : IDisposable
             live.Viewers[viewer.Id] = peer;
             _sessionByPeer[viewer.Id] = live;
 
-            viewer.Send(new Frame { AuthResult = new AuthResult { Ok = true, PeerId = viewer.Id } });
+            viewer.Send(new Frame { AuthResult = new AuthResult { Ok = true, PeerId = viewer.Id, ResumeToken = peer.Token.Take() } });
             viewer.Send(StateFrame(live));
 
             await AuditAsync(live, AuditEventTypes.SessionViewerJoined, AuditActorType.User, grant.UserId.ToString(), viewer, cancellationToken).ConfigureAwait(false);
@@ -412,6 +435,169 @@ public sealed partial class SessionHub : IDisposable
         finally
         {
             live.Gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Brings a supporter back whose connection was lost, without a new ticket and without asking the customer again.
+    /// If the server has not noticed the loss yet, the old connection is dropped: it would keep the mouse and keyboard
+    /// for up to 90 seconds, and nothing the supporter does would arrive. Access is checked as for a ticket.
+    /// </summary>
+    public async Task<ViewerResumeResult> ResumeViewerAsync(PeerConnection viewer, string? sessionId, string? token, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(viewer);
+        if (!Guid.TryParse(sessionId, out var id) || string.IsNullOrEmpty(token))
+        {
+            return ViewerResumeResult.UnknownToken;
+        }
+
+        if (_stopping || !_sessions.TryGetValue(id, out var live))
+        {
+            return ViewerResumeResult.Unavailable;
+        }
+
+        await live.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (live.IsEnded || live.IsDiscarded)
+            {
+                return ViewerResumeResult.Unavailable;
+            }
+
+            var stale = live.Viewers.Values.FirstOrDefault(v => Owns(v, token));
+            var departed = stale is null ? live.Departed.Find(d => Owns(d.Viewer, token)) : null;
+            if ((stale ?? departed?.Viewer) is not { } before)
+            {
+                return ViewerResumeResult.UnknownToken;
+            }
+
+            // An Admin may have disabled the user or taken a permission since. What the customer was shown (the name) and
+            // agreed to must still be true as well.
+            var displayName = await _sessionService.GetActiveUserDisplayNameAsync(before.UserId, cancellationToken).ConfigureAwait(false);
+            var current = await _sessionService.GetViewerPermissionsAsync(live.Id, before.UserId, cancellationToken).ConfigureAwait(false);
+            var others = live.Viewers.Count - (stale is null ? 0 : 1);
+            if (displayName != before.DisplayName || (current & before.Permissions) != before.Permissions || others >= MaxViewersPerSession
+                || (departed is not null && _timeProvider.GetUtcNow() - departed.LeftAt > ViewerResumePeriod()))
+            {
+                return ViewerResumeResult.Unavailable;
+            }
+
+            var hadControl = departed?.HadControl ?? live.ControllerViewerId == before.Connection.Id;
+            if (departed is not null)
+            {
+                live.Departed.Remove(departed);
+            }
+            else
+            {
+                live.Viewers.Remove(before.Connection.Id);
+                _sessionByPeer.TryRemove(before.Connection.Id, out _);
+                before.Connection.Abort();
+                live.Agent?.Send(ViewerLeftFrame(live, before));
+            }
+
+            var keepsConsent = before.Consent == ViewerConsent.Granted && live.AgentKeepsConsent;
+            var peer = new ViewerPeer(viewer, before.UserId, before.DisplayName, before.Permissions)
+            {
+                Token = ResumeToken.Create(presented: token),
+                PreviousIds = [.. before.PreviousIds.Append(before.Connection.Id).TakeLast(MaxPreviousIds)],
+                Consent = keepsConsent ? ViewerConsent.Granted : ViewerConsent.NotAsked,
+                ConsentCarriedOver = keepsConsent,
+            };
+            live.Viewers[viewer.Id] = peer;
+            _sessionByPeer[viewer.Id] = live;
+            if (hadControl && peer.Consent == ViewerConsent.Granted)
+            {
+                live.ControllerViewerId = viewer.Id;
+            }
+
+            live.RefreshGrantedViewers();
+            await AnnounceResumedViewerLockedAsync(live, peer, cancellationToken).ConfigureAwait(false);
+            return ViewerResumeResult.Resumed;
+        }
+        finally
+        {
+            live.Gate.Release();
+        }
+    }
+
+    private async Task AnnounceResumedViewerLockedAsync(LiveSession live, ViewerPeer peer, CancellationToken cancellationToken)
+    {
+        var viewer = peer.Connection;
+        viewer.Send(new Frame { AuthResult = new AuthResult { Ok = true, PeerId = viewer.Id, ResumeToken = peer.Token.Take() } });
+        await _auditLog.WriteAsync(new AuditEntry(
+            AuditEventTypes.SessionViewerJoined, AuditActorType.User, ActorId: peer.UserId.ToString(), Ip: viewer.RemoteAddress?.ToString(),
+            TargetType: "session", TargetId: live.WireId,
+            Details: new Dictionary<string, string?> { ["resumed"] = "true" }), cancellationToken).ConfigureAwait(false);
+
+        if (live.Agent is not { } agent || live.Status == SessionStatus.Suspended)
+        {
+            viewer.Send(StateFrame(live)); // the agent hears of this viewer when it is back
+            return;
+        }
+
+        agent.Send(ViewerJoinedFrame(live, peer));
+        if (peer.Consent != ViewerConsent.Granted)
+        {
+            viewer.Send(StateFrame(live));
+            await RequestConsentLockedAsync(live, peer, cancellationToken).ConfigureAwait(false);
+        }
+        else if (live.Status == SessionStatus.Active)
+        {
+            viewer.Send(StateFrame(live)); // "Active" starts the key exchange
+        }
+        else
+        {
+            await SetStatusLockedAsync(live, SessionStatus.Active, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Whether <paramref name="token"/> is this viewer's; its first message makes the token before worthless.</summary>
+    private static bool Owns(ViewerPeer viewer, string token)
+    {
+        if (viewer.Connection.IsConfirmed)
+        {
+            viewer.Token.Confirm();
+        }
+
+        return viewer.Token.Matches(token);
+    }
+
+    private TimeSpan ViewerResumePeriod()
+    {
+        var configured = _options.CurrentValue.SuspendGracePeriod;
+        return configured < MaxViewerResumePeriod ? configured : MaxViewerResumePeriod;
+    }
+
+    /// <summary>
+    /// The live state of an ad-hoc session, created if nobody is there yet, with its gate held (the caller releases it).
+    /// One that was discarded while we waited for the gate is replaced: in it, agent and viewer would never meet.
+    /// </summary>
+    private async Task<LiveSession> EnterAdHocSessionAsync(SessionFacts facts, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var live = _sessions.GetOrAdd(facts.Id, _ => new LiveSession(facts.Id, facts.Kind, facts.OwnerUserId, facts.Status, _timeProvider.GetUtcNow()));
+            await live.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (!live.IsDiscarded)
+            {
+                return live;
+            }
+
+            live.Gate.Release();
+        }
+    }
+
+    /// <summary>Only this very object: another one may have taken its place under the same id meanwhile.</summary>
+    private void Remove(LiveSession live) => _sessions.TryRemove(KeyValuePair.Create(live.Id, live));
+
+    /// <summary>Forgets a session in which nobody is and to which nobody may come back; its code stays valid.</summary>
+    private void DiscardIfEmptyLocked(LiveSession live)
+    {
+        if (live.Agent is null && live.Viewers.Count == 0 && live.Status == SessionStatus.WaitingForAgent
+            && (live.Departed.Count == 0 || _timeProvider.GetUtcNow() - live.Departed[^1].LeftAt > ViewerResumePeriod()))
+        {
+            live.IsDiscarded = true;
+            Remove(live);
         }
     }
 
@@ -499,6 +685,11 @@ public sealed partial class SessionHub : IDisposable
             if (ReferenceEquals(live.Agent, peer))
             {
                 live.Agent = null;
+                if (peer.IsConfirmed)
+                {
+                    live.AgentToken?.Confirm();
+                }
+
                 foreach (var viewer in live.Viewers.Values.Where(v => v.Consent == ViewerConsent.Requested))
                 {
                     viewer.Consent = ViewerConsent.NotAsked; // asked again after a resume
@@ -509,8 +700,9 @@ public sealed partial class SessionHub : IDisposable
             }
             else if (live.Viewers.Remove(peer.Id, out var viewer))
             {
+                live.AddDeparted(viewer, _timeProvider.GetUtcNow());
                 live.RefreshGrantedViewers();
-                live.Agent?.Send(new Frame { ViewerLeft = new ViewerLeft { SessionId = live.WireId, ViewerId = peer.Id } });
+                live.Agent?.Send(ViewerLeftFrame(live, viewer));
                 await AuditAsync(live, AuditEventTypes.SessionViewerLeft, AuditActorType.User, viewer.UserId.ToString(), peer, CancellationToken.None).ConfigureAwait(false);
 
                 if (live.GrantedViewers.IsEmpty && live.Status is SessionStatus.Active or SessionStatus.AwaitingConsent
@@ -520,10 +712,7 @@ public sealed partial class SessionHub : IDisposable
                 }
             }
 
-            if (live.Agent is null && live.Viewers.Count == 0 && live.Status == SessionStatus.WaitingForAgent)
-            {
-                _sessions.TryRemove(live.Id, out _); // nothing live left; the code stays valid
-            }
+            DiscardIfEmptyLocked(live);
         }
         finally
         {
@@ -563,11 +752,12 @@ public sealed partial class SessionHub : IDisposable
         await live.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (live.IsEnded)
+            if (live.IsEnded || live.IsDiscarded)
             {
                 return;
             }
 
+            DiscardIfEmptyLocked(live);
             peers = live.Peers().ToList();
             timedOut = live.Viewers.Values
                 .Where(v => v.Consent == ViewerConsent.Requested && now - v.ConsentRequestedAt >= settings.ConsentTimeout)
@@ -648,7 +838,7 @@ public sealed partial class SessionHub : IDisposable
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     LogShutdownEndFailed(_logger, ex, live.Id); // the next start marks it ended
-                    _sessions.TryRemove(live.Id, out _);
+                    Remove(live);
                 }
             }
 
@@ -732,13 +922,27 @@ public sealed partial class SessionHub : IDisposable
     private async Task ConnectAgentLockedAsync(LiveSession live, PeerConnection agent, bool resumed, bool sendAuthResult, CancellationToken cancellationToken)
     {
         live.Agent = agent;
+        live.AgentKeepsConsent = agent.Capabilities.Contains(PeerCapabilities.ViewerResume);
         _sessionByPeer[agent.Id] = live;
+        if (!live.AgentKeepsConsent && live.ConsentPolicy == DeviceConsentPolicy.Ask)
+        {
+            // Came back while the agent was away, which is now an older version (a device that was rolled back).
+            foreach (var viewer in live.Viewers.Values.Where(v => v.ConsentCarriedOver))
+            {
+                viewer.Consent = ViewerConsent.NotAsked;
+            }
+
+            live.RefreshGrantedViewers();
+        }
 
         if (sendAuthResult)
         {
-            var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-            live.ResumeTokenHash = HashToken(token);
-            agent.Send(new Frame { AuthResult = new AuthResult { Ok = true, PeerId = agent.Id, ResumeToken = token } });
+            if (!resumed)
+            {
+                live.AgentToken = ResumeToken.Create();
+            }
+
+            agent.Send(new Frame { AuthResult = new AuthResult { Ok = true, PeerId = agent.Id, ResumeToken = live.AgentToken!.Take() } });
         }
 
         agent.Send(new Frame
@@ -885,7 +1089,7 @@ public sealed partial class SessionHub : IDisposable
             // The peers first: if the database fails, nobody must be left in a session they are no longer in.
             viewer.Connection.Send(ErrorFrame(ErrorCodes.ConsentDenied, reason));
             viewer.Connection.Complete();
-            live.Agent?.Send(new Frame { ViewerLeft = new ViewerLeft { SessionId = live.WireId, ViewerId = viewer.Connection.Id } });
+            live.Agent?.Send(ViewerLeftFrame(live, viewer));
 
             endSession = live.Viewers.Count == 0;
             if (!endSession && live.GrantedViewers.IsEmpty && !live.Viewers.Values.Any(v => v.Consent == ViewerConsent.Requested))
@@ -1085,8 +1289,9 @@ public sealed partial class SessionHub : IDisposable
 
         live.Agent = null;
         live.Viewers.Clear();
+        live.Departed.Clear();
         live.RefreshGrantedViewers();
-        _sessions.TryRemove(live.Id, out _);
+        Remove(live);
     }
 
     /// <summary>A supporter, an Admin or the maintenance job ended the session in the database: close the connections.</summary>
@@ -1222,7 +1427,7 @@ public sealed partial class SessionHub : IDisposable
             live.RefreshGrantedViewers();
             viewer.Connection.Send(ErrorFrame(ErrorCodes.AccessRevoked, "access withdrawn"));
             viewer.Connection.Complete();
-            live.Agent?.Send(new Frame { ViewerLeft = new ViewerLeft { SessionId = live.WireId, ViewerId = viewer.Connection.Id } });
+            live.Agent?.Send(ViewerLeftFrame(live, viewer));
             if (live.GrantedViewers.IsEmpty && live.Status is SessionStatus.Active or SessionStatus.AwaitingConsent
                 && !live.Viewers.Values.Any(v => v.Consent == ViewerConsent.Requested))
             {
@@ -1258,6 +1463,9 @@ public sealed partial class SessionHub : IDisposable
         }
     }
 
+    private static Frame ViewerLeftFrame(LiveSession live, ViewerPeer viewer) =>
+        new() { ViewerLeft = new ViewerLeft { SessionId = live.WireId, ViewerId = viewer.Connection.Id } };
+
     private static Frame ViewerJoinedFrame(LiveSession live, ViewerPeer viewer) => new()
     {
         ViewerJoined = new ViewerJoined
@@ -1266,6 +1474,7 @@ public sealed partial class SessionHub : IDisposable
             ViewerId = viewer.Connection.Id,
             DisplayName = viewer.DisplayName,
             Permissions = { DeviceService.PermissionNames(viewer.Permissions) },
+            PreviousViewerIds = { viewer.PreviousIds },
         },
     };
 
@@ -1316,8 +1525,6 @@ public sealed partial class SessionHub : IDisposable
         new() { SessionState = new SessionState { SessionId = live.WireId, Status = (WireStatus)(int)live.Status } };
 
     internal static Frame ErrorFrame(string code, string detail) => new() { Error = new Error { Code = code, Detail = detail } };
-
-    private static byte[] HashToken(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The end of session {SessionId} could not be stored; its connections are closed, storing is repeated")]
     private static partial void LogEndNotStored(ILogger logger, Exception exception, string sessionId);

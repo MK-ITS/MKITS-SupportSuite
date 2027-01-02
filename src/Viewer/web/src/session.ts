@@ -15,12 +15,16 @@ type FrameBody = NonNullable<MessageInitShape<typeof FrameSchema>["body"]>;
 
 /** Protocol major/minor this viewer speaks (src/Common/.../ProtocolVersion.cs). */
 export const PROTOCOL_MAJOR = 0;
-export const PROTOCOL_MINOR = 8;
+export const PROTOCOL_MINOR = 9;
 /** Without any frame for this long the connection counts as lost (three missed server pings). */
 export const IDLE_TIMEOUT_MS = 90_000;
 const WATCHDOG_INTERVAL_MS = 5_000;
 /** A new connection on which the server has not said anything for this long does not work: try another one. */
 export const CONNECT_TIMEOUT_MS = 20_000;
+/** After this long without any frame the server is asked whether it is still there ({@link ViewerSession.probe}). */
+export const ASK_AFTER_MS = 15_000;
+/** How long it may take to answer then: longer than on request, a large picture on a slow line may be in front. */
+export const ASK_TIMEOUT_MS = 20_000;
 /** How long the server may take to answer a {@link ViewerSession.probe} or to confirm the end of the session. */
 export const PROBE_TIMEOUT_MS = 8_000;
 
@@ -108,6 +112,11 @@ export class ViewerSession {
   private status: SessionStatus = SessionStatus.UNSPECIFIED;
   private lastReceived = 0;
   private heard = false;
+  /** When the server was asked because of the silence; answered by any frame after it. */
+  private askedAt = 0;
+  /** From the server with every connection: brings this viewer back after a lost one (empty: a ticket is needed). */
+  private resumeToken = "";
+  private resuming = false;
   private endRequested = false;
   /** The server accepted the ticket: before that it expects `Hello` and `Authenticate` only, and refuses anything else. */
   private authenticated = false;
@@ -124,7 +133,12 @@ export class ViewerSession {
     return this.cipher !== null;
   }
 
-  /** `deviceKey` (SPKI): permanent device sessions – the agent's key exchange must carry a valid device signature. */
+  /** After a lost connection {@link connect} works without a ticket, and the customer is not asked again. */
+  get canResume(): boolean {
+    return this.resumeToken !== "";
+  }
+
+  /** `ticket` is not used while {@link canResume}. `deviceKey` (SPKI): permanent device sessions – the agent's key exchange must carry a valid device signature. */
   connect(url: string, ticket: string, sessionId: string, deviceKey?: Uint8Array): void {
     this.sessionId = sessionId;
     this.deviceKey = deviceKey && deviceKey.length > 0 ? deviceKey : null;
@@ -134,6 +148,8 @@ export class ViewerSession {
 
     this.lastReceived = Date.now();
     this.heard = false;
+    this.askedAt = 0;
+    this.resuming = false;
     this.authenticated = false;
     this.watchdog = setInterval(() => this.checkAlive(), WATCHDOG_INTERVAL_MS);
     socket.onopen = () => {
@@ -160,11 +176,16 @@ export class ViewerSession {
 
   /**
    * The server pings every 30 s; nothing at all for {@link IDLE_TIMEOUT_MS} means the connection is dead even if the
-   * browser has not noticed (sleeping laptop, network switch) – say so instead of showing a frozen picture.
+   * browser has not noticed (sleeping laptop, network switch) – say so instead of showing a frozen picture. After
+   * {@link ASK_AFTER_MS} it is asked, so this usually shows within 35 seconds.
    */
   private checkAlive(): void {
-    if (Date.now() - this.lastReceived > (this.heard ? IDLE_TIMEOUT_MS : CONNECT_TIMEOUT_MS)) {
+    const silent = Date.now() - this.lastReceived;
+    if (silent > (this.heard ? IDLE_TIMEOUT_MS : CONNECT_TIMEOUT_MS)) {
       this.lost();
+    } else if (silent >= ASK_AFTER_MS && this.askedAt <= this.lastReceived) {
+      this.askedAt = Date.now();
+      this.probe(ASK_TIMEOUT_MS);
     }
   }
 
@@ -172,7 +193,7 @@ export class ViewerSession {
    * Checks an open connection now instead of waiting for {@link IDLE_TIMEOUT_MS}: after a network switch the old one is
    * usually dead, but nothing says so. Any frame counts as an answer.
    */
-  probe(): void {
+  probe(timeoutMs = PROBE_TIMEOUT_MS): void {
     const socket = this.socket;
     if (!socket || !this.authenticated) {
       return; // still connecting (its own limit), or lost already
@@ -183,7 +204,7 @@ export class ViewerSession {
       if (this.socket === socket && this.lastReceived < asked) {
         this.lost();
       }
-    }, PROBE_TIMEOUT_MS);
+    }, timeoutMs);
   }
 
   private lost(): void {
@@ -270,7 +291,11 @@ export class ViewerSession {
     const body = frame.body;
     switch (body.case) {
       case "helloAck":
-        this.sendFrame({ case: "authenticate", value: { method: { case: "viewerTicket", value: { ticket } } } });
+        this.resuming = this.canResume;
+        this.sendFrame({
+          case: "authenticate",
+          value: { method: this.resuming ? { case: "resume", value: { sessionId: this.sessionId, token: this.resumeToken } } : { case: "viewerTicket", value: { ticket } } },
+        });
         break;
       case "authResult":
         if (!body.value.ok) {
@@ -278,6 +303,8 @@ export class ViewerSession {
           break;
         }
         this.authenticated = true;
+        this.resuming = false;
+        this.resumeToken = body.value.resumeToken;
         if (this.endRequested) {
           this.sendEnd(); // ended while the connection was lost or being made
         }
@@ -312,6 +339,11 @@ export class ViewerSession {
         this.sendFrame({ case: "pong", value: { timestampMs: body.value.timestampMs } });
         break;
       case "error":
+        if (this.resuming) {
+          this.resuming = false;
+          this.resumeToken = ""; // too late for that: the server closes, and the next attempt gets a new ticket
+          break;
+        }
         this.events.error?.(body.value.code);
         break;
       default:

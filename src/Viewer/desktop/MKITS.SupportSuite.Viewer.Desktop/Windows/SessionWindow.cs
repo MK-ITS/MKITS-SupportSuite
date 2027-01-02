@@ -250,6 +250,25 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
         Dispatcher.UIThread.Post(() => ShowStatus(status, endReason));
     }
 
+    public void OnReconnecting()
+    {
+        _filePayloads.Writer.TryWrite(null);
+        Dispatcher.UIThread.Post(() =>
+        {
+            ForgetKeys();
+            _status.Text = Ui.Get("Viewer_Reconnecting");
+        });
+    }
+
+    /// <summary>What belongs to the keys of the connection: announced anew with the next ones.</summary>
+    private void ForgetKeys()
+    {
+        _noScreen = false;
+        _inputBlocked = false;
+        _streaming = false; // starts again after the next key exchange
+        _securityCode.IsVisible = false;
+    }
+
     private void ShowStatus(SessionStatus status, string? endReason)
     {
         _status.Text = status == SessionStatus.Ended
@@ -257,10 +276,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
             : status == SessionStatus.Active ? ActiveStatus() : Ui.Get("Viewer_Status_" + WireName(status));
         if (status != SessionStatus.Active)
         {
-            _noScreen = false; // both are announced anew with the next keys
-            _inputBlocked = false;
-            _streaming = false; // keys are gone; streaming starts again after the next key exchange
-            _securityCode.IsVisible = false;
+            ForgetKeys();
         }
     }
 

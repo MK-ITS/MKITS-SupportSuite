@@ -281,10 +281,11 @@ public sealed class DeviceAgent : IAsyncDisposable
     /// The computer's network changed (an address came or went: Wi-Fi joined, cable plugged in, VPN up, woken from
     /// sleep). A reconnect waiting out its delay – up to <see cref="DeviceAgentOptions.MaxReconnectDelay"/> – tries at
     /// once, so the device is online for the supporter again within seconds. Only that wait is cut short: waits for an
-    /// approval or after a refusal are not, and a connected agent is not touched.
+    /// approval or after a refusal are not. An open connection is checked: it usually died with the old address.
     /// </summary>
     public void NetworkChanged()
     {
+        _socket?.CheckNow();
         lock (_retryGate)
         {
             _retryWait?.Cancel();
@@ -425,7 +426,7 @@ public sealed class DeviceAgent : IAsyncDisposable
         FrameSocket socket;
         try
         {
-            socket = new FrameSocket(await _connector.ConnectAsync(_options.AgentEndpoint, cancellationToken).ConfigureAwait(false), FrameSocket.ClientIdleTimeout);
+            socket = new FrameSocket(await _connector.ConnectAsync(_options.AgentEndpoint, cancellationToken).ConfigureAwait(false), FrameSocket.ClientIdleTimeout, _timeProvider);
         }
         catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or HttpRequestException or IOException)
         {
@@ -444,7 +445,7 @@ public sealed class DeviceAgent : IAsyncDisposable
                 Role = PeerRole.Agent,
                 Platform = _options.Platform,
                 ProductVersion = ProductInfo.Version,
-                Capabilities = { _options.Capabilities, SessionRecorder.Capability },
+                Capabilities = { _options.Capabilities, SessionRecorder.Capability, PeerCapabilities.ViewerResume },
             },
         }, cancellationToken).ConfigureAwait(false);
         if (ack?.BodyCase != Frame.BodyOneofCase.HelloAck)
@@ -491,8 +492,14 @@ public sealed class DeviceAgent : IAsyncDisposable
                 string? ended = null;
                 if (await engine.HandleAsync(frame, cancellationToken, reason => ended = reason).ConfigureAwait(false))
                 {
+                    if (frame.BodyCase == Frame.BodyOneofCase.SessionAssigned)
+                    {
+                        socket.Watch(true); // somebody is looking now
+                    }
+
                     if (ended is not null)
                     {
+                        socket.Watch(false);
                         engine.EndSession();
                         _interruptedSessionId = null;
                         ConfirmEnd();

@@ -71,10 +71,13 @@ Passwörtern.
 - [ ] Windows während einer Sitzung neu starten: Das Programm hält das Herunterfahren nicht auf.
 - [ ] Desktop-Viewer: auf *Sitzungen* herunterladen, einmal starten, danach öffnet *Desktop-Viewer* die Sitzung; beim
   ersten Mal fragt er, ob er dem Server vertrauen soll.
-- [ ] Verbindungsabbrüche beim Supporter: das Netz des Supporters für etwa zwei Minuten abschalten – der Browser-Viewer
-  zeigt *Verbindung unterbrochen – neuer Verbindungsversuch …* und verbindet sich selbst neu (der Kunde wird erneut
-  gefragt), offene Terminals sind als beendet markiert; der Desktop-Viewer bietet *Erneut öffnen*, das über den Browser
-  ein neues Fenster öffnet.
+- [ ] Verbindungsabbrüche beim Supporter: das Netz des Supporters für etwa zwei Minuten abschalten – beide Viewer
+  zeigen innerhalb von 40 Sekunden *Verbindung unterbrochen – neuer Verbindungsversuch …* und verbinden sich selbst neu;
+  der Kunde wird nicht erneut gefragt, Maus und Tastatur funktionieren, offene Terminals sind als beendet markiert. Nach
+  mehr als drei Minuten bietet der Desktop-Viewer *Erneut öffnen*, das über den Browser ein neues Fenster öffnet.
+- [ ] Während einer Sitzung den Computer des Supporters, danach den des Kunden vom WLAN auf einen mobilen Hotspot
+  umstellen: Die Sitzung geht innerhalb einer Minute weiter.
+- [ ] Während einer Sitzung den Router des Kunden neu starten: Die Sitzung geht weiter.
 - [ ] Das Netz des Supporters abschalten, im Browser-Viewer *Sitzung beenden* klicken und es wieder einschalten: Die Sitzung
   endet.
 - [ ] Eine große Datei (mehrere hundert MB) über eine langsame Leitung des Supporters (z. B. Handy-Hotspot) in beide

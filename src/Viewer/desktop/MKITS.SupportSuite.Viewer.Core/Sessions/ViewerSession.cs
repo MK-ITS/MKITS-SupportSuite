@@ -23,7 +23,8 @@ namespace MKITS.SupportSuite.Viewer.Core.Sessions;
 /// payloads in both directions. The server never sees plaintext payloads.
 /// </summary>
 /// <remarks>
-/// A ticket is valid once, so a session runs once: after a connection loss the supporter reopens it from the browser.
+/// A ticket is valid once, so a session runs once. After a lost connection it comes back by itself with the server's resume
+/// token, for <see cref="ReconnectWindow"/>; later the supporter reopens it from the browser.
 /// </remarks>
 public sealed class ViewerSession : IAsyncDisposable
 {
@@ -33,6 +34,13 @@ public sealed class ViewerSession : IAsyncDisposable
     /// <summary>How long the server may take to confirm the end of the session.</summary>
     internal static readonly TimeSpan EndTimeout = TimeSpan.FromSeconds(8);
 
+    /// <summary>How long a lost connection is tried to be replaced (as long as the browser viewer does).</summary>
+    internal static readonly TimeSpan ReconnectWindow = TimeSpan.FromMinutes(3);
+
+    /// <summary>Waits between the attempts; the last one repeats.</summary>
+    private static readonly TimeSpan[] ReconnectDelays =
+        [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(15)];
+
     private static readonly TimeSpan DisposeWait = TimeSpan.FromSeconds(5);
 
     private readonly ViewerLaunchLink _launch;
@@ -41,6 +49,12 @@ public sealed class ViewerSession : IAsyncDisposable
     private readonly string _platform;
     private readonly ILogger _log;
     private readonly string _sessionId;
+    private readonly TimeProvider _timeProvider;
+    private readonly Lock _retryGate = new();
+    private CancellationTokenSource? _retryWait;
+
+    /// <summary>From the last <c>AuthResult</c>; <c>null</c> before the first and with a server that has none (before 0.9).</summary>
+    private string? _resumeToken;
 
     // Held while encrypting and sending (sequence numbers must reach the wire in order) and while the cipher is
     // replaced, so a cipher is never disposed while it is in use.
@@ -63,7 +77,10 @@ public sealed class ViewerSession : IAsyncDisposable
     /// <param name="events">The UI.</param>
     /// <param name="platform">Sent in <c>Hello.platform</c>, e.g. <c>windows</c> or <c>linux</c>.</param>
     /// <param name="logger">Optional logger.</param>
-    public ViewerSession(ViewerLaunchLink launch, IWebSocketConnector connector, IViewerSessionEvents events, string platform, ILogger<ViewerSession>? logger = null)
+    /// <param name="timeProvider">The clock.</param>
+    public ViewerSession(
+        ViewerLaunchLink launch, IWebSocketConnector connector, IViewerSessionEvents events, string platform,
+        ILogger<ViewerSession>? logger = null, TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(launch);
         ArgumentNullException.ThrowIfNull(connector);
@@ -75,6 +92,7 @@ public sealed class ViewerSession : IAsyncDisposable
         _events = events;
         _platform = platform;
         _log = (ILogger?)logger ?? NullLogger.Instance;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _sessionId = launch.SessionId.ToString(); // the wire form the agent and the browser use ("D", lower case)
     }
 
@@ -88,7 +106,7 @@ public sealed class ViewerSession : IAsyncDisposable
     public string? ViewerId { get; private set; }
 
     /// <summary>
-    /// Connects, authenticates with the ticket and runs until the session ends, the connection drops or
+    /// Connects, authenticates with the ticket and runs until the session ends, the connection is lost for good or
     /// <paramref name="cancellationToken"/> (or <see cref="DisposeAsync"/>) stops it. Call once.
     /// </summary>
     public async Task<ViewerSessionResult> RunAsync(CancellationToken cancellationToken)
@@ -101,6 +119,7 @@ public sealed class ViewerSession : IAsyncDisposable
         try
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
+            using var network = NetworkWatch.Subscribe(OnNetworkChanged);
             return await RunCoreAsync(linked.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
@@ -161,8 +180,7 @@ public sealed class ViewerSession : IAsyncDisposable
 
     /// <summary>
     /// Ends the session for everyone (supporter action). The server confirms with the <c>Ended</c> state; without that
-    /// within <see cref="EndTimeout"/> the connection is dead, and <see cref="RunAsync"/> reports it as lost instead of
-    /// showing a picture that no longer moves for up to a minute and a half.
+    /// within <see cref="EndTimeout"/> the connection is dead and is dropped; the wish is repeated on the next one.
     /// </summary>
     public async Task EndAsync(CancellationToken cancellationToken)
     {
@@ -170,6 +188,7 @@ public sealed class ViewerSession : IAsyncDisposable
         Interlocked.Exchange(ref _endRequested, 1);
         if (_socket is not { } socket)
         {
+            RetryNow();
             return;
         }
 
@@ -233,12 +252,103 @@ public sealed class ViewerSession : IAsyncDisposable
 
     // ------------------------------------------------------------------ connection
 
+    /// <summary>
+    /// Connects with the ticket. A connection that is lost later is replaced: the supporter keeps the window, and the
+    /// customer is not asked again.
+    /// </summary>
     private async Task<ViewerSessionResult> RunCoreAsync(CancellationToken cancellationToken)
+    {
+        var result = await ConnectAndServeAsync(cancellationToken).ConfigureAwait(false);
+        while (IsLost(result) && _resumeToken is not null)
+        {
+            await CloseSessionPlaneAsync().ConfigureAwait(false); // the next connection has its own keys
+            _events.OnReconnecting();
+            result = await ReconnectAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    private static bool IsLost(ViewerSessionResult result) =>
+        result.ErrorCode is ViewerErrors.ConnectionLost or ViewerErrors.ConnectionFailed;
+
+    /// <summary>
+    /// Tries until a connection worked (and ended again), the server refuses or <see cref="ReconnectWindow"/> is over.
+    /// </summary>
+    private async Task<ViewerSessionResult> ReconnectAsync(CancellationToken cancellationToken)
+    {
+        var lostAt = _timeProvider.GetTimestamp();
+        for (var attempt = 0; _timeProvider.GetElapsedTime(lostAt) < ReconnectWindow; attempt++)
+        {
+            await WaitBeforeRetryAsync(ReconnectDelays[Math.Min(attempt, ReconnectDelays.Length - 1)], cancellationToken).ConfigureAwait(false);
+            var token = _resumeToken;
+            var result = await ConnectAndServeAsync(cancellationToken).ConfigureAwait(false);
+            if (result.ErrorCode == ErrorCodes.AuthFailed)
+            {
+                break; // too late, or the server restarted: "Open again" gets a new ticket
+            }
+
+            if (!IsLost(result) || _resumeToken != token)
+            {
+                return result; // over, or connected in between and lost again
+            }
+        }
+
+        _resumeToken = null;
+        return new ViewerSessionResult(null, ViewerErrors.ConnectionLost);
+    }
+
+    private async Task WaitBeforeRetryAsync(TimeSpan delay, CancellationToken cancellationToken)
+    {
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lock (_retryGate)
+        {
+            _retryWait = wait;
+        }
+
+        try
+        {
+            await Task.Delay(delay, _timeProvider, wait.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // try now
+        }
+        finally
+        {
+            lock (_retryGate)
+            {
+                _retryWait = null;
+            }
+        }
+    }
+
+    /// <summary>Does not sit out the rest of a wait: the network is back, or the supporter wants to end the session.</summary>
+    private void RetryNow()
+    {
+        lock (_retryGate)
+        {
+            _retryWait?.Cancel();
+        }
+    }
+
+    private void OnNetworkChanged()
+    {
+        if (Interlocked.CompareExchange(ref _authenticated, 0, 0) != 0)
+        {
+            _socket?.CheckNow(); // not during the handshake: the server would refuse the question
+        }
+
+        RetryNow();
+    }
+
+    /// <summary>One connection from the handshake to its end.</summary>
+    private async Task<ViewerSessionResult> ConnectAndServeAsync(CancellationToken cancellationToken)
     {
         FrameSocket socket;
         try
         {
-            socket = new FrameSocket(await _connector.ConnectAsync(_launch.ViewerEndpoint, cancellationToken).ConfigureAwait(false), FrameSocket.ClientIdleTimeout);
+            socket = new FrameSocket(await _connector.ConnectAsync(_launch.ViewerEndpoint, cancellationToken).ConfigureAwait(false), FrameSocket.ClientIdleTimeout, _timeProvider);
         }
         catch (Exception ex) when (ex is WebSocketException or HttpRequestException or IOException)
         {
@@ -247,12 +357,29 @@ public sealed class ViewerSession : IAsyncDisposable
         }
 
         _socket = socket;
+        try
+        {
+            return await ServeAsync(socket, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _authenticated, 0);
+            if (Interlocked.CompareExchange(ref _socket, null, socket) == socket)
+            {
+                await socket.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task<ViewerSessionResult> ServeAsync(FrameSocket socket, CancellationToken cancellationToken)
+    {
         string? refused;
         try
         {
             refused = await HandshakeAsync(socket, cancellationToken).ConfigureAwait(false);
             if (refused is null)
             {
+                socket.Watch(true);
                 Interlocked.Exchange(ref _authenticated, 1);
                 if (Interlocked.CompareExchange(ref _endRequested, 0, 0) != 0)
                 {
@@ -330,7 +457,10 @@ public sealed class ViewerSession : IAsyncDisposable
             return ack is null ? ViewerErrors.ConnectionLost : ack.Error?.Code ?? ErrorCodes.ProtocolMismatch;
         }
 
-        await socket.SendAsync(new Frame { Authenticate = new Authenticate { ViewerTicket = new ViewerTicket { Ticket = _launch.Ticket } } }, cancellationToken).ConfigureAwait(false);
+        var authenticate = _resumeToken is { } token
+            ? new Authenticate { Resume = new Resume { SessionId = _sessionId, Token = token } }
+            : new Authenticate { ViewerTicket = new ViewerTicket { Ticket = _launch.Ticket } };
+        await socket.SendAsync(new Frame { Authenticate = authenticate }, cancellationToken).ConfigureAwait(false);
         var result = await ReceiveSkippingPingsAsync(socket, cancellationToken).ConfigureAwait(false);
         if (result?.BodyCase != Frame.BodyOneofCase.AuthResult || !result.AuthResult.Ok)
         {
@@ -338,6 +468,7 @@ public sealed class ViewerSession : IAsyncDisposable
         }
 
         ViewerId = result.AuthResult.PeerId;
+        _resumeToken = result.AuthResult.ResumeToken is { Length: > 0 } next ? next : null;
         return null;
     }
 
@@ -430,6 +561,7 @@ public sealed class ViewerSession : IAsyncDisposable
         {
             // Not the enrolled device (or a man in the middle): never talk to it.
             _log.DeviceSignatureInvalid();
+            _lastError = ViewerErrors.DeviceSignatureInvalid; // final: no reconnect to it either
             _events.OnError(ViewerErrors.DeviceSignatureInvalid);
             return;
         }
@@ -443,6 +575,7 @@ public sealed class ViewerSession : IAsyncDisposable
         catch (CryptographicException ex)
         {
             _log.KeyExchangeFailed(ex);
+            _lastError = ViewerErrors.KeyExchangeFailed;
             _events.OnError(ViewerErrors.KeyExchangeFailed);
             return;
         }
