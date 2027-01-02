@@ -43,7 +43,8 @@ public static partial class DatabaseSetup
 
         if (await FindUnknownMigrationAsync(db, cancellationToken).ConfigureAwait(false) is { } unknown)
         {
-            LogNewerDatabase(app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DatabaseSetup)), unknown, ProductInfo.Version);
+            var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(DatabaseSetup));
+            LogNewerDatabase(logger, unknown, ProductInfo.Version);
             return false;
         }
 
