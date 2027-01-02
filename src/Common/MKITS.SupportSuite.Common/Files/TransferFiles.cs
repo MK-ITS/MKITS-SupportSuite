@@ -26,9 +26,13 @@ public static class TransferFiles
     /// <summary>Largest chunk on the wire.</summary>
     public const int ChunkSize = 64 * 1024;
 
+    /// <summary>Chunks on a slow link: one of <see cref="ChunkSize"/> alone would take half a second on 1 Mbit/s.</summary>
+    public const int SmallChunkSize = 16 * 1024;
+
     /// <summary>
     /// Most bytes a sender has on the way before the receiver acknowledged them (<c>FileAck</c>): enough for full speed
-    /// on ordinary links, far below the relay's 16 MiB queue limit at which it disconnects a slow peer.
+    /// on ordinary links, far below the relay's 16 MiB queue limit at which it disconnects a slow peer. On a slow link it
+    /// is less (<see cref="OutgoingTransfer"/>).
     /// </summary>
     public const long AckWindow = 2 * 1024 * 1024;
 

@@ -5,8 +5,11 @@ import { create } from "@bufbuild/protobuf";
 import { type FileChunk, type FileOffer, type SessionPayload, SessionPayloadSchema } from "./gen/mkits/v0/session_pb";
 import { Sha256 } from "./sha256";
 import { formatText } from "./text";
+import { AdaptiveWindow } from "./window";
 
 export const CHUNK_SIZE = 64 * 1024;
+/** Chunks on a slow link: one of 64 KiB alone would take half a second on 1 Mbit/s. */
+export const SMALL_CHUNK_SIZE = 16 * 1024;
 /**
  * Received files are assembled in memory before download – keep that bounded: one file, and all files being received or
  * asked about together (three files of 2 GiB at once would exhaust the tab).
@@ -23,6 +26,11 @@ export const DECISION_TIMEOUT_MS = 2 * 60 * 1000;
 export const QUESTION_TIMEOUT_MS = DECISION_TIMEOUT_MS - 10 * 1000;
 /** Most bytes sent ahead of the customer's acknowledgment (`FileAck`) – mirrors TransferFiles.AckWindow. */
 export const ACK_WINDOW = 2 * 1024 * 1024;
+
+/** The window of one upload: less than {@link ACK_WINDOW} on a slow link – mirrors OutgoingTransfer. */
+export function uploadWindow(now?: () => number): AdaptiveWindow {
+  return new AdaptiveWindow(2 * SMALL_CHUNK_SIZE, 4 * SMALL_CHUNK_SIZE, ACK_WINDOW, now);
+}
 /** An upload gives up (reason `timeout`) when no acknowledgment arrives for this long. */
 export const ACK_TIMEOUT_MS = 60 * 1000;
 /**
@@ -37,7 +45,7 @@ export const SAVE_TIMEOUT_MS = 30 * 1000;
  */
 interface Upload {
   cancelled: string | null;
-  acknowledged: number;
+  window: AdaptiveWindow;
   saved: boolean;
   wake: (() => void) | null;
 }
@@ -138,7 +146,7 @@ export class FileTransfers {
       case "fileAck": {
         const upload = this.uploads.get(payload.body.value.transferId);
         if (upload) {
-          upload.acknowledged = Math.max(upload.acknowledged, Number(payload.body.value.received));
+          upload.window.acknowledge(Number(payload.body.value.received));
           upload.saved ||= payload.body.value.saved;
           upload.wake?.();
         }
@@ -221,12 +229,12 @@ export class FileTransfers {
       return false;
     }
 
-    const state: Upload = { cancelled: null, acknowledged: 0, saved: false, wake: null };
+    const state: Upload = { cancelled: null, window: uploadWindow(), saved: false, wake: null };
     this.uploads.set(transferId, state);
     try {
       const hash = new Sha256();
-      for (let offset = 0; offset < file.size; offset += CHUNK_SIZE) {
-        await waitForWindow(state, offset); // flow control: the relay disconnects a peer it cannot deliver to
+      for (let offset = 0; offset < file.size; ) {
+        const end = offset + (await waitForChunk(state, file.size - offset)); // flow control: the relay disconnects a peer it cannot deliver to
         if (state.cancelled !== null) {
           this.ui.failed(file.name, state.cancelled);
           if (state.cancelled === "timeout") {
@@ -237,7 +245,7 @@ export class FileTransfers {
         }
         let data: Uint8Array;
         try {
-          data = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + CHUNK_SIZE)).arrayBuffer());
+          data = new Uint8Array(await file.slice(offset, end).arrayBuffer());
         } catch {
           // The file changed or vanished on disk after it was chosen (NotReadableError): without a word the upload
           // promise rejected, the supporter saw nothing and the customer's side waited for the rest.
@@ -246,8 +254,10 @@ export class FileTransfers {
           return false;
         }
         hash.update(data);
+        state.window.sending(data.length);
         await this.send(create(SessionPayloadSchema, { body: { case: "fileChunk", value: { transferId, offset: BigInt(offset), data } } }));
-        this.ui.progress(file.name, Math.min(file.size, offset + CHUNK_SIZE), file.size);
+        offset = end;
+        this.ui.progress(file.name, offset, file.size);
       }
       if (state.cancelled !== null) {
         this.ui.failed(file.name, state.cancelled);
@@ -359,9 +369,14 @@ export class FileTransfers {
   }
 }
 
-/** Resolves once a chunk at `offset` is within the window, the upload stopped, or acknowledgments stopped (`timeout`). */
-async function waitForWindow(state: Upload, offset: number): Promise<void> {
-  while (state.cancelled === null && offset - state.acknowledged >= ACK_WINDOW) {
+/** The size of a chunk that fits the link. */
+export function chunkSize(window: AdaptiveWindow, remaining: number): number {
+  return Math.min(remaining, window.size < 2 * CHUNK_SIZE ? SMALL_CHUNK_SIZE : CHUNK_SIZE);
+}
+
+/** Resolves with the size of the next chunk once it may be sent, the upload stopped, or acknowledgments stopped (`timeout`). */
+async function waitForChunk(state: Upload, remaining: number): Promise<number> {
+  while (state.cancelled === null && !state.window.canSend(chunkSize(state.window, remaining))) {
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
         state.cancelled ??= "timeout";
@@ -374,6 +389,7 @@ async function waitForWindow(state: Upload, offset: number): Promise<void> {
     });
     state.wake = null;
   }
+  return chunkSize(state.window, remaining);
 }
 
 /** Waits for the customer's `FileAck{saved}` or a cancel; after {@link SAVE_TIMEOUT_MS} the file counts as sent. */

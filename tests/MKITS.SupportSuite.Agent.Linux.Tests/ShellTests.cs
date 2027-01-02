@@ -91,8 +91,8 @@ public sealed class ShellTests
     {
         var host = new PtyShellHost();
         var shell = host.Start(host.AvailableShells[0], 80, 24);
-        await shell.WriteAsync("stty raw; sleep 60\n"u8.ToArray(), CancellationToken.None);
-        await Task.Delay(1000);
+        await shell.WriteAsync("stty raw; echo rea''dy; sleep 60\n"u8.ToArray(), CancellationToken.None);
+        await ReadUntilAsync(shell.Output, "ready"); // before that, the terminal throws away what nobody reads
 
         var writing = shell.WriteAsync(new byte[1024 * 1024], CancellationToken.None);
         await Task.Delay(500);
@@ -100,6 +100,19 @@ public sealed class ShellTests
         await shell.DisposeAsync();
 
         await Assert.ThrowsAsync<IOException>(() => writing.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    private static async Task ReadUntilAsync(Stream stream, string text)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var output = string.Empty;
+        var buffer = new byte[4096];
+        while (!output.Contains(text, StringComparison.Ordinal))
+        {
+            var read = await stream.ReadAsync(buffer, timeout.Token);
+            Assert.NotEqual(0, read);
+            output += Encoding.UTF8.GetString(buffer, 0, read);
+        }
     }
 
     private static async Task<string> ReadAllAsync(Stream stream)

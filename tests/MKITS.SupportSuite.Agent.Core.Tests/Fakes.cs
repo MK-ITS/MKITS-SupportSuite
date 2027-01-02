@@ -72,6 +72,11 @@ public sealed class FakeScreenSource : IScreenSource
             return null;
         }
 
+        return Jpeg(monitor, quality);
+    }
+
+    private EncodedFrame Jpeg(MonitorDescriptor monitor, int quality)
+    {
         if ((ImageSizeForQuality?.Invoke(quality) ?? ImageSize) is { } size and > 0)
         {
             var image = new byte[size];
@@ -80,7 +85,7 @@ public sealed class FakeScreenSource : IScreenSource
             return new EncodedFrame(VideoCodec.Jpeg, monitor.Width, monitor.Height, image, Keyframe: true);
         }
 
-        return new EncodedFrame(VideoCodec.Jpeg, monitor.Width, monitor.Height, [Content, (byte)monitorId, (byte)quality], Keyframe: true);
+        return new EncodedFrame(VideoCodec.Jpeg, monitor.Width, monitor.Height, [Content, (byte)monitor.Id, (byte)quality], Keyframe: true);
     }
 
     /// <summary>Size of the JPEG images returned by <see cref="Capture"/> (tiny by default).</summary>
@@ -116,7 +121,7 @@ public sealed class FakeScreenSource : IScreenSource
         }
 
         return StreamAsJpeg
-            ? new EncodedFrame(VideoCodec.Jpeg, monitor.Width, monitor.Height, [Content, (byte)monitorId], Keyframe: true)
+            ? Jpeg(monitor, quality)
             : new EncodedFrame(codec, monitor.Width, monitor.Height, [Content, (byte)monitorId], keyframe);
     }
 

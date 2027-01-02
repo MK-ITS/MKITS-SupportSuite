@@ -45,8 +45,9 @@ public interface IScreenSource
 
 /// <summary>
 /// Streams the screen to every ready viewer with flow control (docs/protocol.md §5): at most
-/// <see cref="MaxFramesInFlight"/> unacknowledged frames per viewer, unchanged images are not sent again,
-/// frame rate and quality per viewer via <c>QualitySettings</c>, monitor via <c>SelectMonitor</c>.
+/// <see cref="MaxFramesInFlight"/> unacknowledged frames per viewer – fewer and smaller ones on a slow link
+/// (<see cref="FramePacing"/>) –, unchanged images are not sent again, frame rate and quality per viewer via
+/// <c>QualitySettings</c>, monitor via <c>SelectMonitor</c>.
 /// <para>
 /// Codec (ADR-0027): JPEG by default (captured once per monitor and quality, shared by viewers); a stream codec such as
 /// H.264 when the viewer accepts it and the source can encode it – then each viewer has its own encoder (its frames
@@ -56,7 +57,7 @@ public interface IScreenSource
 /// </summary>
 public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSource, IAsyncDisposable
 {
-    internal const int MaxFramesInFlight = 3;
+    internal const int MaxFramesInFlight = FramePacing.MaxFramesInFlight;
 
     /// <summary>
     /// How long a full window may wait for an acknowledgement before the frames count as lost: without it, a viewer that
@@ -64,6 +65,15 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
     /// Generous, so a slow link with large frames is not flooded.
     /// </summary>
     internal static readonly TimeSpan AckStallTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// An unchanged image is sent again after this time, in case the viewer has lost it. Every two seconds, as it used to
+    /// be, filled a link of 1 Mbit/s with the picture of an idle screen.
+    /// </summary>
+    internal static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(30);
+
+    /// <summary>A still picture that was sent in lower quality gets its full quality after this time at the earliest.</summary>
+    internal static readonly TimeSpan RefineDelay = TimeSpan.FromSeconds(1);
 
     /// <summary>Largest image sent (in parts); a larger one is skipped.</summary>
     internal const int MaxImageSize = VideoFrameParts.MaxPartSize * VideoFrameParts.MaxParts;
@@ -226,6 +236,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
         }
 
         viewer.Codec = codec;
+        viewer.StreamFailed = false;
     }
 
     private static MonitorDescriptor? Primary(IReadOnlyList<MonitorDescriptor> monitors) =>
@@ -307,7 +318,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
 
         foreach (var (viewerId, viewer) in _viewers)
         {
-            if (!viewer.IsDue(now) || (viewer.InFlight >= MaxFramesInFlight && !viewer.RecoverIfStalled(now)))
+            if (!viewer.IsDue(now) || (viewer.IsFull && !viewer.RecoverIfStalled(now)))
             {
                 continue;
             }
@@ -315,7 +326,8 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
             viewer.MarkAttempt(now);
 
             EncodedFrame? frame;
-            if (viewer.Codec != VideoCodec.Jpeg)
+            var refined = false;
+            if (viewer.Codec != VideoCodec.Jpeg && !viewer.StreamFailed)
             {
                 // Own encoder per viewer: every encoded frame must reach this viewer's decoder.
                 var keyframe = viewer.TakeForce();
@@ -330,36 +342,24 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
                     continue;
                 }
 
-                // JPEG in place of the stream (an image the encoder cannot do): unchanged images are not sent again, and
-                // once encoding works again the stream starts with a keyframe (the viewer's decoder missed it all).
+                // JPEG in place of the stream (an image the encoder cannot do): from now on treated like JPEG.
                 if (frame.Codec == VideoCodec.Jpeg)
                 {
-                    var send = viewer.ShouldSend(SHA256.HashData(frame.Data), now);
-                    viewer.ForceNextFrame();
-                    if (!send)
-                    {
-                        continue;
-                    }
+                    viewer.StreamFailed = true;
+                    viewer.Remember(SHA256.HashData(frame.Data), viewer.Quality, now);
                 }
             }
             else
             {
-                var key = (viewer.MonitorId, viewer.Quality);
-                if (!captured.TryGetValue(key, out frame))
-                {
-                    frame = _source.Capture(viewer.MonitorId, viewer.Quality, cancellationToken);
-                    captured[key] = frame;
-                }
-
+                (frame, refined) = NextImage(viewer, now, Capture(viewer, viewerId, captured, cancellationToken));
                 if (frame is null)
                 {
                     continue;
                 }
 
-                var hash = SHA256.HashData(frame.Data);
-                if (!viewer.ShouldSend(hash, now))
+                if (frame.Codec != VideoCodec.Jpeg)
                 {
-                    continue;
+                    viewer.StreamFailed = false; // encoding works again; this is the keyframe the decoder needs
                 }
             }
 
@@ -382,7 +382,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
                 Width = (uint)frame.Width,
                 Height = (uint)frame.Height,
                 Data = ByteString.CopyFrom(frame.Data),
-                FrameSequence = viewer.NextSequence(),
+                FrameSequence = viewer.NextSequence(_timeProvider.GetUtcNow(), refined),
             };
 
             // A 4K JPEG or a busy keyframe does not fit into one relay message: send it in parts.
@@ -391,6 +391,81 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
                 await context.SendAsync(viewerId, new SessionPayload { VideoFrame = part }, cancellationToken).ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>
+    /// Captures in a given quality: a JPEG image that all viewers of a monitor share, or for a viewer whose stream failed
+    /// the source's image in its place – or the stream again, always with a keyframe.
+    /// </summary>
+    private Func<int, EncodedFrame?> Capture(ViewerStream viewer, string viewerId, Dictionary<(uint Monitor, int Quality), EncodedFrame?> captured, CancellationToken cancellationToken)
+    {
+        var monitor = viewer.MonitorId;
+        if (viewer.Codec is var codec && codec != VideoCodec.Jpeg)
+        {
+            return quality => _source.CaptureStream(monitor, viewerId, codec, quality, keyframe: true, cancellationToken);
+        }
+
+        return quality =>
+        {
+            var key = (monitor, quality);
+            if (!captured.TryGetValue(key, out var image))
+            {
+                image = _source.Capture(monitor, quality, cancellationToken);
+                captured[key] = image;
+            }
+
+            return image;
+        };
+    }
+
+    /// <summary>
+    /// The JPEG image to send now, if any. The screen is compared in the quality of the last image sent – another
+    /// quality would look like a change. Once it stays still, a lower quality is made up for with a full one.
+    /// </summary>
+    private static (EncodedFrame? Image, bool Refined) NextImage(ViewerStream viewer, DateTimeOffset now, Func<int, EncodedFrame?> capture)
+    {
+        var quality = viewer.JpegQuality;
+        if (viewer.SentQuality is { } sent)
+        {
+            var image = capture(sent);
+            if (image is null || image.Codec != VideoCodec.Jpeg)
+            {
+                return (image, false);
+            }
+
+            if (viewer.IsUnchanged(SHA256.HashData(image.Data)))
+            {
+                if (viewer.IsRefreshDue(now))
+                {
+                    viewer.MarkSent(now);
+                    return (image, sent > quality);
+                }
+
+                if (sent >= viewer.Quality || !viewer.IsRefineDue(now) || capture(viewer.Quality) is not { } full)
+                {
+                    return default;
+                }
+
+                viewer.Remember(SHA256.HashData(full.Data), viewer.Quality, now);
+                return (full, true);
+            }
+
+            if (sent == quality)
+            {
+                viewer.Remember(SHA256.HashData(image.Data), quality, now);
+                return (image, false);
+            }
+        }
+
+        viewer.TakeForce();
+        if (capture(quality) is not { } changed)
+        {
+            viewer.ForceNextFrame(); // still owed
+            return default;
+        }
+
+        viewer.Remember(SHA256.HashData(changed.Data), quality, now);
+        return (changed, false);
     }
 
     public async ValueTask DisposeAsync()
@@ -432,12 +507,12 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
 
     private sealed class ViewerStream(uint monitorId)
     {
-        private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(2);
-
         private readonly object _lock = new();
         private ulong _sequence;
         private ulong _acknowledged;
+        private readonly FramePacing _pacing = new();
         private byte[]? _lastHash;
+        private int _lastQuality;
         private DateTimeOffset _lastSent;
         private DateTimeOffset _lastAttempt;
         private DateTimeOffset _lastProgress;
@@ -454,16 +529,44 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
 
         public VideoCodec Codec { get; set; } = VideoCodec.Jpeg;
 
+        /// <summary>The source sends JPEG in place of the stream (only used by the streaming loop and when the codec changes).</summary>
+        public bool StreamFailed { get; set; }
+
         /// <summary>The codecs the viewer can decode, as it last told (the source may gain or lose support later).</summary>
         public IReadOnlyList<VideoCodec> AcceptedCodecs { get; set; } = [];
 
-        public int InFlight
+        /// <summary>As many frames are on the way as the link may have.</summary>
+        public bool IsFull
         {
             get
             {
                 lock (_lock)
                 {
-                    return (int)(_sequence - _acknowledged);
+                    return _sequence - _acknowledged >= (ulong)_pacing.FramesAllowed;
+                }
+            }
+        }
+
+        /// <summary>The JPEG quality for this viewer's link.</summary>
+        public int JpegQuality
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _pacing.Quality(Quality);
+                }
+            }
+        }
+
+        /// <summary>The quality of the last JPEG image; <c>null</c> if the next one is due in any case.</summary>
+        public int? SentQuality
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _force || _lastHash is null ? null : _lastQuality;
                 }
             }
         }
@@ -484,24 +587,56 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
             }
         }
 
-        /// <summary>Unchanged images are skipped, but re-sent every few seconds (late joiners, lost frames).</summary>
-        public bool ShouldSend(byte[] hash, DateTimeOffset now)
+        public bool IsUnchanged(byte[] hash)
         {
             lock (_lock)
             {
-                if (!_force && _lastHash is not null && hash.AsSpan().SequenceEqual(_lastHash) && now - _lastSent < RefreshInterval)
-                {
-                    return false;
-                }
-
-                _force = false;
-                _lastHash = hash;
-                _lastSent = now;
-                return true;
+                return _lastHash is not null && hash.AsSpan().SequenceEqual(_lastHash);
             }
         }
 
-        public ulong NextSequence()
+        public bool IsRefreshDue(DateTimeOffset now)
+        {
+            lock (_lock)
+            {
+                return now - _lastSent >= RefreshInterval;
+            }
+        }
+
+        /// <summary>
+        /// The full image takes up to three times as long as the one before it, and a change has to wait for it: only once
+        /// the screen has been still for longer than that.
+        /// </summary>
+        public bool IsRefineDue(DateTimeOffset now)
+        {
+            lock (_lock)
+            {
+                var still = 4 * _pacing.LastTook;
+                return _sequence == _acknowledged && now - _lastSent >= (still > RefineDelay ? still : RefineDelay);
+            }
+        }
+
+        public void MarkSent(DateTimeOffset now)
+        {
+            lock (_lock)
+            {
+                _lastSent = now;
+            }
+        }
+
+        public void Remember(byte[] hash, int quality, DateTimeOffset now)
+        {
+            lock (_lock)
+            {
+                _lastHash = hash;
+                _lastQuality = quality;
+                _lastSent = now;
+            }
+        }
+
+        /// <param name="now">When the frame is sent.</param>
+        /// <param name="refined">A full image for a still screen: it may take its time.</param>
+        public ulong NextSequence(DateTimeOffset now, bool refined)
         {
             lock (_lock)
             {
@@ -510,7 +645,8 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
                     _lastProgress = _lastAttempt; // the window starts filling now
                 }
 
-                return ++_sequence;
+                _pacing.Sending(++_sequence, now, counts: !refined);
+                return _sequence;
             }
         }
 
@@ -528,6 +664,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
                 }
 
                 _acknowledged = _sequence;
+                _pacing.Lost();
                 _lastProgress = now;
                 _force = true;
                 return true;
@@ -541,6 +678,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
                 if (sequence <= _sequence && sequence > _acknowledged)
                 {
                     _acknowledged = sequence;
+                    _pacing.Acknowledged(sequence, now);
                     _lastProgress = now;
                 }
             }

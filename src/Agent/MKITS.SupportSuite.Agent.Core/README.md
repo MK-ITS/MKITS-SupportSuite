@@ -13,7 +13,7 @@ Common (`Transport`), shared with the native viewer.
 | `Devices/DeviceIdentity`, `IDeviceIdentityStore`, `FileDeviceIdentityStore` | device id + ECDSA P-256 key; the platform protects the private key (DPAPI / file mode 0600) |
 | `Sessions/IAgentUserInterface` | implemented by the platform UI: consent dialog, status/banner, supporters, security code |
 | `Sessions/ISessionChannelHandler` | implemented per feature; receives decrypted payloads, `OnViewerReadyAsync` after the key exchange, `OnViewerGone` |
-| `Features/ScreenStreamer` + `IScreenSource` | screen streaming with flow control (≤ 3 frames in flight), change detection, per-viewer fps/quality/monitor |
+| `Features/ScreenStreamer` + `IScreenSource` | screen streaming with flow control (≤ 3 frames in flight; fewer, and smaller JPEG images, on a slow link: `FramePacing`), change detection, per-viewer fps/quality/monitor |
 | `Features/InputHandler` + `IInputInjector` | normalized coordinates → desktop pixels, button transitions, stuck-key release |
 | `Features/QueuedInput` | wraps `InputHandler` on every platform: input is carried out in order outside the receive loop; overtaken mouse movements are left out, long text is typed in pieces and stops when the viewer leaves |
 | `Features/ClipboardHandler` + `IClipboard` | text both ways, no echo, current content is not pushed to a new supporter |

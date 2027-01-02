@@ -244,7 +244,7 @@ public sealed class FileTransfersTests : IDisposable
     {
         Directory.CreateDirectory(_directory);
         var path = Path.Combine(_directory, "report.pdf");
-        var content = RandomNumberGenerator.GetBytes(TransferFiles.ChunkSize + 10);
+        var content = RandomNumberGenerator.GetBytes(TransferFiles.SmallChunkSize + 10);
         await File.WriteAllBytesAsync(path, content);
 
         var sending = _files.SendFileAsync(path, CancellationToken.None);
@@ -259,7 +259,7 @@ public sealed class FileTransfersTests : IDisposable
         var first = Next().FileChunk;
         var second = Next().FileChunk;
         Assert.Equal(0ul, first.Offset);
-        Assert.Equal((ulong)TransferFiles.ChunkSize, second.Offset);
+        Assert.Equal((ulong)TransferFiles.SmallChunkSize, second.Offset);
         Assert.Equal(content, first.Data.Concat(second.Data).ToArray());
         Assert.Equal(SHA256.HashData(content), Next().FileComplete.Sha256.ToByteArray());
     }
@@ -500,12 +500,12 @@ public sealed class FileTransfersTests : IDisposable
     }
 
     [Fact]
-    public async Task Outgoing_KeepsAtMostTheAckWindowUnacknowledged()
+    public async Task Outgoing_KeepsAtMostTheWindowUnacknowledged()
     {
         Directory.CreateDirectory(_directory);
         var path = Path.Combine(_directory, "big.bin");
-        var windowChunks = (int)(TransferFiles.AckWindow / TransferFiles.ChunkSize);
-        await File.WriteAllBytesAsync(path, new byte[(windowChunks + 2) * TransferFiles.ChunkSize]);
+        const int windowChunks = 4; // at the start; later it follows the link (AdaptiveWindowTests)
+        await File.WriteAllBytesAsync(path, new byte[(windowChunks + 2) * TransferFiles.SmallChunkSize]);
 
         var sending = _files.SendFileAsync(path, CancellationToken.None);
         var transferId = Next().FileOffer.TransferId;
@@ -517,11 +517,11 @@ public sealed class FileTransfersTests : IDisposable
         }
 
         Assert.False(_sent.TryTake(out _, TimeSpan.FromMilliseconds(100))); // the window is full: waits for the customer
-        await AckAsync(transferId, TransferFiles.ChunkSize); // one chunk stored: one more may go
+        await AckAsync(transferId, TransferFiles.SmallChunkSize); // one chunk stored: one more may go
         Assert.Equal(SessionPayload.BodyOneofCase.FileChunk, Next().BodyCase);
         Assert.False(_sent.TryTake(out _, TimeSpan.FromMilliseconds(100)));
 
-        await AckAsync(transferId, (windowChunks + 2) * TransferFiles.ChunkSize);
+        await AckAsync(transferId, (windowChunks + 2) * TransferFiles.SmallChunkSize);
         Assert.True(await sending.WaitAsync(Timeout));
         Assert.Equal(SessionPayload.BodyOneofCase.FileChunk, Next().BodyCase);
         Assert.Equal(SessionPayload.BodyOneofCase.FileComplete, Next().BodyCase);

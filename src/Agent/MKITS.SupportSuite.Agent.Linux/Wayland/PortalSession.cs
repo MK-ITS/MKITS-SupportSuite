@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.Win32.SafeHandles;
+using MKITS.SupportSuite.Agent.Linux.Platform;
 using Tmds.DBus.Protocol;
 
 namespace MKITS.SupportSuite.Agent.Linux.Wayland;
@@ -180,8 +181,9 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
     }
 
     /// <summary>A PipeWire connection restricted to this session's streams.</summary>
-    public Task<SafeFileHandle> OpenPipeWireRemoteAsync(CancellationToken cancellationToken = default)
+    public async Task<SafeFileHandle> OpenPipeWireRemoteAsync(CancellationToken cancellationToken = default)
     {
+        await PendingMessages.ReceiveAllAsync(_connection).WaitAsync(CallTimeout, cancellationToken).ConfigureAwait(false);
         MessageBuffer message;
         using (var writer = _connection.GetMessageWriter())
         {
@@ -191,9 +193,9 @@ internal sealed class PortalSession : IPortalInput, IAsyncDisposable
             message = writer.CreateMessage();
         }
 
-        return _connection.CallMethodAsync(message, (Message reply, object? _) =>
+        return await _connection.CallMethodAsync(message, (Message reply, object? _) =>
             reply.GetBodyReader().ReadHandle<SafeFileHandle>() ?? throw new InvalidDataException("The portal returned no PipeWire file descriptor."))
-            .WaitAsync(CallTimeout, cancellationToken);
+            .WaitAsync(CallTimeout, cancellationToken).ConfigureAwait(false);
     }
 
     // ------------------------------------------------------------------ input (fire and forget, in order)

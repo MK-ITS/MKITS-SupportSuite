@@ -161,6 +161,9 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   left unanswered for two minutes; every chat window keeps the newest 500 lines; the viewers check a JPEG frame's size
   before decoding it and drop impossible sizes; partly
   received files are deleted. File transfers adapt to the slower side's connection instead of overflowing the relay.
+  On a slow line the picture, mouse, keyboard and terminals stay usable: a file transfer no longer puts everything else
+  up to 16 seconds behind (at 1 Mbit/s), pictures are sent one at a time and, without H.264, in lower quality while the
+  screen changes – it becomes sharp once the screen is still –, and an unchanged screen no longer fills the line.
   An offered file that the viewer declines without asking (too large for the browser, or three files already being
   received) is announced in the chat; the browser keeps everything it receives at once within 2 GB of memory.
 - A file counts as sent only once the other side verified and stored it (protocol 0.8). A checksum or storage failure
@@ -325,6 +328,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   lost characters if the application was slow or looked up a key just as the keymap changed. Such text now takes a
   moment longer.
 - Wayland: if the session ends at the very moment the desktop opens its sharing dialog, the dialog is closed again.
+- On a busy computer, sharing the screen on Wayland or keeping the computer awake could fail because an answer of the
+  desktop was lost.
 - Installed agent: when the computer is so busy that it does not say in time who is logged on, the agent no longer takes
   that for "nobody" and keeps the picture, the terminals and the file transfers. While nobody is logged on, it asks every two
   seconds instead of with every picture and mouse movement (dozens of processes a second).

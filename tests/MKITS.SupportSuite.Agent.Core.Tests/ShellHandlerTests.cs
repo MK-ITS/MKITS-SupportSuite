@@ -138,7 +138,7 @@ public sealed class ShellHandlerTests : IAsyncDisposable
     {
         await Send(new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s1", Type = "bash" } });
         var chunk = new byte[ShellHandler.OutputChunkSize];
-        var windowChunks = (int)(ShellHandler.OutputWindow / chunk.Length);
+        var windowChunks = (int)(ShellHandler.StartOutputWindow / chunk.Length);
         for (var i = 0; i < windowChunks + 4; i++)
         {
             await Send(new SessionPayload { ShellData = new ShellData { ShellId = "s1", Data = ByteString.CopyFrom(chunk) } }); // echoed as output
@@ -257,8 +257,8 @@ public sealed class ShellHandlerTests : IAsyncDisposable
         await Send(new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s1", Type = "bash" } });
         var shell = Assert.Single(_host.Started);
         var chunk = ByteString.CopyFrom(new byte[ShellHandler.OutputChunkSize]);
-        var windowChunks = (int)(ShellHandler.OutputWindow / chunk.Length);
-        for (var i = 0; i < windowChunks * 4; i++) // the window is full, and a background program writes on
+        var windowChunks = (int)(ShellHandler.StartOutputWindow / chunk.Length);
+        for (var i = 0; i < windowChunks * 8; i++) // the window is full, and a background program writes on
         {
             await Send(new SessionPayload { ShellData = new ShellData { ShellId = "s1", Data = chunk } });
         }
@@ -267,7 +267,7 @@ public sealed class ShellHandlerTests : IAsyncDisposable
         shell.ExitButKeepOutput(6);
 
         Assert.Equal(6, (await WaitForAsync(SessionPayload.BodyOneofCase.ShellExit)).ShellExit.ExitCode);
-        Assert.Equal(windowChunks * 2, OutputChunks()); // what was left, but not without end
+        Assert.Equal(windowChunks + (int)(ShellHandler.OutputWindow / chunk.Length), OutputChunks()); // what was left, but not without end
         await EventuallyAsync(() => shell.Disposed);
     }
 

@@ -131,13 +131,15 @@ confirm). A transfer also ends when the other side leaves or the keys are
 renewed (`connection`): partly received files are deleted, open questions count as declined, nothing is resumed.
 
 **Flow control (files):** the receiver acknowledges every stored chunk with `FileAck{transfer_id, received}` (bytes
-stored so far). The sender keeps at most **2 MiB** unacknowledged and waits otherwise; without an acknowledgment for
+stored so far). The sender keeps at most **2 MiB** unacknowledged, less on a slow link (see *Slow links*), and waits
+otherwise; without an acknowledgment for
 60 s it gives up and sends `FileCancel{reason: "timeout"}`. Without this, a sender on a faster link than the receiver
 fills the relay's queue for the receiver until the relay disconnects it (16 MiB, see below).
 
 **Flow control (shells):** the viewer acknowledges terminal output once its terminal has processed it, with
-`ShellAck{shell_id, received}` (bytes so far, in steps of 64 KiB). The agent reads the shell's output only while less
-than **512 KiB** are unacknowledged; otherwise the shell waits (as over SSH). There is no timeout – the shell is closed
+`ShellAck{shell_id, received}` (bytes so far, in steps of 64 KiB – a larger step could stop the output for ever). The
+agent reads the shell's output only while less than **80 to 512 KiB**, depending on the link, are unacknowledged;
+otherwise the shell waits (as over SSH). There is no timeout – the shell is closed
 when the viewer closes it or leaves. Input waits in the agent while the shell does not read it; more than 8 MiB of it
 ends the shell with code **129**. The exit code is also sent when a program started in the background keeps the terminal
 open: two seconds after the last output, or after 512 KiB more. This remainder does not wait for acknowledgments.
@@ -147,7 +149,21 @@ away during a session (the user logged off, it crashed), the service reports its
 **129** (128 + SIGHUP, "hung up") and its file transfers as `FileCancel{reason: "io"}`. Without a process in the user's
 session, `ShellOpen` is answered with code -1 and `FileOffer` with `FileDecision{accepted: false}`.
 
-**Flow control (video):** the viewer acknowledges every frame with `FrameAck{sequence}` – also one it cannot decode or does not show (acknowledgements are cumulative). The agent keeps at most **N = 3** unacknowledged frames in flight and skips capture otherwise; a full window without any acknowledgement for 15 s counts as lost, and the agent continues with a keyframe; after a skip it sends the next frame as a keyframe if the gap exceeded 1 s. The relay additionally drops video frames (never other channels) for a peer whose send queue exceeds 4 MiB, and disconnects a peer whose queue exceeds 16 MiB (it cannot keep up).
+**Flow control (video):** the viewer acknowledges every frame with `FrameAck{sequence}` – also one it cannot decode or does not show (acknowledgements are cumulative). The agent keeps at most **N = 3** unacknowledged frames in flight (one until the first acknowledgement, fewer on a slow link) and skips capture otherwise; a full window without any acknowledgement for 15 s counts as lost, and the agent continues with a keyframe; after a skip it sends the next frame as a keyframe if the gap exceeded 1 s. The relay additionally drops video frames (never other channels) for a peer whose send queue exceeds 4 MiB, and disconnects a peer whose queue exceeds 16 MiB (it cannot keep up).
+
+**Slow links:** all channels share one connection, and everything waits behind what was sent before. Senders therefore
+compare the time an acknowledgment takes with the shortest one seen (`AdaptiveWindow`, `FramePacing`):
+
+- *Files and shells:* the window grows while nothing waits and shrinks when data waits for more than 300 ms. Files go in
+  chunks of 16 KiB while the window is below 128 KiB. Every 30 s without a new shortest time the window closes until the
+  link has been measured again.
+- *Video:* fewer frames in flight when they wait for more than 300 ms, one when a frame takes more than a second. JPEG
+  images are sent in lower quality (down to 42 %) when one alone takes more than 700 ms. Once the screen has been still
+  for a second – on a slow link four times as long as the last frame took – the agent sends it once in full quality. An
+  unchanged image is repeated every 30 s only. H.264 keeps its bit rate: its encoder gets no new images while a frame is
+  on the way.
+
+The receivers only acknowledge; nothing about the link is negotiated. The Android agent still uses fixed windows.
 
 **Input coordinates** are normalized to `0..65535` per monitor, so viewer scaling never needs agent-side knowledge.
 
