@@ -138,6 +138,23 @@ public sealed class ViewerResumeTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task AgentIsBackWithAnOlderVersion_AsksAgain()
+    {
+        var (agent, old, oldAuth) = await StartAsync(PeerCapabilities.ViewerResume);
+        await using var oldHandle = old;
+        agent.Abort();
+        await agent.DisposeAsync();
+        await old.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Suspended);
+        var (viewer, auth) = await ResumeAsync("/ws/viewer", PeerRole.Viewer, oldAuth.ResumeToken);
+        await using var viewerHandle = viewer;
+
+        var (back, _) = await ResumeAsync("/ws/agent", PeerRole.Agent, _agentToken);
+        await using var backHandle = back;
+
+        Assert.Equal(auth.PeerId, (await back.ExpectEventuallyAsync(Frame.BodyOneofCase.ConsentRequest)).ConsentRequest.ViewerId);
+    }
+
+    [Fact]
     public async Task AgentThatDoesNotKeepTheConsent_AsksAgain()
     {
         var (agent, old, oldAuth) = await StartAsync();

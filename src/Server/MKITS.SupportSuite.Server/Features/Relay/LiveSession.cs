@@ -35,6 +35,9 @@ public sealed class ViewerPeer(PeerConnection connection, Guid userId, string di
 
     public DateTimeOffset ConsentRequestedAt { get; set; }
 
+    /// <summary>The consent was given to an earlier connection; worth nothing to an agent that does not keep it.</summary>
+    public bool ConsentCarriedOver { get; init; }
+
     /// <summary>Lets this supporter come back after a lost connection.</summary>
     public ResumeToken Token { get; init; } = ResumeToken.Create();
 

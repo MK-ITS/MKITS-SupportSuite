@@ -495,11 +495,13 @@ public sealed partial class SessionHub : IDisposable
                 live.Agent?.Send(ViewerLeftFrame(live, before));
             }
 
+            var keepsConsent = before.Consent == ViewerConsent.Granted && live.AgentKeepsConsent;
             var peer = new ViewerPeer(viewer, before.UserId, before.DisplayName, before.Permissions)
             {
                 Token = ResumeToken.Create(presented: token),
                 PreviousIds = [.. before.PreviousIds.Append(before.Connection.Id).TakeLast(MaxPreviousIds)],
-                Consent = before.Consent == ViewerConsent.Granted && live.AgentKeepsConsent ? ViewerConsent.Granted : ViewerConsent.NotAsked,
+                Consent = keepsConsent ? ViewerConsent.Granted : ViewerConsent.NotAsked,
+                ConsentCarriedOver = keepsConsent,
             };
             live.Viewers[viewer.Id] = peer;
             _sessionByPeer[viewer.Id] = live;
@@ -922,6 +924,16 @@ public sealed partial class SessionHub : IDisposable
         live.Agent = agent;
         live.AgentKeepsConsent = agent.Capabilities.Contains(PeerCapabilities.ViewerResume);
         _sessionByPeer[agent.Id] = live;
+        if (!live.AgentKeepsConsent && live.ConsentPolicy == DeviceConsentPolicy.Ask)
+        {
+            // Came back while the agent was away, which is now an older version (a device that was rolled back).
+            foreach (var viewer in live.Viewers.Values.Where(v => v.ConsentCarriedOver))
+            {
+                viewer.Consent = ViewerConsent.NotAsked;
+            }
+
+            live.RefreshGrantedViewers();
+        }
 
         if (sendAuthResult)
         {
