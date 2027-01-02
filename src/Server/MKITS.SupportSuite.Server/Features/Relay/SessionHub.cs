@@ -585,6 +585,9 @@ public sealed partial class SessionHub : IDisposable
         }
     }
 
+    /// <summary>Only this very object: another one may have taken its place under the same id meanwhile.</summary>
+    private void Remove(LiveSession live) => _sessions.TryRemove(KeyValuePair.Create(live.Id, live));
+
     /// <summary>Forgets a session in which nobody is and to which nobody may come back; its code stays valid.</summary>
     private void DiscardIfEmptyLocked(LiveSession live)
     {
@@ -592,7 +595,7 @@ public sealed partial class SessionHub : IDisposable
             && (live.Departed.Count == 0 || _timeProvider.GetUtcNow() - live.Departed[^1].LeftAt > ViewerResumePeriod()))
         {
             live.IsDiscarded = true;
-            _sessions.TryRemove(live.Id, out _);
+            Remove(live);
         }
     }
 
@@ -747,7 +750,7 @@ public sealed partial class SessionHub : IDisposable
         await live.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (live.IsEnded)
+            if (live.IsEnded || live.IsDiscarded)
             {
                 return;
             }
@@ -833,7 +836,7 @@ public sealed partial class SessionHub : IDisposable
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     LogShutdownEndFailed(_logger, ex, live.Id); // the next start marks it ended
-                    _sessions.TryRemove(live.Id, out _);
+                    Remove(live);
                 }
             }
 
@@ -1276,7 +1279,7 @@ public sealed partial class SessionHub : IDisposable
         live.Viewers.Clear();
         live.Departed.Clear();
         live.RefreshGrantedViewers();
-        _sessions.TryRemove(live.Id, out _);
+        Remove(live);
     }
 
     /// <summary>A supporter, an Admin or the maintenance job ended the session in the database: close the connections.</summary>
