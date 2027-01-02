@@ -53,6 +53,7 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
     [InlineData("disabled")]
     [InlineData("demoted")]
     [InlineData("password")]
+    [InlineData("twoFactorSetUp")]
     public async Task UserAccess_OfAnOpenPage_EndsWhenTheAccountChanges(string change)
     {
         var reader = _factory.Services.GetRequiredService<UserAccessReader>();
@@ -67,7 +68,8 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
         {
             "disabled" => await _admin.SetDisabledAsync(_adminId, anna.Id, true),
             "demoted" => await _admin.SetRoleAsync(_adminId, anna.Id, Roles.User),
-            _ => await _admin.ResetPasswordAsync(_adminId, anna.Id),
+            "password" => await _admin.ResetPasswordAsync(_adminId, anna.Id),
+            _ => (await _users.SetTwoFactorEnabledAsync(anna, true)).Succeeded ? AdminActionResult.Ok() : AdminActionResult.Fail(), // as on the user's own page
         };
 
         Assert.Equal(new UserAccess(anna.Id, IsSupporter: true, IsAdmin: false), withoutTwoFactor); // Admins need 2FA
@@ -130,6 +132,16 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
         Assert.Equal(new[] { UserAdministration.ErrorLastAdmin }, (await _admin.SetDisabledAsync(actorId, _adminId, true)).Errors);
         Assert.Equal(new[] { UserAdministration.ErrorLastAdmin }, (await _admin.SetRoleAsync(actorId, _adminId, Roles.User)).Errors);
         Assert.Equal(new[] { UserAdministration.ErrorLastAdmin }, (await _admin.DeleteAsync(actorId, _adminId)).Errors);
+    }
+
+    [Fact]
+    public async Task Create_WithoutDisplayName_LongUserName_IsCutToTheColumn()
+    {
+        var name = new string('n', 150);
+
+        var anna = await CreateUserAsync(name, Roles.User, displayName: " ");
+
+        Assert.Equal(name[..UserAdministration.MaxDisplayNameLength], anna.DisplayName);
     }
 
     [Fact]
@@ -307,9 +319,9 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
         return (await _users.FindByIdAsync(id.ToString()))!;
     }
 
-    private async Task<MkitsUser> CreateUserAsync(string name, string role)
+    private async Task<MkitsUser> CreateUserAsync(string name, string role, string? displayName = null)
     {
-        var result = await _admin.CreateAsync(_adminId, name, $"{name}@example.test", name, role, null);
+        var result = await _admin.CreateAsync(_adminId, name, $"{name}@example.test", displayName ?? name, role, null);
         Assert.True(result.Succeeded, string.Join(", ", result.Errors));
         return (await _users.FindByNameAsync(name))!;
     }

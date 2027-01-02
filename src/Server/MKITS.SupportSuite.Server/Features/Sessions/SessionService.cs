@@ -250,8 +250,15 @@ public sealed class SessionService(
 
         // Everything that is only read comes before the code is used up.
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var ownerName = await db.Users.Where(u => u.Id == lookup.OwnerUserId)
+        var ownerName = await db.Users.Where(u => u.Id == lookup.OwnerUserId && !u.IsDisabled)
             .Select(u => u.DisplayName).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (ownerName is null)
+        {
+            // Disabled or deleted, and the code was not revoked (that failed, or it was created at that very moment). A
+            // genuine code: not counted as guessing.
+            return new RedeemResult(null, ErrorCodes.CodeInvalid);
+        }
+
         var updated = await db.Sessions
             .Where(s => s.Id == sessionId && s.Status == SessionStatus.WaitingForAgent && s.CodeHash != null && s.CodeExpiresAt > now)
             .ExecuteUpdateAsync(

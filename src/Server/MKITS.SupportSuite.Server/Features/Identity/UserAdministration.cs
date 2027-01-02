@@ -101,7 +101,7 @@ public sealed class UserAdministration(
             Id = Guid.CreateVersion7(),
             UserName = userName.Trim(),
             Email = email.Trim(),
-            DisplayName = CleanDisplayName(displayName) ?? userName.Trim(),
+            DisplayName = CleanDisplayName(displayName) ?? CleanDisplayName(userName) ?? string.Empty,
             UiCulture = CultureCookie.IsSupported(uiCulture) ? uiCulture : null,
             CreatedAt = timeProvider.GetUtcNow(),
         };
@@ -231,8 +231,8 @@ public sealed class UserAdministration(
         }
 
         accessChanges.Notify(); // out of live sessions
+        await sessions.RevokeUnusedCodesAsync(userId, actorId).ConfigureAwait(false); // before the audit write, which may fail
         await AuditAsync(AuditEventTypes.UserDeleted, actorId, userId, (UserNameDetail, user.UserName)).ConfigureAwait(false);
-        await sessions.RevokeUnusedCodesAsync(userId, actorId).ConfigureAwait(false);
         return AdminActionResult.Ok();
     }
 
@@ -280,12 +280,12 @@ public sealed class UserAdministration(
         // invalidates cookies and interactive circuits.
         accessChanges.Notify();
         await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
-        await AuditAsync(disabled ? AuditEventTypes.UserDisabled : AuditEventTypes.UserChanged, actorId, userId, ("disabled", disabled ? "true" : "false")).ConfigureAwait(false);
         if (disabled)
         {
             await sessions.RevokeUnusedCodesAsync(userId, actorId).ConfigureAwait(false);
         }
 
+        await AuditAsync(disabled ? AuditEventTypes.UserDisabled : AuditEventTypes.UserChanged, actorId, userId, ("disabled", disabled ? "true" : "false")).ConfigureAwait(false);
         return AdminActionResult.Ok();
     }
 

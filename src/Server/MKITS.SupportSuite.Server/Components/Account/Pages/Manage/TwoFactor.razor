@@ -119,7 +119,13 @@
             return;
         }
 
-        await UserManager.SetTwoFactorEnabledAsync(_user, true);
+        var enabled = await UserManager.SetTwoFactorEnabledAsync(_user, true); // also renews the security stamp
+        if (!enabled.Succeeded)
+        {
+            _error = string.Join(" ", enabled.Errors.Select(e => e.Description)); // e.g. the account was changed at the same moment
+            return;
+        }
+
         _recoveryCodes = (await UserManager.GenerateNewTwoFactorRecoveryCodesAsync(_user, RecoveryCodeCount))?.ToList();
         _recoveryCodesLeft = _recoveryCodes?.Count ?? 0;
         _enabled = true;

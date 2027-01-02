@@ -396,6 +396,26 @@ public sealed class SessionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Redeem_OwnerDisabled_IsRefused_AndTheCodeIsNotUsedUp()
+    {
+        var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
+        await SetDisabledAsync(true);
+
+        var refused = await _service.RedeemCodeAsync(created.Code, new AgentInfo("PC-1", null));
+        await SetDisabledAsync(false);
+        var accepted = await _service.RedeemCodeAsync(created.Code, new AgentInfo("PC-1", null));
+
+        Assert.Equal(ErrorCodes.CodeInvalid, refused.ErrorCode);
+        Assert.Equal(created.SessionId, accepted.SessionId);
+
+        async Task SetDisabledAsync(bool disabled)
+        {
+            await using var db = _database.CreateDbContext();
+            await db.Users.Where(u => u.Id == _supporter).ExecuteUpdateAsync(update => update.SetProperty(u => u.IsDisabled, disabled));
+        }
+    }
+
+    [Fact]
     public async Task List_OwnerDeleted_KeepsTheSession()
     {
         var older = (await _service.CreateAdHocAsync(_otherSupporter, "older")).Session!;
