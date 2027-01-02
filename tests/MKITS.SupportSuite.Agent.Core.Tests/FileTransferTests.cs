@@ -293,6 +293,7 @@ public sealed class FileTransferTests : IDisposable
     public async Task Receive_TheQuestionNamesTheSupporter()
     {
         _context.DisplayNames["v1"] = "Sam Supporter";
+        _ui.Accept = false;
         await OfferAsync("t1", "x.bin", 10);
 
         Assert.Equal("Sam Supporter", _ui.Supporter);
