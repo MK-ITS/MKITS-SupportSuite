@@ -96,7 +96,8 @@ public sealed class ViewerResumeTests : IAsyncLifetime, IDisposable
         var request = (await agent.ExpectEventuallyAsync(Frame.BodyOneofCase.ConsentRequest)).ConsentRequest;
         await agent.SendAsync(new Frame { ConsentResponse = new ConsentResponse { SessionId = request.SessionId, ViewerId = request.ViewerId, Granted = true } });
         await colleague.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Active);
-        await colleague.SendAsync(new Frame { TakeControl = new TakeControl { SessionId = _sessionId.ToString() } });
+
+        // The newest window of the same supporter has it by itself. (Asking for it here as well could overtake what follows.)
         await old.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionParticipants, f => f.SessionParticipants.ControllerViewerId == colleagueAuth.PeerId);
         await old.SendAsync(new Frame { TakeControl = new TakeControl { SessionId = _sessionId.ToString() } });
         await old.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionParticipants, f => f.SessionParticipants.ControllerViewerId == oldAuth.PeerId);
