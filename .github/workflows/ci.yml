@@ -532,6 +532,7 @@ jobs:
           healthy
           archive="$(sudo find "$backups" -name 'mkits-data-*.tar.gz')"
           sudo find "$backups" -name 'mkits-config-*.tar.gz' | grep -q .
+          test "$(sudo stat -c %a "$archive")" = 600 # it holds all keys
           on_volume 'echo after > /data/branding/marker; echo x > /data/branding/new'
 
           # A damaged archive changes nothing and does not even stop the server.

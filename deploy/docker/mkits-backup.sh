@@ -64,6 +64,12 @@ stamp=$(date +%Y-%m-%d_%H%M%S)
 name="mkits-data-$stamp.tar.gz"
 partial="$backup_dir/$name.partial"
 
+# Created here, for root only and never through an existing file or link: the container does not know this umask, so the
+# archive with all keys could be read by every user of the machine.
+create_private() {
+  (set -C; : > "$1") # set -C: fails if it exists
+}
+
 # The server is stopped only for the copy; it is started again whatever happens. sh (dash) does not run the EXIT trap when
 # a signal ends the script (Ctrl+C, a closed terminal, a shutdown): turned into a normal exit, or the server stays down.
 start_server_again() {
@@ -75,6 +81,7 @@ trap start_server_again EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+create_private "$partial"
 "$docker" compose stop server
 "$docker" run --rm -v "$volume":/data:ro -v "$backup_dir":/backup alpine tar czf "/backup/$name.partial" -C /data .
 mv "$partial" "$backup_dir/$name"

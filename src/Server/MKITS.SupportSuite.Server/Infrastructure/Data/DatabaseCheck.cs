@@ -65,12 +65,13 @@ public sealed partial class DatabaseCheck(
             var result = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) as string ?? "no answer";
             return result == "ok" ? null : result.ReplaceLineEndings(" ");
         }
-        catch (SqliteException ex) when (ex.SqliteErrorCode is SqliteCorrupt or SqliteNotADatabase)
+        catch (SqliteException ex) when (ex.SqliteErrorCode is SqliteInputOutputError or SqliteCorrupt or SqliteNotADatabase)
         {
             return ex.Message;
         }
     }
 
+    private const int SqliteInputOutputError = 10; // the disk itself refuses to read
     private const int SqliteCorrupt = 11;
     private const int SqliteNotADatabase = 26;
 

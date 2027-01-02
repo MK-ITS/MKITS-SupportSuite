@@ -38,7 +38,7 @@ public sealed class RestoreScriptTests : IDisposable
         Assert.True(exitCode == 0, output);
         Assert.Equal("old", await File.ReadAllTextAsync(Path.Combine(_volume, "mkits.db")));
         Assert.False(File.Exists(Path.Combine(_volume, "mkits.db-wal"))); // of the newer database: would damage the old one
-        Assert.Single(Directory.GetFiles(_backups, "mkits-before-restore-*.tar.gz"));
+        ShellScript.AssertForOwnerOnly(Assert.Single(Directory.GetFiles(_backups, "mkits-before-restore-*.tar.gz")));
         Assert.Equal(["compose stop server", "compose up --no-start server", "compose start server"], await ComposeCallsAsync());
     }
 

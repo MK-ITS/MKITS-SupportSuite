@@ -72,6 +72,14 @@ internal static class ShellScript
         }
     }
 
+    public static void AssertForOwnerOnly(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+        }
+    }
+
     private static string PathOf(string script)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

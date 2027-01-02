@@ -104,6 +104,9 @@ if [ "${SAFETY_COPY:-yes}" != no ] && "$docker" run --rm -v "$volume":/data:ro a
   fi
   copy="mkits-before-restore-$(date +%Y-%m-%d_%H%M%S).tar.gz"
   echo "saving the current data as $copy ..."
+  # Created here, for root only and never through an existing file or link: the container does not know this umask, so the
+  # archive with all keys could be read by every user of the machine.
+  (set -C; : > "$archive_dir/$copy")
   if ! "$docker" run --rm -v "$volume":/data:ro -v "$archive_dir":/backup alpine tar czf "/backup/$copy" -C /data .; then
     rm -f "$archive_dir/$copy" || true
     echo "the current data could not be saved (SAFETY_COPY=no skips this)" >&2

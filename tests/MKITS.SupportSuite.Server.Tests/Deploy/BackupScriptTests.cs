@@ -41,6 +41,7 @@ public sealed class BackupScriptTests : IDisposable
         var archives = Directory.GetFiles(_backups, "mkits-data-*").Select(Path.GetFileName).Order(StringComparer.Ordinal).ToList();
         Assert.Equal(2, archives.Count);
         Assert.Equal("mkits-data-2026-01-03_000000.tar.gz", archives[0]);
+        ShellScript.AssertForOwnerOnly(Path.Combine(_backups, archives[1]!)); // it holds all keys
         Assert.True(File.Exists(Path.Combine(_backups, "notes.txt")));
         Assert.Equal(StopAndStart, await ComposeCallsAsync());
     }
@@ -160,7 +161,7 @@ public sealed class BackupScriptTests : IDisposable
             "  *'tar czf'*) [ -n \"${FAKE_TAR_FAIL:-}\" ] && exit 1",
             "    [ -n \"${FAKE_TERMINATED:-}\" ] && kill -TERM \"$PPID\"",
             "    name=$(echo \"$*\" | sed 's/.*tar czf \\/backup\\/\\([^ ]*\\) .*/\\1/')",
-            $"    [ -n \"${{FAKE_UNDELETABLE:-}}\" ] && mkdir '{_backups}/'\"$name\" && exit 1",
+            $"    [ -n \"${{FAKE_UNDELETABLE:-}}\" ] && rm -f '{_backups}/'\"$name\" && mkdir '{_backups}/'\"$name\" && exit 1",
             $"    echo data > '{_backups}/'\"$name\"; exit 0 ;;",
             "esac",
             "exit 9",

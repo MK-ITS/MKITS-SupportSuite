@@ -147,7 +147,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var device in unknown.Take(DeviceListFilter.MaxShown))
+                        @foreach (var device in unknown)
                         {
                             <tr @key="device.DeviceId">
                                 <td>@(device.Name ?? "?")<br /><small>@device.DeviceId</small></td>

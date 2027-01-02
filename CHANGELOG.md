@@ -35,7 +35,8 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   (ADR-0038).
 - `deploy/docker/mkits-backup.sh`: consistent daily backup of the data volume with rotation (`KEEP`), a free-space
   check and a check that the volume really holds the database; the server is always started again. The settings (`.env`,
-  `docker-compose.yml`) are saved next to it; they are not in the volume.
+  `docker-compose.yml`) are saved next to it; they are not in the volume. Only root can read the archives (security review
+  F36).
 - `deploy/docker/mkits-restore.sh` puts a backup back: it reads the whole archive before it changes anything, saves the
   current data first, and leaves the server stopped if it fails half-way. Before, six commands had to be typed by hand,
   the first of which deleted all data. The guide says what to check afterwards (access revoked since the backup is
