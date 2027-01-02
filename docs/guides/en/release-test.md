@@ -23,6 +23,9 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
 - [ ] Five wrong passwords from one address → the address is banned (*IP bans*); the e-mail arrives if SMTP is set up;
   lifting the ban works.
 - [ ] Switching the language (German/English) under *My account*.
+- [ ] *Users*: edit a user, and reset their password while they are in a session: their viewer (browser and desktop) closes with
+  *Your login has ended*, the customer sees them leave, and after logging in they can open the session again. Delete a
+  user: the audit log still shows the name.
 - [ ] A wrong authenticator code: the message shows the server's time, and it is right.
 - [ ] `mkits-backup.sh`, then change something (a user, a device), then `mkits-restore.sh` with that archive: the change is
   undone, devices reconnect, logging in and playing back a recording work. A device enrolled after the backup appears under

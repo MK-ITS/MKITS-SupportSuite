@@ -21,6 +21,11 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   recovery codes, IP bans after failed attempts, in-app rate limits; the last active Admin cannot be disabled or
   demoted, also not by two Admins at the same moment; disabling a user or reducing their permissions removes them from
   the sessions they are connected to right away.
+- Users can be edited (user name, e-mail, display name) and deleted; sessions, recordings and audit entries of a deleted
+  user stay until their retention ends. Codes that a disabled or deleted user gave out and nobody used become invalid.
+- Viewers end with the login they were opened with: after logging out, a changed or reset password, or a changed second
+  factor. Before, they stayed connected until the session ended (security review F37). A supporter who is renamed during
+  a session can still come back after a lost connection.
 - Ad-hoc sessions with single-use 8-digit codes (10 minutes), customer portal with client download, several supporters
   per session.
 - Installed devices: enrollment tokens, device groups with permissions and consent policies, online status, update

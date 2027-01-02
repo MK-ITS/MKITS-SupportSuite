@@ -6,6 +6,7 @@
 @inject IAuditLog AuditLog
 @inject IpBanService IpBans
 @inject NavigationManager Navigation
+@inject AccessChanges AccessChanges
 
 <PageTitle>@L["Manage_Title"]</PageTitle>
 
@@ -87,19 +88,29 @@
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(Profile.DisplayName))
+        if (UserAdministration.CleanDisplayName(Profile.DisplayName) is not { } displayName)
         {
             _errors = [L["Manage_Error_DisplayName"]];
             return;
         }
 
-        _user.DisplayName = Profile.DisplayName.Trim();
+        var previousDisplayName = _user.DisplayName;
+        _user.DisplayName = displayName;
         _user.UiCulture = CultureCookie.IsSupported(Profile.UiCulture) ? Profile.UiCulture : null;
         var result = await UserManager.UpdateAsync(_user);
         if (!result.Succeeded)
         {
             _errors = result.Errors.Select(e => e.Description).ToList();
             return;
+        }
+
+        // Customers see this name when they are asked for consent: who used which name when must stay traceable.
+        if (displayName != previousDisplayName)
+        {
+            await AuditLog.WriteAsync(new AuditEntry(
+                AuditEventTypes.UserChanged, AuditActorType.User, ActorId: _user.Id.ToString(), Ip: HttpContext.Connection.RemoteIpAddress?.ToString(),
+                TargetType: "user", TargetId: _user.Id.ToString(),
+                Details: new Dictionary<string, string?> { ["previousDisplayName"] = previousDisplayName, ["displayName"] = displayName }));
         }
 
         if (_user.UiCulture is not null)
@@ -158,7 +169,8 @@
 
         await UserManager.ResetAccessFailedCountAsync(_user);
 
-        // The security stamp changed: renew this browser's cookie, all other sessions are signed out.
+        // The security stamp changed: renew this browser's cookie, all other logins end, and with them all viewers.
+        AccessChanges.Notify();
         await SignInManager.RefreshSignInAsync(_user);
         await AuditLog.WriteAsync(new AuditEntry(
             AuditEventTypes.UserChanged, AuditActorType.User, ActorId: _user.Id.ToString(), Ip: HttpContext.Connection.RemoteIpAddress?.ToString(),

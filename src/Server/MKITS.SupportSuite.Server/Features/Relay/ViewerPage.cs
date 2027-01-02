@@ -2,11 +2,9 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Globalization;
-using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Options;
 using MKITS.SupportSuite.Common.Viewer;
@@ -62,7 +60,7 @@ public static class ViewerPage
         "Viewer_Status_ACTIVE", "Viewer_Status_SUSPENDED", "Viewer_Status_ENDED",
         "Viewer_Error_CONSENT_DENIED", "Viewer_Error_SESSION_ENDED", "Viewer_Error_AUTH_FAILED", "Viewer_Error_RATE_LIMITED",
         "Viewer_Error_KEY_EXCHANGE_FAILED", "Viewer_Error_DEVICE_SIGNATURE_INVALID", "Viewer_Error_NOT_AUTHORIZED",
-        "Viewer_Error_ACCESS_REVOKED", "Viewer_Error_PROTOCOL_MISMATCH", "Viewer_Error_MESSAGE_TOO_LARGE", "Viewer_Error_INTERNAL",
+        "Viewer_Error_ACCESS_REVOKED", "Viewer_Error_LOGIN_ENDED", "Viewer_Error_PROTOCOL_MISMATCH", "Viewer_Error_MESSAGE_TOO_LARGE", "Viewer_Error_INTERNAL",
         "Viewer_Error_IP_BLOCKED", "Viewer_Error_Generic",
         "Sessions_EndReason_code_expired", "Sessions_EndReason_revoked", "Sessions_EndReason_ended_by_supporter",
         "Sessions_EndReason_ended_by_customer", "Sessions_EndReason_consent_denied", "Sessions_EndReason_consent_timeout",
@@ -85,18 +83,12 @@ public static class ViewerPage
         HttpContext context,
         SessionService sessions,
         DeviceService devices,
-        IAuthorizationService authorization,
+        UserAccessReader access,
         IStringLocalizer<SharedResource> localizer,
         IOptionsMonitor<Features.Sessions.SessionOptions> sessionOptions,
         TimeProvider clock)
     {
-        if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-        {
-            return Results.Forbid();
-        }
-
-        var isAdmin = (await authorization.AuthorizeAsync(context.User, Policies.Admin).ConfigureAwait(false)).Succeeded;
-        var ticket = await sessions.IssueViewerTicketAsync(sessionId, userId, isAdmin, context.RequestAborted).ConfigureAwait(false);
+        var (userId, ticket) = await IssueTicketForAsync(context, sessionId, sessions, access).ConfigureAwait(false);
         if (ticket is null)
         {
             return Results.Redirect("/sessions");
@@ -119,15 +111,9 @@ public static class ViewerPage
         Guid sessionId,
         HttpContext context,
         SessionService sessions,
-        IAuthorizationService authorization)
+        UserAccessReader access)
     {
-        if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-        {
-            return Results.Forbid();
-        }
-
-        var isAdmin = (await authorization.AuthorizeAsync(context.User, Policies.Admin).ConfigureAwait(false)).Succeeded;
-        var ticket = await sessions.IssueViewerTicketAsync(sessionId, userId, isAdmin, context.RequestAborted).ConfigureAwait(false);
+        var (_, ticket) = await IssueTicketForAsync(context, sessionId, sessions, access).ConfigureAwait(false);
 
         // The answer carries a one-time ticket: never cache it. Not found: the session ended or is not this supporter's.
         context.Response.Headers.CacheControl = "no-store";
@@ -145,24 +131,18 @@ public static class ViewerPage
         HttpContext context,
         SessionService sessions,
         DeviceService devices,
-        IAuthorizationService authorization,
+        UserAccessReader access,
         IOptions<MkitsOptions> options,
         IOptionsMonitor<Features.Sessions.SessionOptions> sessionOptions,
         TimeProvider clock)
     {
-        if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-        {
-            return Results.Forbid();
-        }
-
         var server = new Uri(options.Value.PublicBaseUrl);
         if (!ViewerLaunchLink.IsSupportedServer(server))
         {
             return Results.Redirect($"/sessions/{sessionId}/view");
         }
 
-        var isAdmin = (await authorization.AuthorizeAsync(context.User, Policies.Admin).ConfigureAwait(false)).Succeeded;
-        var ticket = await sessions.IssueViewerTicketAsync(sessionId, userId, isAdmin, context.RequestAborted).ConfigureAwait(false);
+        var (userId, ticket) = await IssueTicketForAsync(context, sessionId, sessions, access).ConfigureAwait(false);
         if (ticket is null)
         {
             return Results.Redirect("/sessions");
@@ -299,6 +279,21 @@ public static class ViewerPage
             </html>
             """);
         return page.ToString();
+    }
+
+    /// <summary>
+    /// A ticket for the logged-in user, bound to this login; none if the user may not join. The access is read from the
+    /// database: the cookie itself is only checked once a minute, and a ticket from one that had just been ended (password
+    /// reset after a theft, role taken) would open a connection that lasts for hours.
+    /// </summary>
+    private static async Task<(Guid UserId, string? Ticket)> IssueTicketForAsync(
+        HttpContext context, Guid sessionId, SessionService sessions, UserAccessReader accessReader)
+    {
+        var access = await accessReader.GetAsync(context.User).ConfigureAwait(false);
+        var ticket = access.IsSupporter && accessReader.LoginOf(context.User) is { } login
+            ? await sessions.IssueViewerTicketAsync(sessionId, access.UserId, access.IsAdmin, login, context.RequestAborted).ConfigureAwait(false)
+            : null;
+        return (access.UserId, ticket);
     }
 
     private sealed record TicketResponse(string Ticket);

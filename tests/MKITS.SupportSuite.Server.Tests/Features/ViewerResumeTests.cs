@@ -225,6 +225,53 @@ public sealed class ViewerResumeTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task RenamedMeanwhile_ComesBack_UnderTheNameTheCustomerAgreedTo()
+    {
+        var (agent, old, oldAuth) = await StartAsync(PeerCapabilities.ViewerResume);
+        await using var agentHandle = agent;
+        await LoseAsync(old, agent);
+        await ChangeUserAsync("UPDATE AspNetUsers SET DisplayName = 'Sam Married'");
+
+        var (viewer, _) = await ResumeAsync("/ws/viewer", PeerRole.Viewer, oldAuth.ResumeToken);
+        await using var viewerHandle = viewer;
+
+        await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Active); // no question
+        Assert.Equal("Sam Supporter", (await agent.ExpectEventuallyAsync(Frame.BodyOneofCase.ViewerJoined)).ViewerJoined.DisplayName);
+    }
+
+    [Fact]
+    public async Task PasswordChangedMeanwhile_CannotComeBack()
+    {
+        var (agent, old, oldAuth) = await StartAsync(PeerCapabilities.ViewerResume);
+        await using var agentHandle = agent;
+        await LoseAsync(old, agent);
+        await ChangeUserAsync("UPDATE AspNetUsers SET SecurityStamp = 'NEW'");
+
+        await ExpectRefusedAsync("/ws/viewer", PeerRole.Viewer, oldAuth.ResumeToken);
+    }
+
+    [Fact]
+    public async Task PasswordChangedOutsideThisProcess_EndsTheConnectionWithinAMinute()
+    {
+        var (agent, viewer, _) = await StartAsync(PeerCapabilities.ViewerResume);
+        await using var agentHandle = agent;
+        await using var viewerHandle = viewer;
+        await ChangeUserAsync("UPDATE AspNetUsers SET SecurityStamp = 'NEW'"); // as "recover-admin" does
+
+        _time.Advance(SessionHub.ViewerCheckInterval);
+        await Hub.TickAsync(CancellationToken.None);
+
+        await viewer.ExpectErrorAndCloseAsync(ErrorCodes.LoginEnded);
+        await agent.ExpectEventuallyAsync(Frame.BodyOneofCase.ViewerLeft);
+    }
+
+    private async Task ChangeUserAsync(string sql)
+    {
+        await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
+        await db.Database.ExecuteSqlRawAsync(sql);
+    }
+
+    [Fact]
     public async Task SupporterWaitingForTheCustomer_ComesBack_AndMeetsTheAgent()
     {
         var created = (await Sessions.CreateAdHocAsync(_supporterId, null)).Session!;
@@ -304,7 +351,7 @@ public sealed class ViewerResumeTests : IAsyncLifetime, IDisposable
     }
 
     private async Task<string> TicketAsync() =>
-        Assert.IsType<string>(await Sessions.IssueViewerTicketAsync(_sessionId, _supporterId, userIsAdmin: false));
+        Assert.IsType<string>(await Sessions.IssueTicketAsync(_factory, _sessionId, _supporterId, userIsAdmin: false));
 
     private static async Task<Frame?> ReadToTheEndAsync(TestPeer peer)
     {

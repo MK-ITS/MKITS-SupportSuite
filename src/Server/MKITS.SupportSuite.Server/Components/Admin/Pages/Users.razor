@@ -42,6 +42,7 @@
                             <td>@StatusText(user)</td>
                             <td>@(user.LastLoginAt?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? L["Common_Never"])</td>
                             <td class="actions">
+                                <button type="button" class="secondary" @onclick="() => StartEdit(user)">@L["Users_Action_Edit"]</button>
                                 @if (!isSelf)
                                 {
                                     <button type="button" class="secondary" @onclick="() => RunAsync(id => Administration.SetDisabledAsync(_actorId, id, !user.IsDisabled), user.Id)">
@@ -56,12 +57,42 @@
                                     <button type="button" class="secondary" @onclick="() => ResetPasswordAsync(user)">
                                         @L["Users_Action_ResetPassword"]
                                     </button>
+                                    @if (_confirmDelete == user.Id)
+                                    {
+                                        <button type="button" class="danger" @onclick="() => DeleteAsync(user)">@L["Users_Action_DeleteConfirm"]</button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="secondary" @onclick="() => _confirmDelete = user.Id">@L["Users_Action_Delete"]</button>
+                                    }
                                 }
                             </td>
                         </tr>
                     }
                 </tbody>
             </table>
+            @if (_confirmDelete is not null)
+            {
+                <p class="hint" role="status">@L["Users_DeleteHint"]</p>
+            }
+
+            @if (_edit is { } edit)
+            {
+                <h2>@L["Users_Edit", edit.Of]</h2>
+                <EditForm Model="edit" OnSubmit="SaveEditAsync" class="form grid" Context="userEditContext">
+                    <label for="edit-username">@L["Field_UserName"]</label>
+                    <InputText id="edit-username" @bind-Value="edit.UserName" required />
+
+                    <label for="edit-email">@L["Field_Email"]</label>
+                    <InputText id="edit-email" type="email" @bind-Value="edit.Email" required />
+
+                    <label for="edit-displayname">@L["Field_DisplayName"]</label>
+                    <InputText id="edit-displayname" @bind-Value="edit.DisplayName" maxlength="100" required />
+
+                    <button type="submit">@L["Common_Save"]</button>
+                    <button type="button" class="secondary" @onclick="() => _edit = null">@L["Common_Cancel"]</button>
+                </EditForm>
+            }
 
             <h2>@L["Users_Create"]</h2>
             <EditForm Model="_newUser" OnSubmit="CreateAsync" class="form grid" Context="editContext">
@@ -100,6 +131,8 @@
     private IReadOnlyList<string>? _errors;
     private NewUserInput _newUser = new();
     private StepUpPrompt _stepUp = default!;
+    private EditInput? _edit;
+    private Guid? _confirmDelete;
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
@@ -137,6 +170,29 @@
         await ReloadAsync();
     }
 
+    private void StartEdit(UserSummary user)
+    {
+        _confirmDelete = null;
+        _edit = new EditInput { Id = user.Id, Of = user.UserName, UserName = user.UserName, Email = user.Email, DisplayName = user.DisplayName };
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (_edit is { } edit && await RunAsync(id => Administration.EditAsync(_actorId, id, edit.UserName, edit.Email, edit.DisplayName), edit.Id))
+        {
+            _edit = null;
+        }
+    }
+
+    private async Task DeleteAsync(UserSummary user)
+    {
+        _confirmDelete = null;
+        if (await RunAsync(id => Administration.DeleteAsync(_actorId, id), user.Id) && _edit?.Id == user.Id)
+        {
+            _edit = null;
+        }
+    }
+
     private async Task ResetPasswordAsync(UserSummary user)
     {
         if (!await _stepUp.ConfirmAsync())
@@ -156,23 +212,24 @@
         await ReloadAsync();
     }
 
-    private async Task RunAsync(Func<Guid, Task<AdminActionResult>> action, Guid userId)
+    private async Task<bool> RunAsync(Func<Guid, Task<AdminActionResult>> action, Guid userId)
     {
         if (!await _stepUp.ConfirmAsync())
         {
-            return;
+            return false;
         }
 
         var result = await action(userId);
         if (!result.Succeeded)
         {
             ShowErrors(result.Errors);
-            return;
+            return false;
         }
 
         _message = L["Users_Done"];
         _errors = null;
         await ReloadAsync();
+        return true;
     }
 
     private async Task ReloadAsync() => _users = await Administration.ListAsync();
@@ -186,6 +243,20 @@
 
     private string StatusText(UserSummary user) =>
         user.IsDisabled ? L["Users_Status_Disabled"] : user.IsLockedOut ? L["Users_Status_LockedOut"] : L["Users_Status_Active"];
+
+    private sealed class EditInput
+    {
+        public required Guid Id { get; init; }
+
+        /// <summary>The user name before the change (heading).</summary>
+        public required string Of { get; init; }
+
+        public string? UserName { get; set; }
+
+        public string? Email { get; set; }
+
+        public string? DisplayName { get; set; }
+    }
 
     private sealed class NewUserInput
     {

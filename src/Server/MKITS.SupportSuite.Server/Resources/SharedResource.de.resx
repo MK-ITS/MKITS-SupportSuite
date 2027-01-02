@@ -14,6 +14,7 @@
   <data name="Error_Unhandled" xml:space="preserve"><value>Auf dieser Seite ist ein Fehler aufgetreten – Ihre letzte Aktion wurde womöglich nicht gespeichert.</value></data>
   <data name="Error_Reload" xml:space="preserve"><value>Neu laden</value></data>
   <data name="Common_Save" xml:space="preserve"><value>Speichern</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>Abbrechen</value></data>
   <data name="Common_Never" xml:space="preserve"><value>nie</value></data>
   <data name="Common_Yes" xml:space="preserve"><value>Ja</value></data>
   <data name="Common_No" xml:space="preserve"><value>Nein</value></data>
@@ -80,7 +81,7 @@
   <data name="Manage_Profile" xml:space="preserve"><value>Profil</value></data>
   <data name="Manage_Saved" xml:space="preserve"><value>Änderungen gespeichert.</value></data>
   <data name="Manage_ChangePassword" xml:space="preserve"><value>Passwort ändern</value></data>
-  <data name="Manage_PasswordChanged" xml:space="preserve"><value>Passwort geändert.</value></data>
+  <data name="Manage_PasswordChanged" xml:space="preserve"><value>Passwort geändert. Ihre anderen Anmeldungen und Ihre Verbindungen zu laufenden Sitzungen wurden beendet.</value></data>
   <data name="Manage_TwoFactorLink" xml:space="preserve"><value>Zwei-Faktor-Anmeldung verwalten</value></data>
   <data name="AccessDenied_Title" xml:space="preserve"><value>Zugriff verweigert</value></data>
   <data name="AccessDenied_Text" xml:space="preserve"><value>Sie haben keine Berechtigung, diese Seite zu öffnen.</value></data>
@@ -103,8 +104,13 @@
   <data name="Users_Action_MakeUser" xml:space="preserve"><value>Zum User machen</value></data>
   <data name="Users_Action_ResetTwoFactor" xml:space="preserve"><value>2FA zurücksetzen</value></data>
   <data name="Users_Action_ResetPassword" xml:space="preserve"><value>Passwort zurücksetzen</value></data>
+  <data name="Users_Action_Edit" xml:space="preserve"><value>Bearbeiten</value></data>
+  <data name="Users_Action_Delete" xml:space="preserve"><value>Löschen</value></data>
+  <data name="Users_Action_DeleteConfirm" xml:space="preserve"><value>Wirklich löschen?</value></data>
+  <data name="Users_DeleteHint" xml:space="preserve"><value>Löscht das Konto mit seinen Berechtigungen endgültig und entfernt den Benutzer aus laufenden Sitzungen. Unbenutzte Sitzungscodes werden ungültig. Sitzungen, Aufzeichnungen und das Audit-Log bleiben bis zum Ende ihrer Aufbewahrungsfrist erhalten. Kommt der Benutzer vielleicht zurück, deaktivieren Sie das Konto stattdessen.</value></data>
+  <data name="Users_Edit" xml:space="preserve"><value>Benutzer {0} bearbeiten</value></data>
   <data name="Admin_Error_Self" xml:space="preserve"><value>Diese Aktion ist für das eigene Konto nicht möglich.</value></data>
-  <data name="Admin_Error_LastAdmin" xml:space="preserve"><value>Der letzte aktive Administrator kann nicht deaktiviert oder herabgestuft werden.</value></data>
+  <data name="Admin_Error_LastAdmin" xml:space="preserve"><value>Das ist der letzte aktive Admin: Das Konto kann nicht deaktiviert, gelöscht oder zum User gemacht werden.</value></data>
   <data name="Admin_Error_NotFound" xml:space="preserve"><value>Benutzer nicht gefunden.</value></data>
   <data name="Admin_Error_InvalidRole" xml:space="preserve"><value>Ungültige Rolle.</value></data>
   <data name="Identity_DefaultError" xml:space="preserve"><value>Ein unbekannter Fehler ist aufgetreten.</value></data>
@@ -162,6 +168,7 @@
   <data name="Audit_Filter_All" xml:space="preserve"><value>Alle</value></data>
   <data name="Audit_Filter_Text" xml:space="preserve"><value>Suche</value></data>
   <data name="Audit_Filter_Placeholder" xml:space="preserve"><value>Name, IP, ID …</value></data>
+  <data name="Audit_DeletedUser" xml:space="preserve"><value>{0} (gelöscht)</value></data>
   <data name="Audit_Verify" xml:space="preserve"><value>Integrität prüfen</value></data>
   <data name="Audit_Export" xml:space="preserve"><value>Als CSV exportieren</value></data>
   <data name="Audit_Verify_Ok" xml:space="preserve"><value>Integrität bestätigt: {0} Einträge, Hash-Kette unversehrt.</value></data>
@@ -196,6 +203,7 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Nav_Sessions" xml:space="preserve"><value>Sitzungen</value></data>
   <data name="Home_StartSupport" xml:space="preserve"><value>Support-Sitzung starten</value></data>
   <data name="Sessions_Title" xml:space="preserve"><value>Support-Sitzungen</value></data>
+  <data name="Sessions_DeletedUser" xml:space="preserve"><value>(gelöschter Benutzer)</value></data>
   <data name="Sessions_Intro" xml:space="preserve"><value>Erstellen Sie einen Sitzungscode und geben Sie ihn Ihrem Kunden, z. B. am Telefon. Der Kunde gibt ihn auf der Startseite dieses Servers ein und lädt den Support-Client herunter.</value></data>
   <data name="Sessions_Create" xml:space="preserve"><value>Neue Ad-hoc-Sitzung</value></data>
   <data name="Sessions_Field_Label" xml:space="preserve"><value>Notiz</value></data>
@@ -337,6 +345,7 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Viewer_Error_DEVICE_SIGNATURE_INVALID" xml:space="preserve"><value>Das Gerät konnte seine Identität nicht nachweisen. Die Verbindung wurde nicht aufgebaut.</value></data>
   <data name="Viewer_Error_NOT_AUTHORIZED" xml:space="preserve"><value>Nicht berechtigt.</value></data>
   <data name="Viewer_Error_ACCESS_REVOKED" xml:space="preserve"><value>Ein Administrator hat Ihren Zugriff auf diese Sitzung entzogen.</value></data>
+  <data name="Viewer_Error_LOGIN_ENDED" xml:space="preserve"><value>Ihre Anmeldung ist beendet: Sie haben sich abgemeldet, oder Ihr Passwort, Ihre Rolle oder Ihre Zwei-Faktor-Anmeldung wurde geändert. Melden Sie sich an und öffnen Sie die Sitzung erneut.</value></data>
   <data name="Viewer_Error_PROTOCOL_MISMATCH" xml:space="preserve"><value>Diese Seite passt nicht zum Server (er wurde inzwischen aktualisiert). Bitte laden Sie die Seite neu.</value></data>
   <data name="Viewer_Error_MESSAGE_TOO_LARGE" xml:space="preserve"><value>Der Server hat eine zu große Nachricht abgelehnt und die Verbindung getrennt. Bitte laden Sie die Seite neu.</value></data>
   <data name="Viewer_Error_INTERNAL" xml:space="preserve"><value>Auf dem Server ist ein interner Fehler aufgetreten. Bitte laden Sie die Seite neu; tritt er erneut auf, steht im Server-Log mehr dazu.</value></data>

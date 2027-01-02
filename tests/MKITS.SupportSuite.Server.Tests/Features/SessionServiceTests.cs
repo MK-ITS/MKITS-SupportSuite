@@ -383,12 +383,54 @@ public sealed class SessionServiceTests : IDisposable
     {
         var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
 
-        Assert.Null(await _service.IssueViewerTicketAsync(created.SessionId, _otherSupporter, userIsAdmin: false));
-        var ticket = await _service.IssueViewerTicketAsync(created.SessionId, _supporter, userIsAdmin: false);
+        Assert.Null(await _service.IssueTicketAsync(_database, created.SessionId, _otherSupporter, userIsAdmin: false));
+        var ticket = await _service.IssueTicketAsync(_database, created.SessionId, _supporter, userIsAdmin: false);
 
         Assert.NotNull(ticket);
-        Assert.Equal(new ViewerTicketGrant(created.SessionId, _supporter), _tickets.Redeem(ticket));
+        var grant = Assert.IsType<ViewerTicketGrant>(_tickets.Redeem(ticket));
+        Assert.Equal(new ViewerTicketGrant(created.SessionId, _supporter, Login: grant.Login), grant);
+        Assert.True(await _service.IsLoginCurrentAsync(_supporter, grant.Login)); // bound to the logins of now
+        Assert.False(await _service.IsLoginCurrentAsync(_otherSupporter, grant.Login));
+        Assert.False(await _service.IsLoginCurrentAsync(_supporter, null));
         Assert.Null(_tickets.Redeem(ticket));
+    }
+
+    [Fact]
+    public async Task Redeem_OwnerDisabled_IsRefused_AndTheCodeIsNotUsedUp()
+    {
+        var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
+        await SetDisabledAsync(true);
+
+        var refused = await _service.RedeemCodeAsync(created.Code, new AgentInfo("PC-1", null));
+        await SetDisabledAsync(false);
+        var accepted = await _service.RedeemCodeAsync(created.Code, new AgentInfo("PC-1", null));
+
+        Assert.Equal(ErrorCodes.CodeInvalid, refused.ErrorCode);
+        Assert.Equal(created.SessionId, accepted.SessionId);
+
+        async Task SetDisabledAsync(bool disabled)
+        {
+            await using var db = _database.CreateDbContext();
+            await db.Users.Where(u => u.Id == _supporter).ExecuteUpdateAsync(update => update.SetProperty(u => u.IsDisabled, disabled));
+        }
+    }
+
+    [Fact]
+    public async Task List_OwnerDeleted_KeepsTheSession()
+    {
+        var older = (await _service.CreateAdHocAsync(_otherSupporter, "older")).Session!;
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var newer = (await _service.CreateAdHocAsync(_supporter, "newer")).Session!;
+        await using (var db = _database.CreateDbContext())
+        {
+            await db.Users.Where(u => u.Id == _otherSupporter).ExecuteDeleteAsync();
+        }
+
+        var all = await _service.ListAsync(null, includeEnded: true);
+
+        Assert.Equal([newer.SessionId, older.SessionId], all.Select(s => s.Id));
+        Assert.Equal("Alice Supporter", all[0].OwnerDisplayName);
+        Assert.Null(all[1].OwnerDisplayName);
     }
 
     [Fact]
@@ -447,7 +489,7 @@ public sealed class SessionServiceTests : IDisposable
     public async Task ViewerTicket_Expires()
     {
         var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
-        var ticket = await _service.IssueViewerTicketAsync(created.SessionId, _supporter, userIsAdmin: false);
+        var ticket = await _service.IssueTicketAsync(_database, created.SessionId, _supporter, userIsAdmin: false);
 
         _time.Advance(_options.ViewerTicketLifetime);
 
@@ -474,7 +516,7 @@ public sealed class SessionServiceTests : IDisposable
         var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
         await _service.EndAsync(created.SessionId, _supporter, actorIsAdmin: false);
 
-        Assert.Null(await _service.IssueViewerTicketAsync(created.SessionId, _supporter, userIsAdmin: true));
+        Assert.Null(await _service.IssueTicketAsync(_database, created.SessionId, _supporter, userIsAdmin: true));
     }
 
     [Fact]

@@ -5,7 +5,9 @@ using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using MKITS.SupportSuite.Common.Text;
 using MKITS.SupportSuite.Server.Features.Audit;
+using MKITS.SupportSuite.Server.Features.Sessions;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
 using MKITS.SupportSuite.Server.Infrastructure.Localization;
 
@@ -33,7 +35,8 @@ public sealed record AdminActionResult(bool Succeeded, IReadOnlyList<string> Err
 
 /// <summary>
 /// User management for Admins. Every action is audited; Admins cannot lock themselves out
-/// (no self-disable/-demotion, the last active Admin is protected).
+/// (no self-disable/-demotion/-deletion, the last active Admin is protected). Whatever ends the user's logins also ends
+/// their connections to live sessions (<see cref="LoginReference"/>).
 /// <para>
 /// Every action works in a service scope of its own. The admin page's scope lives as long as the page is open, and the
 /// user manager of such a scope keeps returning the users as it first loaded them: the last-Admin rule was checked
@@ -42,18 +45,26 @@ public sealed record AdminActionResult(bool Succeeded, IReadOnlyList<string> Err
 /// </summary>
 /// <remarks>Error values are resource keys (prefix <c>Admin_Error_</c>) or already localized Identity error texts.</remarks>
 public sealed class UserAdministration(
-    IServiceScopeFactory scopeFactory, IAuditLog auditLog, ClientConnectionInfo client, TimeProvider timeProvider, AccessChanges accessChanges)
+    IServiceScopeFactory scopeFactory, IAuditLog auditLog, ClientConnectionInfo client, TimeProvider timeProvider, AccessChanges accessChanges,
+    SessionService sessions)
 {
     public const string ErrorSelf = "Admin_Error_Self";
     public const string ErrorLastAdmin = "Admin_Error_LastAdmin";
     public const string ErrorNotFound = "Admin_Error_NotFound";
     public const string ErrorInvalidRole = "Admin_Error_InvalidRole";
+    public const string ErrorRequired = "Setup_Error_Required";
+
+    /// <summary>Longest display name (also the column's length).</summary>
+    public const int MaxDisplayNameLength = 100;
+
+    /// <summary>Detail of <see cref="AuditEventTypes.UserDeleted"/>; the audit log page reads the name from it.</summary>
+    internal const string UserNameDetail = "userName";
 
     private const string PasswordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
     private const int GeneratedPasswordLength = 20;
 
     /// <summary>
-    /// Serializes the changes the last-Admin rule depends on (disable, role). Without it, two Admins disabling or demoting
+    /// Serializes the changes the last-Admin rule depends on (disable, role, delete). Without it, two Admins disabling or demoting
     /// each other at the same moment would both pass the check and leave no Admin; the server is a single instance.
     /// </summary>
     private static readonly SemaphoreSlim AdminChanges = new(1, 1);
@@ -90,7 +101,7 @@ public sealed class UserAdministration(
             Id = Guid.CreateVersion7(),
             UserName = userName.Trim(),
             Email = email.Trim(),
-            DisplayName = string.IsNullOrWhiteSpace(displayName) ? userName.Trim() : displayName.Trim(),
+            DisplayName = CleanDisplayName(displayName) ?? CleanDisplayName(userName) ?? string.Empty,
             UiCulture = CultureCookie.IsSupported(uiCulture) ? uiCulture : null,
             CreatedAt = timeProvider.GetUtcNow(),
         };
@@ -117,6 +128,112 @@ public sealed class UserAdministration(
 
         await AuditAsync(AuditEventTypes.UserCreated, actorId, user.Id, ("role", role)).ConfigureAwait(false);
         return AdminActionResult.Ok(password);
+    }
+
+    /// <summary>
+    /// Changes a user's names and e-mail address; the user stays logged in. In sessions they are in, the customer keeps
+    /// seeing the name that was shown when asked for consent.
+    /// </summary>
+    public async Task<AdminActionResult> EditAsync(Guid actorId, Guid userId, string? userName, string? email, string? displayName)
+    {
+        if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrWhiteSpace(email) || CleanDisplayName(displayName) is not { } newDisplayName)
+        {
+            return AdminActionResult.Fail(ErrorRequired);
+        }
+
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var userManager = UsersOf(scope);
+        var user = await userManager.FindByIdAsync(userId.ToString()).ConfigureAwait(false);
+        if (user is null)
+        {
+            return AdminActionResult.Fail(ErrorNotFound);
+        }
+
+        var changes = new List<(string Key, string? Value)>();
+        if (user.UserName != userName.Trim())
+        {
+            changes.Add(("previousUserName", user.UserName));
+            user.UserName = userName.Trim();
+            changes.Add(("userName", user.UserName));
+        }
+
+        if (user.DisplayName != newDisplayName)
+        {
+            changes.Add(("previousDisplayName", user.DisplayName));
+            user.DisplayName = newDisplayName;
+            changes.Add(("displayName", user.DisplayName));
+        }
+
+        if (user.Email != email.Trim())
+        {
+            user.Email = email.Trim();
+            changes.Add(("email", "changed"));
+        }
+
+        if (changes.Count == 0)
+        {
+            return AdminActionResult.Ok();
+        }
+
+        // UpdateAsync validates all three (unique, allowed characters) and keeps the security stamp, unlike SetUserNameAsync
+        // and SetEmailAsync: a corrected typo must not log the user out or end their sessions.
+        var result = await userManager.UpdateAsync(user).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            return FromIdentity(result);
+        }
+
+        await AuditAsync(AuditEventTypes.UserChanged, actorId, userId, [.. changes]).ConfigureAwait(false);
+        return AdminActionResult.Ok();
+    }
+
+    /// <summary>
+    /// Deletes a user with their login, second factor and permissions. Sessions, recordings and audit entries stay until
+    /// their retention ends; the audit entry of the deletion keeps the user name, so they can still be told apart.
+    /// </summary>
+    public async Task<AdminActionResult> DeleteAsync(Guid actorId, Guid userId)
+    {
+        if (actorId == userId)
+        {
+            return AdminActionResult.Fail(ErrorSelf);
+        }
+
+        await AdminChanges.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await DeleteCoreAsync(actorId, userId).ConfigureAwait(false);
+        }
+        finally
+        {
+            AdminChanges.Release();
+        }
+    }
+
+    private async Task<AdminActionResult> DeleteCoreAsync(Guid actorId, Guid userId)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var userManager = UsersOf(scope);
+        var user = await userManager.FindByIdAsync(userId.ToString()).ConfigureAwait(false);
+        if (user is null)
+        {
+            return AdminActionResult.Fail(ErrorNotFound);
+        }
+
+        if (await IsLastActiveAdminAsync(userManager, user).ConfigureAwait(false))
+        {
+            return AdminActionResult.Fail(ErrorLastAdmin);
+        }
+
+        var result = await userManager.DeleteAsync(user).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            return FromIdentity(result);
+        }
+
+        accessChanges.Notify(); // out of live sessions
+        await sessions.RevokeUnusedCodesAsync(userId, actorId).ConfigureAwait(false); // before the audit write, which may fail
+        await AuditAsync(AuditEventTypes.UserDeleted, actorId, userId, (UserNameDetail, user.UserName)).ConfigureAwait(false);
+        return AdminActionResult.Ok();
     }
 
     public async Task<AdminActionResult> SetDisabledAsync(Guid actorId, Guid userId, bool disabled)
@@ -152,17 +269,21 @@ public sealed class UserAdministration(
             return AdminActionResult.Fail(ErrorLastAdmin);
         }
 
+        // Stored together with the new security stamp, which invalidates cookies, interactive circuits and viewers.
         user.IsDisabled = disabled;
-        var result = await userManager.UpdateAsync(user).ConfigureAwait(false);
+        var result = await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
         if (!result.Succeeded)
         {
             return FromIdentity(result);
         }
 
-        // Removes the user from live sessions (right after the commit, not after the audit write, which may fail) and
-        // invalidates cookies and interactive circuits.
+        // Removes the user from live sessions: right after the commit, not after the audit write, which may fail.
         accessChanges.Notify();
-        await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
+        if (disabled)
+        {
+            await sessions.RevokeUnusedCodesAsync(userId, actorId).ConfigureAwait(false);
+        }
+
         await AuditAsync(disabled ? AuditEventTypes.UserDisabled : AuditEventTypes.UserChanged, actorId, userId, ("disabled", disabled ? "true" : "false")).ConfigureAwait(false);
         return AdminActionResult.Ok();
     }
@@ -205,7 +326,8 @@ public sealed class UserAdministration(
             return AdminActionResult.Fail(ErrorLastAdmin);
         }
 
-        // The new role first: if that fails, the user keeps the old one instead of ending up with none.
+        // All or nothing: never without any role, and never a new role while the logins (and viewers) of the old one last.
+        await using var transaction = await BeginAsync(scope).ConfigureAwait(false);
         var currentRoles = await userManager.GetRolesAsync(user).ConfigureAwait(false);
         if (!currentRoles.Contains(role))
         {
@@ -218,13 +340,18 @@ public sealed class UserAdministration(
 
         var others = currentRoles.Where(r => r != role).ToList();
         var result = others.Count == 0 ? IdentityResult.Success : await userManager.RemoveFromRolesAsync(user, others).ConfigureAwait(false);
-        accessChanges.Notify(); // a former Admin keeps only what the groups grant – also if removing failed halfway
+        if (result.Succeeded)
+        {
+            result = await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
+        }
+
         if (!result.Succeeded)
         {
             return FromIdentity(result);
         }
 
-        await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
+        await transaction.CommitAsync().ConfigureAwait(false);
+        accessChanges.Notify(); // the logins of the old role ended; a former Admin keeps only what the groups grant
         await AuditAsync(AuditEventTypes.UserChanged, actorId, userId, ("role", role)).ConfigureAwait(false);
         return AdminActionResult.Ok();
     }
@@ -264,6 +391,7 @@ public sealed class UserAdministration(
         }
 
         await transaction.CommitAsync().ConfigureAwait(false);
+        accessChanges.Notify();
         await AuditAsync(AuditEventTypes.UserChanged, actorId, userId, ("twoFactor", "reset")).ConfigureAwait(false);
         return AdminActionResult.Ok();
     }
@@ -292,11 +420,15 @@ public sealed class UserAdministration(
             return FromIdentity(result);
         }
 
+        accessChanges.Notify(); // whoever used the old password is out of live sessions as well
         await userManager.SetLockoutEndDateAsync(user, null).ConfigureAwait(false);
         await userManager.ResetAccessFailedCountAsync(user).ConfigureAwait(false);
         await AuditAsync(AuditEventTypes.UserChanged, actorId, userId, ("password", "reset")).ConfigureAwait(false);
         return AdminActionResult.Ok(password);
     }
+
+    /// <summary>A display name as it is stored: customers see it when asked for consent. <c>null</c> if nothing is left.</summary>
+    internal static string? CleanDisplayName(string? displayName) => DisplayText.Clean(displayName, MaxDisplayNameLength);
 
     internal static string GeneratePassword() => RandomNumberGenerator.GetString(PasswordAlphabet, GeneratedPasswordLength);
 

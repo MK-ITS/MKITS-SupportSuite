@@ -6,11 +6,16 @@ using System.Security.Cryptography;
 using System.Text;
 using MKITS.SupportSuite.Common.Timing;
 using MKITS.SupportSuite.Server.Features.Devices;
+using MKITS.SupportSuite.Server.Features.Identity;
 
 namespace MKITS.SupportSuite.Server.Features.Sessions;
 
-/// <summary>What a redeemed viewer ticket grants: joining one session as one user with the given permissions.</summary>
-public sealed record ViewerTicketGrant(Guid SessionId, Guid UserId, DevicePermissions Permissions = DevicePermissions.All);
+/// <summary>
+/// What a redeemed viewer ticket grants: joining one session as one user with the given permissions, as long as the login
+/// it was issued to lasts. Without a login the relay refuses it.
+/// </summary>
+public sealed record ViewerTicketGrant(
+    Guid SessionId, Guid UserId, DevicePermissions Permissions = DevicePermissions.All, LoginReference? Login = null);
 
 /// <summary>
 /// One-time, short-lived tickets for the viewer WebSocket (docs/protocol.md §3). The web session (cookie) never
@@ -33,7 +38,7 @@ public sealed class ViewerTicketStore(TimeProvider timeProvider)
     public int Count => _tickets.Count;
 
     /// <summary>Creates a ticket (256 random bits, base64url).</summary>
-    public string Issue(Guid sessionId, Guid userId, TimeSpan lifetime, DevicePermissions permissions = DevicePermissions.All)
+    public string Issue(Guid sessionId, Guid userId, TimeSpan lifetime, DevicePermissions permissions = DevicePermissions.All, LoginReference? login = null)
     {
         var now = timeProvider.GetSteadyTime();
         if (_tickets.Count >= MaxTickets)
@@ -54,7 +59,7 @@ public sealed class ViewerTicketStore(TimeProvider timeProvider)
         }
 
         var ticket = Base64Url(RandomNumberGenerator.GetBytes(32));
-        _tickets[Hash(ticket)] = new Entry(new ViewerTicketGrant(sessionId, userId, permissions), now + lifetime);
+        _tickets[Hash(ticket)] = new Entry(new ViewerTicketGrant(sessionId, userId, permissions, login), now + lifetime);
         return ticket;
     }
 

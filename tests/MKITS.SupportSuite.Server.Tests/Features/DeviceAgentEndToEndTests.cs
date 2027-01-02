@@ -153,7 +153,7 @@ public sealed class DeviceAgentEndToEndTests : IAsyncLifetime, IDisposable
         await ui.WaitForStatusAsync(AgentStatus.WaitingForSupporter);
         Assert.Equal(ConsentPolicy.Ask, Assert.Single(ui.Policies));
 
-        var ticket = await Sessions.IssueViewerTicketAsync(sessionId!.Value, _supporterId, userIsAdmin: false);
+        var ticket = await Sessions.IssueTicketAsync(_factory, sessionId!.Value, _supporterId, userIsAdmin: false);
         var (viewer, viewerAuth) = await TestPeer.ConnectViewerAsync(_factory.Server, ticket!);
         await using var viewerHandle = viewer;
         await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Active);
@@ -213,7 +213,7 @@ public sealed class DeviceAgentEndToEndTests : IAsyncLifetime, IDisposable
         var (sessionId, error) = await _factory.Services.GetRequiredService<DeviceSessionLauncher>().OpenAsync(_supporterId, isAdmin: false, agent.DeviceId!.Value);
         Assert.Null(error);
         await ui.WaitForStatusAsync(AgentStatus.WaitingForSupporter);
-        var ticket = await Sessions.IssueViewerTicketAsync(sessionId!.Value, _supporterId, userIsAdmin: false);
+        var ticket = await Sessions.IssueTicketAsync(_factory, sessionId!.Value, _supporterId, userIsAdmin: false);
         var (viewer, _) = await TestPeer.ConnectViewerAsync(_factory.Server, ticket!);
         await using var viewerHandle = viewer;
         await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Active);

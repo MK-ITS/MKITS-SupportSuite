@@ -56,6 +56,7 @@ public sealed partial class SessionHub : IDisposable
     /// </summary>
     internal static readonly TimeSpan MaxViewerResumePeriod = TimeSpan.FromMinutes(5);
     internal static readonly TimeSpan PresenceInterval = TimeSpan.FromMinutes(15);
+    internal static readonly TimeSpan ViewerCheckInterval = TimeSpan.FromMinutes(1);
 
     private readonly ConcurrentDictionary<Guid, LiveSession> _sessions = new();
     private volatile bool _stopping;
@@ -75,20 +76,24 @@ public sealed partial class SessionHub : IDisposable
     private readonly IAuditLog _auditLog;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<SessionHub> _logger;
+    private readonly RevokedLogins _revokedLogins;
     private readonly AccessChanges? _accessChanges;
 
     /// <summary>Checks after an Admin's change that failed (database): done again by <see cref="TickAsync"/>.</summary>
     private readonly ConcurrentDictionary<Guid, byte> _devicesToReevaluate = new();
     private volatile bool _recheckViewers;
+    private DateTimeOffset _viewersRechecked;
     private DateTimeOffset _presenceRecorded;
 
     public SessionHub(
         SessionService sessionService, DeviceService deviceService, IOptionsMonitor<SessionOptions> options, IAuditLog auditLog,
         TimeProvider timeProvider, ILogger<SessionHub> logger, RecordingKeyStore recordingKeys, RecordingStore recordings,
+        RevokedLogins revokedLogins,
         MkitsMetrics? metrics = null, AccessChanges? accessChanges = null)
     {
         _recordingKeys = recordingKeys;
         _recordings = recordings;
+        _revokedLogins = revokedLogins;
         _sessionService = sessionService;
         _deviceService = deviceService;
         _options = options;
@@ -369,9 +374,15 @@ public sealed partial class SessionHub : IDisposable
 
         var facts = await _sessionService.GetFactsAsync(grant.SessionId, cancellationToken).ConfigureAwait(false);
         var displayName = await _sessionService.GetActiveUserDisplayNameAsync(grant.UserId, cancellationToken).ConfigureAwait(false);
-        if (facts is null || facts.Status == SessionStatus.Ended || displayName is null)
+        if (facts is null || facts.Status == SessionStatus.Ended)
         {
             viewer.Send(ErrorFrame(ErrorCodes.SessionEnded, "session ended"));
+            return false;
+        }
+
+        if (displayName is null)
+        {
+            viewer.Send(ErrorFrame(ErrorCodes.AccessRevoked, "access withdrawn")); // disabled or deleted since the ticket
             return false;
         }
 
@@ -409,14 +420,13 @@ public sealed partial class SessionHub : IDisposable
             // The ticket holds the permissions of the moment it was issued (and the role from the cookie). Checked again
             // here, inside the gate: an access change committed before this check is seen; one committed after it is
             // followed by a recheck that waits for the gate and then finds this viewer (RecheckViewersAsync).
-            var current = await _sessionService.GetViewerPermissionsAsync(grant.SessionId, grant.UserId, cancellationToken).ConfigureAwait(false);
-            if ((current & grant.Permissions) != grant.Permissions)
+            if (await RefusalAsync(grant.SessionId, grant.UserId, grant.Permissions, grant.Login, cancellationToken).ConfigureAwait(false) is { } refusal)
             {
-                viewer.Send(ErrorFrame(ErrorCodes.AccessRevoked, "access withdrawn"));
+                viewer.Send(ErrorFrame(refusal, RefusalText(refusal)));
                 return false;
             }
 
-            var peer = new ViewerPeer(viewer, grant.UserId, displayName, grant.Permissions);
+            var peer = new ViewerPeer(viewer, grant.UserId, displayName, grant.Permissions) { Login = grant.Login };
             live.Viewers[viewer.Id] = peer;
             _sessionByPeer[viewer.Id] = live;
 
@@ -472,13 +482,12 @@ public sealed partial class SessionHub : IDisposable
                 return ViewerResumeResult.UnknownToken;
             }
 
-            // An Admin may have disabled the user or taken a permission since. What the customer was shown (the name) and
-            // agreed to must still be true as well.
-            var displayName = await _sessionService.GetActiveUserDisplayNameAsync(before.UserId, cancellationToken).ConfigureAwait(false);
-            var current = await _sessionService.GetViewerPermissionsAsync(live.Id, before.UserId, cancellationToken).ConfigureAwait(false);
+            // An Admin may have disabled the user or taken a permission since, or the login ended. A supporter who was renamed
+            // meanwhile comes back under the name the customer was shown and agreed to.
             var others = live.Viewers.Count - (stale is null ? 0 : 1);
-            if (displayName != before.DisplayName || (current & before.Permissions) != before.Permissions || others >= MaxViewersPerSession
-                || (departed is not null && _timeProvider.GetSteadyTime() - departed.LeftAt > ViewerResumePeriod()))
+            if (others >= MaxViewersPerSession
+                || (departed is not null && _timeProvider.GetSteadyTime() - departed.LeftAt > ViewerResumePeriod())
+                || await RefusalAsync(live.Id, before.UserId, before.Permissions, before.Login, cancellationToken).ConfigureAwait(false) is not null)
             {
                 return ViewerResumeResult.Unavailable;
             }
@@ -499,6 +508,7 @@ public sealed partial class SessionHub : IDisposable
             var keepsConsent = before.Consent == ViewerConsent.Granted && live.AgentKeepsConsent;
             var peer = new ViewerPeer(viewer, before.UserId, before.DisplayName, before.Permissions)
             {
+                Login = before.Login,
                 Token = ResumeToken.Create(presented: token),
                 PreviousIds = [.. before.PreviousIds.Append(before.Connection.Id).TakeLast(MaxPreviousIds)],
                 Consent = keepsConsent ? ViewerConsent.Granted : ViewerConsent.NotAsked,
@@ -875,8 +885,11 @@ public sealed partial class SessionHub : IDisposable
             await ReevaluateDeviceAsync(deviceId).ConfigureAwait(false);
         }
 
-        if (_recheckViewers)
+        // Once a minute in any case, like the cookies: "recover-admin" changes a password from outside this process.
+        var now = _timeProvider.GetSteadyTime();
+        if (_recheckViewers || now - _viewersRechecked >= ViewerCheckInterval)
         {
+            _viewersRechecked = now;
             _recheckViewers = false;
             await RecheckViewersAsync().ConfigureAwait(false);
         }
@@ -1443,12 +1456,13 @@ public sealed partial class SessionHub : IDisposable
         }
     }
 
-    /// <summary>An Admin disabled a user, took the Admin role or changed a group permission (<see cref="AccessChanges"/>).</summary>
+    /// <summary>An Admin disabled a user, took the Admin role or changed a group permission, or a login ended (<see cref="AccessChanges"/>).</summary>
     private void OnAccessChanged(object? sender, EventArgs e) => _ = RecheckViewersAsync();
 
     /// <summary>
     /// Checks every connected supporter's permissions again and removes those who lost any of what they joined with
-    /// (disabled, no longer Admin, group permission reduced). They may join again with what is left. A viewer's
+    /// (disabled, no longer Admin, group permission reduced), and those whose login ended (logged out, password or second
+    /// factor changed – often because someone else got hold of it). They may join again with what is left. A viewer's
     /// permissions are otherwise fixed when it joins, so without this a disabled supporter stayed in the session.
     /// </summary>
     internal async Task RecheckViewersAsync()
@@ -1470,10 +1484,9 @@ public sealed partial class SessionHub : IDisposable
 
                 foreach (var viewer in viewers)
                 {
-                    var now = await _sessionService.GetViewerPermissionsAsync(live.Id, viewer.UserId).ConfigureAwait(false);
-                    if ((now & viewer.Permissions) != viewer.Permissions)
+                    if (await RefusalAsync(live.Id, viewer.UserId, viewer.Permissions, viewer.Login, CancellationToken.None).ConfigureAwait(false) is { } refusal)
                     {
-                        await RevokeViewerAsync(live, viewer).ConfigureAwait(false);
+                        await RevokeViewerAsync(live, viewer, refusal).ConfigureAwait(false);
                     }
                 }
             }
@@ -1489,8 +1502,32 @@ public sealed partial class SessionHub : IDisposable
         }
     }
 
-    /// <summary>Removes a supporter whose access was withdrawn; the session goes on (waits for a viewer if it was the last).</summary>
-    private async Task RevokeViewerAsync(LiveSession live, ViewerPeer viewer)
+    /// <summary>
+    /// Why a supporter may not (or no longer) take part, as an error code: a needed permission is missing, or the login they
+    /// came with ended. <c>null</c> if they may.
+    /// </summary>
+    private async Task<string?> RefusalAsync(
+        Guid sessionId, Guid userId, DevicePermissions needed, LoginReference? login, CancellationToken cancellationToken)
+    {
+        var current = await _sessionService.GetViewerPermissionsAsync(sessionId, userId, cancellationToken).ConfigureAwait(false);
+        if ((current & needed) != needed)
+        {
+            return ErrorCodes.AccessRevoked;
+        }
+
+        return !_revokedLogins.IsRevoked(login?.LoginId)
+            && await _sessionService.IsLoginCurrentAsync(userId, login, cancellationToken).ConfigureAwait(false)
+                ? null
+                : ErrorCodes.LoginEnded;
+    }
+
+    private static string RefusalText(string refusal) => refusal == ErrorCodes.LoginEnded ? "login ended" : "access withdrawn";
+
+    /// <summary>
+    /// Removes a supporter whose access was withdrawn or whose login ended; the session goes on (waits for a viewer if it was
+    /// the last).
+    /// </summary>
+    private async Task RevokeViewerAsync(LiveSession live, ViewerPeer viewer, string refusal)
     {
         await live.Gate.WaitAsync().ConfigureAwait(false);
         try
@@ -1504,7 +1541,7 @@ public sealed partial class SessionHub : IDisposable
             live.Viewers.Remove(viewer.Connection.Id);
             _sessionByPeer.TryRemove(viewer.Connection.Id, out _);
             live.RefreshGrantedViewers();
-            viewer.Connection.Send(ErrorFrame(ErrorCodes.AccessRevoked, "access withdrawn"));
+            viewer.Connection.Send(ErrorFrame(refusal, RefusalText(refusal)));
             viewer.Connection.Complete();
             live.Agent?.Send(ViewerLeftFrame(live, viewer));
             AnnounceParticipantsLocked(live);
@@ -1517,7 +1554,7 @@ public sealed partial class SessionHub : IDisposable
             await _auditLog.WriteAsync(new AuditEntry(
                 AuditEventTypes.SessionViewerLeft, AuditActorType.System, Ip: viewer.Connection.RemoteAddress?.ToString(),
                 TargetType: "session", TargetId: live.WireId,
-                Details: new Dictionary<string, string?> { ["user"] = viewer.UserId.ToString(), ["reason"] = "access_revoked" }),
+                Details: new Dictionary<string, string?> { ["user"] = viewer.UserId.ToString(), ["reason"] = refusal == ErrorCodes.LoginEnded ? "login_ended" : "access_revoked" }),
                 CancellationToken.None).ConfigureAwait(false);
         }
         finally

@@ -278,7 +278,7 @@ public sealed class NativeViewerEndToEndTests : IAsyncLifetime, IDisposable
 
     private async Task<ViewerLaunchLink> LinkAsync(Guid sessionId, byte[]? deviceKey = null)
     {
-        var ticket = await Sessions.IssueViewerTicketAsync(sessionId, _supporterId, userIsAdmin: false);
+        var ticket = await Sessions.IssueTicketAsync(_factory, sessionId, _supporterId, userIsAdmin: false);
         return ViewerLaunchLink.Create(PublicServer, sessionId, Assert.IsType<string>(ticket), deviceKey);
     }
 

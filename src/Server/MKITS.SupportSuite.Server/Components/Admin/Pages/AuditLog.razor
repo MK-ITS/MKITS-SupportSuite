@@ -98,7 +98,7 @@
 
     private async Task LoadAsync(int page)
     {
-        _names = await Reader.NamesAsync();
+        _names = await Reader.NamesAsync(name => L["Audit_DeletedUser", name].Value);
         _page = await Reader.QueryAsync(new AuditQuery(_type, _text, page));
     }
 

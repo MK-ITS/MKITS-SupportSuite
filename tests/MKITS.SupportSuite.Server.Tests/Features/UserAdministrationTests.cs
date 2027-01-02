@@ -3,8 +3,11 @@
 
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.Identity;
+using MKITS.SupportSuite.Server.Features.Sessions;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
 
 namespace MKITS.SupportSuite.Server.Tests.Features;
@@ -50,6 +53,7 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
     [InlineData("disabled")]
     [InlineData("demoted")]
     [InlineData("password")]
+    [InlineData("twoFactorSetUp")]
     public async Task UserAccess_OfAnOpenPage_EndsWhenTheAccountChanges(string change)
     {
         var reader = _factory.Services.GetRequiredService<UserAccessReader>();
@@ -64,7 +68,8 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
         {
             "disabled" => await _admin.SetDisabledAsync(_adminId, anna.Id, true),
             "demoted" => await _admin.SetRoleAsync(_adminId, anna.Id, Roles.User),
-            _ => await _admin.ResetPasswordAsync(_adminId, anna.Id),
+            "password" => await _admin.ResetPasswordAsync(_adminId, anna.Id),
+            _ => (await _users.SetTwoFactorEnabledAsync(anna, true)).Succeeded ? AdminActionResult.Ok() : AdminActionResult.Fail(), // as on the user's own page
         };
 
         Assert.Equal(new UserAccess(anna.Id, IsSupporter: true, IsAdmin: false), withoutTwoFactor); // Admins need 2FA
@@ -113,10 +118,11 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
         Assert.Equal(new[] { UserAdministration.ErrorSelf }, (await _admin.SetRoleAsync(_adminId, _adminId, Roles.User)).Errors);
         Assert.Equal(new[] { UserAdministration.ErrorSelf }, (await _admin.ResetTwoFactorAsync(_adminId, _adminId)).Errors);
         Assert.Equal(new[] { UserAdministration.ErrorSelf }, (await _admin.ResetPasswordAsync(_adminId, _adminId)).Errors);
+        Assert.Equal(new[] { UserAdministration.ErrorSelf }, (await _admin.DeleteAsync(_adminId, _adminId)).Errors);
     }
 
     [Fact]
-    public async Task LastActiveAdmin_CannotBeDemotedOrDisabled_ByAnotherAdmin()
+    public async Task LastActiveAdmin_CannotBeDemotedDisabledOrDeleted_ByAnotherAdmin()
     {
         // A second admin who is disabled does not count as "active".
         var other = await CreateUserAsync("helper", Roles.Admin);
@@ -125,6 +131,80 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
         var actorId = other.Id; // pretend the disabled helper tries to act on root
         Assert.Equal(new[] { UserAdministration.ErrorLastAdmin }, (await _admin.SetDisabledAsync(actorId, _adminId, true)).Errors);
         Assert.Equal(new[] { UserAdministration.ErrorLastAdmin }, (await _admin.SetRoleAsync(actorId, _adminId, Roles.User)).Errors);
+        Assert.Equal(new[] { UserAdministration.ErrorLastAdmin }, (await _admin.DeleteAsync(actorId, _adminId)).Errors);
+    }
+
+    [Fact]
+    public async Task Create_WithoutDisplayName_LongUserName_IsCutToTheColumn()
+    {
+        var name = new string('n', 150);
+
+        var anna = await CreateUserAsync(name, Roles.User, displayName: " ");
+
+        Assert.Equal(name[..UserAdministration.MaxDisplayNameLength], anna.DisplayName);
+    }
+
+    [Fact]
+    public async Task Edit_ChangesNamesAndEmail_TheUserStaysLoggedIn()
+    {
+        var anna = await CreateUserAsync("anna", Roles.User);
+        var reader = _factory.Services.GetRequiredService<UserAccessReader>();
+        var principal = await PrincipalAsync(anna);
+
+        var result = await _admin.EditAsync(_adminId, anna.Id, " anna.berg ", "anna.berg@example.test", " Anna\u202E Berg ");
+
+        Assert.True(result.Succeeded, string.Join(", ", result.Errors));
+        var changed = await ReloadAsync(anna.Id);
+        Assert.Equal("anna.berg", changed.UserName);
+        Assert.Equal("Anna  Berg", changed.DisplayName); // without the character that turns the text around
+        await using var check = _factory.Services.CreateAsyncScope();
+        var users = check.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
+        Assert.Equal(anna.Id, (await users.FindByNameAsync("ANNA.BERG"))?.Id);
+        Assert.Equal(anna.Id, (await users.FindByEmailAsync("anna.berg@example.test"))?.Id);
+        Assert.Null(await users.FindByNameAsync("anna"));
+        Assert.Equal(anna.Id, (await reader.GetAsync(principal)).UserId);
+    }
+
+    [Theory]
+    [InlineData("root", "other@example.test", "Anna")]
+    [InlineData("anna", "root@example.test", "Anna")]
+    [InlineData(" ", "other@example.test", "Anna")]
+    [InlineData("anna", "other@example.test", " ")]
+    public async Task Edit_TakenOrMissing_ChangesNothing(string userName, string email, string displayName)
+    {
+        var anna = await CreateUserAsync("anna", Roles.User);
+
+        var result = await _admin.EditAsync(_adminId, anna.Id, userName, email, displayName);
+
+        Assert.False(result.Succeeded);
+        Assert.NotEmpty(result.Errors);
+        var unchanged = await ReloadAsync(anna.Id);
+        Assert.Equal((anna.UserName, anna.Email, anna.DisplayName), (unchanged.UserName, unchanged.Email, unchanged.DisplayName));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteOrDisable_KeepsTheHistory_AndRevokesUnusedCodes(bool delete)
+    {
+        var anna = await CreateUserAsync("anna", Roles.User);
+        var sessions = _factory.Services.GetRequiredService<SessionService>();
+        var used = (await sessions.CreateAdHocAsync(anna.Id, "used")).Session!;
+        await sessions.RedeemCodeAsync(used.Code, new AgentInfo("PC-1", null));
+        var open = (await sessions.CreateAdHocAsync(anna.Id, "open")).Session!;
+
+        var result = delete ? await _admin.DeleteAsync(_adminId, anna.Id) : await _admin.SetDisabledAsync(_adminId, anna.Id, true);
+
+        Assert.True(result.Succeeded, string.Join(", ", result.Errors));
+        var all = await sessions.ListAsync(null, includeEnded: true);
+        Assert.Equal(SessionEndReasons.Revoked, Assert.Single(all, s => s.Id == open.SessionId).EndReason);
+        Assert.NotEqual(SessionStatus.Ended, Assert.Single(all, s => s.Id == used.SessionId).Status);
+        Assert.Null((await sessions.RedeemCodeAsync(open.Code, new AgentInfo("PC-2", null))).SessionId);
+
+        await using var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync();
+        Assert.Equal(!delete, await db.Users.AnyAsync(u => u.Id == anna.Id));
+        Assert.Equal(!delete, await db.UserRoles.AnyAsync(r => r.UserId == anna.Id));
+        Assert.Equal(delete, await db.AuditEvents.AnyAsync(e => e.EventType == AuditEventTypes.UserDeleted && e.TargetId == anna.Id.ToString()));
     }
 
     [Fact]
@@ -239,9 +319,9 @@ public sealed class UserAdministrationTests : IAsyncLifetime, IDisposable
         return (await _users.FindByIdAsync(id.ToString()))!;
     }
 
-    private async Task<MkitsUser> CreateUserAsync(string name, string role)
+    private async Task<MkitsUser> CreateUserAsync(string name, string role, string? displayName = null)
     {
-        var result = await _admin.CreateAsync(_adminId, name, $"{name}@example.test", name, role, null);
+        var result = await _admin.CreateAsync(_adminId, name, $"{name}@example.test", displayName ?? name, role, null);
         Assert.True(result.Succeeded, string.Join(", ", result.Errors));
         return (await _users.FindByNameAsync(name))!;
     }

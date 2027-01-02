@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Security.Claims;
 using System.Security.Cryptography;
 using Google.Protobuf;
 using Microsoft.AspNetCore.Identity;
@@ -263,17 +264,90 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
         await using var deviceHandle = device;
         await using var viewerHandle = viewer;
 
+        await AdministerAsync((administration, admin) => administration.SetDisabledAsync(admin, _supporterId, disabled: true));
+
+        await viewer.ExpectErrorAndCloseAsync(ErrorCodes.AccessRevoked);
+        await device.ExpectEventuallyAsync(Frame.BodyOneofCase.ViewerLeft);
+    }
+
+    [Theory]
+    [InlineData("password", ErrorCodes.LoginEnded)]
+    [InlineData("twoFactor", ErrorCodes.LoginEnded)]
+    [InlineData("deleted", ErrorCodes.AccessRevoked)]
+    public async Task ChangeThatEndsTheLogins_RemovesTheViewer_TheSessionGoesOn(string change, string expected)
+    {
+        var (_, device, viewer, sessionId) = await ActiveSessionAsync();
+        await using var deviceHandle = device;
+        await using var viewerHandle = viewer;
+        var ticket = await TicketAsync(sessionId);
+
+        await AdministerAsync((administration, admin) => change switch
+        {
+            "password" => administration.ResetPasswordAsync(admin, _supporterId),
+            "twoFactor" => administration.ResetTwoFactorAsync(admin, _supporterId),
+            _ => administration.DeleteAsync(admin, _supporterId),
+        });
+
+        await viewer.ExpectErrorAndCloseAsync(expected);
+        await device.ExpectEventuallyAsync(Frame.BodyOneofCase.ViewerLeft);
+        Assert.NotEqual(SessionStatus.Ended, await DbStatusAsync(sessionId)); // a colleague can go on
+        await using var second = await JoinAsync(ticket); // issued before the change
+        await second.ExpectErrorAndCloseAsync(expected);
+    }
+
+    [Fact]
+    public async Task EditingTheSupporter_KeepsTheViewer()
+    {
+        var (_, device, viewer, _) = await ActiveSessionAsync();
+        await using var deviceHandle = device;
+        await using var viewerHandle = viewer;
+
+        await AdministerAsync((administration, admin) => administration.EditAsync(admin, _supporterId, "sam", "sam@example.test", "Sam New"));
+        await Hub.RecheckViewersAsync();
+
+        await viewer.SendAsync(new Frame { Ping = new Ping { TimestampMs = 1 } });
+        await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.Pong); // still connected
+    }
+
+    [Fact]
+    public async Task LoggingOut_EndsTheViewersOfThisLogin_NotOfTheOthers()
+    {
+        var (_, device, viewer, sessionId) = await ActiveSessionAsync(); // another login
+        await using var deviceHandle = device;
+        await using var viewerHandle = viewer;
+        var login = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().LoginOfAsync(_supporterId, "this-login");
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(RevokedLogins.ClaimType, login.LoginId)]));
+        var ticket = await Sessions.IssueViewerTicketAsync(sessionId, _supporterId, userIsAdmin: false, login);
+        var (here, _) = await TestPeer.ConnectViewerAsync(_factory.Server, ticket!);
+        await using var hereHandle = here;
+
+        await _factory.Services.GetRequiredService<RevokedLogins>().RevokeAsync(principal, _supporterId);
+        _factory.Services.GetRequiredService<AccessChanges>().Notify();
+
+        await here.ExpectErrorAndCloseAsync(ErrorCodes.LoginEnded);
+        await viewer.SendAsync(new Frame { Ping = new Ping { TimestampMs = 1 } });
+        await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.Pong); // still connected
+    }
+
+    private async Task AdministerAsync(Func<UserAdministration, Guid, Task<AdminActionResult>> action)
+    {
         await using var scope = _factory.Services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<MkitsUser>>();
         var admin = new MkitsUser { Id = Guid.NewGuid(), UserName = "boss", Email = "boss@example.test", DisplayName = "Boss" };
         Assert.True((await users.CreateAsync(admin, "a long test passphrase")).Succeeded);
         Assert.True((await users.AddToRoleAsync(admin, Roles.Admin)).Succeeded);
-        var administration = scope.ServiceProvider.GetRequiredService<UserAdministration>();
 
-        Assert.True((await administration.SetDisabledAsync(admin.Id, _supporterId, disabled: true)).Succeeded);
+        var result = await action(scope.ServiceProvider.GetRequiredService<UserAdministration>(), admin.Id);
 
-        await viewer.ExpectErrorAndCloseAsync(ErrorCodes.AccessRevoked);
-        await device.ExpectEventuallyAsync(Frame.BodyOneofCase.ViewerLeft);
+        Assert.True(result.Succeeded, string.Join(", ", result.Errors));
+    }
+
+    private async Task<TestPeer> JoinAsync(string ticket)
+    {
+        var viewer = await TestPeer.ConnectAsync(_factory.Server, "/ws/viewer");
+        await viewer.HelloAsync(PeerRole.Viewer);
+        await viewer.SendAsync(new Frame { Authenticate = new Authenticate { ViewerTicket = new ViewerTicket { Ticket = ticket } } });
+        return viewer;
     }
 
     [Fact]
@@ -290,9 +364,7 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
 
         Assert.Null(await Devices.SetPermissionAsync(_supporterId, groupId, _supporterId, DevicePermissions.View));
 
-        await using var viewer = await TestPeer.ConnectAsync(_factory.Server, "/ws/viewer");
-        await viewer.HelloAsync(PeerRole.Viewer);
-        await viewer.SendAsync(new Frame { Authenticate = new Authenticate { ViewerTicket = new ViewerTicket { Ticket = ticket } } });
+        await using var viewer = await JoinAsync(ticket);
         await viewer.ExpectErrorAndCloseAsync(ErrorCodes.AccessRevoked);
     }
 
@@ -344,8 +416,8 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
         var (sessionId, _) = await Launcher.OpenAsync(_supporterId, isAdmin: true, deviceId);
 
         // the session's owner has no permission as a non-admin: no ticket
-        Assert.Null(await Sessions.IssueViewerTicketAsync(sessionId!.Value, _supporterId, userIsAdmin: false));
-        Assert.NotNull(await Sessions.IssueViewerTicketAsync(sessionId.Value, _supporterId, userIsAdmin: true));
+        Assert.Null(await Sessions.IssueTicketAsync(_factory, sessionId!.Value, _supporterId, userIsAdmin: false));
+        Assert.NotNull(await Sessions.IssueTicketAsync(_factory, sessionId.Value, _supporterId, userIsAdmin: true));
     }
 
     [Fact]
@@ -499,7 +571,7 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
     }
 
     private async Task<string> TicketAsync(Guid sessionId) =>
-        Assert.IsType<string>(await Sessions.IssueViewerTicketAsync(sessionId, _supporterId, userIsAdmin: false));
+        Assert.IsType<string>(await Sessions.IssueTicketAsync(_factory, sessionId, _supporterId, userIsAdmin: false));
 
     private async Task<SessionStatus> DbStatusAsync(Guid sessionId)
     {

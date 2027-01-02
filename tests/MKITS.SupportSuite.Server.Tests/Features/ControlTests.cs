@@ -139,8 +139,12 @@ public sealed class ControlTests : IAsyncLifetime, IDisposable
         return (viewer, auth.PeerId);
     }
 
-    private string Ticket(Guid userId, DevicePermissions permissions) =>
-        _factory.Services.GetRequiredService<ViewerTicketStore>().Issue(_sessionId, userId, TimeSpan.FromMinutes(1), permissions);
+    private string Ticket(Guid userId, DevicePermissions permissions)
+    {
+        using var db = _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContext();
+        var login = new LoginReference(db.Users.Where(u => u.Id == userId).Select(u => u.SecurityStamp).Single()!, "test-login");
+        return _factory.Services.GetRequiredService<ViewerTicketStore>().Issue(_sessionId, userId, TimeSpan.FromMinutes(1), permissions, login);
+    }
 
     private static Frame Answer(ConsentRequest request) =>
         new() { ConsentResponse = new ConsentResponse { SessionId = request.SessionId, ViewerId = request.ViewerId, Granted = true } };
