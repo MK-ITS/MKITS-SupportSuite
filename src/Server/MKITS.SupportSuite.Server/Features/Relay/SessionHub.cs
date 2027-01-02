@@ -482,7 +482,7 @@ public sealed partial class SessionHub : IDisposable
                 return ViewerResumeResult.Unavailable;
             }
 
-            var hadControl = live.ControllerViewerId == before.Connection.Id;
+            var hadControl = departed?.HadControl ?? live.ControllerViewerId == before.Connection.Id;
             if (departed is not null)
             {
                 live.Departed.Remove(departed);

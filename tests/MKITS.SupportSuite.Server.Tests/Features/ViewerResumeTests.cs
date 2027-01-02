@@ -87,6 +87,32 @@ public sealed class ViewerResumeTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
+    public async Task ColleagueInTheSession_HasControlOnlyInTheMeantime()
+    {
+        var (agent, old, oldAuth) = await StartAsync(PeerCapabilities.ViewerResume);
+        await using var agentHandle = agent;
+        var (colleague, colleagueAuth) = await TestPeer.ConnectViewerAsync(_factory.Server, await TicketAsync());
+        await using var colleagueHandle = colleague;
+        var request = (await agent.ExpectEventuallyAsync(Frame.BodyOneofCase.ConsentRequest)).ConsentRequest;
+        await agent.SendAsync(new Frame { ConsentResponse = new ConsentResponse { SessionId = request.SessionId, ViewerId = request.ViewerId, Granted = true } });
+        await colleague.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Active);
+
+        old.Abort();
+        await old.DisposeAsync();
+        await agent.ExpectEventuallyAsync(Frame.BodyOneofCase.ViewerLeft);
+        await colleague.SendAsync(Input());
+        Assert.Equal(colleagueAuth.PeerId, (await agent.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionData)).SessionData.ViewerId);
+
+        var (viewer, auth) = await ResumeAsync("/ws/viewer", PeerRole.Viewer, oldAuth.ResumeToken);
+        await using var viewerHandle = viewer;
+        await colleague.SendAsync(Input()); // no longer
+        await colleague.SendAsync(new Frame { Ping = new Ping { TimestampMs = 1 } });
+        await colleague.ExpectEventuallyAsync(Frame.BodyOneofCase.Pong); // the input before it was handled
+        await viewer.SendAsync(Input());
+        Assert.Equal(auth.PeerId, (await agent.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionData)).SessionData.ViewerId);
+    }
+
+    [Fact]
     public async Task WhileTheAgentIsAwayToo_ItLearnsEveryEarlierId()
     {
         var (agent, old, oldAuth) = await StartAsync(PeerCapabilities.ViewerResume);

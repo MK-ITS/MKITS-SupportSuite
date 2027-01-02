@@ -43,7 +43,10 @@ public sealed class ViewerPeer(PeerConnection connection, Guid userId, string di
 }
 
 /// <summary>A supporter whose connection ended; may come back for a while without being asked about again.</summary>
-public sealed record DepartedViewer(ViewerPeer Viewer, DateTimeOffset LeftAt);
+/// <param name="Viewer">The supporter.</param>
+/// <param name="LeftAt">When the connection ended.</param>
+/// <param name="HadControl">Gets mouse and keyboard back, also from a colleague who had them in the meantime.</param>
+public sealed record DepartedViewer(ViewerPeer Viewer, DateTimeOffset LeftAt, bool HadControl);
 
 /// <summary>
 /// In-memory state of a session with at least one connected peer. All changes happen while holding
@@ -153,7 +156,10 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
             .FirstOrDefault();
     }
 
-    /// <summary>Remembers a supporter whose connection ended (the last few).</summary>
+    /// <summary>
+    /// Remembers a supporter whose connection ended (the last few). Before <see cref="RefreshGrantedViewers"/>, which
+    /// passes the control on.
+    /// </summary>
     public void AddDeparted(ViewerPeer viewer, DateTimeOffset now)
     {
         if (Departed.Count >= MaxDeparted)
@@ -161,7 +167,7 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
             Departed.RemoveAt(0);
         }
 
-        Departed.Add(new DepartedViewer(viewer, now));
+        Departed.Add(new DepartedViewer(viewer, now, ControllerViewerId == viewer.Connection.Id));
     }
 
     /// <summary>All connected peers.</summary>

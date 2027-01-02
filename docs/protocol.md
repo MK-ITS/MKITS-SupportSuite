@@ -63,8 +63,8 @@ peer                                   server
 stores only its hash. The token before stays valid until the peer sent its first message on the new connection: if the
 `AuthResult` got lost on a bad line, the peer could otherwise never come back.
 
-**A viewer that comes back** gets a new id, but keeps its permissions, the consent and – if the server had not noticed the
-loss yet – control of mouse and keyboard. The server checks the user's access again, as for a ticket. It sends the agent
+**A viewer that comes back** gets a new id, but keeps its permissions, the consent and control of mouse and
+keyboard, also if a colleague in the session had it in the meantime. The server checks the user's access again, as for a ticket. It sends the agent
 `ViewerLeft` for the old id and `ViewerJoined{previous_viewer_ids}` for the new one. Only agents that announce
 `viewer.resume` carry the consent over; for others the customer is asked again. A refused resume (`AUTH_FAILED`) is not
 final: a new ticket may work. Only a token nobody ever had counts for the IP bans.
