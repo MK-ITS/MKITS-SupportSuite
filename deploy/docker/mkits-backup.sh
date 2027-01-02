@@ -36,7 +36,7 @@ umask 077
 mkdir -p "$backup_dir"
 
 # Left by a power failure during an earlier backup (nothing else keeps them): as large as a real one.
-find "$backup_dir" -maxdepth 1 -name 'mkits-data-*.partial' -mmin +720 -exec rm -f {} +
+find "$backup_dir" -maxdepth 1 -name 'mkits-*.partial' -mmin +720 -exec rm -f {} +
 
 cd "$compose_dir"
 
@@ -91,8 +91,9 @@ trap - EXIT HUP INT TERM
 # The settings are not in the volume: without them a new machine lacks the address, the mail server and everything else
 # that was set. Not fatal: the data is what cannot be replaced.
 if [ -f .env ]; then
-  if ! tar czf "$backup_dir/mkits-config-$stamp.tar.gz" .env docker-compose.yml; then
-    rm -f "$backup_dir/mkits-config-$stamp.tar.gz"
+  config="$backup_dir/mkits-config-$stamp.tar.gz"
+  if ! { create_private "$config.partial" && tar czf "$config.partial" .env docker-compose.yml && mv "$config.partial" "$config"; }; then
+    rm -f "$config.partial" || true
     echo "the settings (.env, docker-compose.yml) could not be saved" >&2
   fi
 fi
