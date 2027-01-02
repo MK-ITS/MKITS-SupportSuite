@@ -79,14 +79,16 @@ public sealed class AuditLog(IDbContextFactory<MkitsDbContext> dbFactory, TimePr
 
             // Only a prefix of the chain may go, so what is left still links up from the last deleted entry's hash. It ends
             // before the first entry to keep (in id order): if the clock went backwards, an older-looking entry after it is
-            // kept too, never a newer one deleted.
+            // kept too, never a newer one deleted. An entry from the future (written while the date was wrong) does not end
+            // it, or nothing would be deleted until then; it goes together with the next entry that is really old.
+            var now = timeProvider.GetUtcNow();
             var firstKept = await db.AuditEvents.AsNoTracking()
-                .Where(e => e.Timestamp >= cutoff)
+                .Where(e => e.Timestamp >= cutoff && e.Timestamp <= now)
                 .OrderBy(e => e.Id)
                 .Select(e => (long?)e.Id)
                 .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
             var last = await db.AuditEvents.AsNoTracking()
-                .Where(e => firstKept == null || e.Id < firstKept)
+                .Where(e => e.Timestamp < cutoff && (firstKept == null || e.Id < firstKept))
                 .OrderByDescending(e => e.Id)
                 .Select(e => new { e.Id, e.Hash })
                 .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);

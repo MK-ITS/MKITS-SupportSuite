@@ -5,6 +5,7 @@ package tech.mkitsolutions.supportsuite.core.input
 
 import tech.mkitsolutions.supportsuite.core.session.ChannelHandler
 import tech.mkitsolutions.supportsuite.core.session.SessionContext
+import tech.mkitsolutions.supportsuite.core.time.SteadyClock
 import tech.mkitsolutions.supportsuite.protocol.v0.KeyEvent
 import tech.mkitsolutions.supportsuite.protocol.v0.PointerEvent
 import tech.mkitsolutions.supportsuite.protocol.v0.SessionPayload
@@ -21,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class TouchInputHandler(
     private val injector: InputInjector,
-    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val clock: () -> Long = SteadyClock::millis,
 ) : ChannelHandler {
     private val strokes = ConcurrentHashMap<String, StrokeState>()
 

@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import tech.mkitsolutions.supportsuite.core.protocol.VideoFrameParts
 import tech.mkitsolutions.supportsuite.core.session.ChannelHandler
 import tech.mkitsolutions.supportsuite.core.session.SessionContext
+import tech.mkitsolutions.supportsuite.core.time.SteadyClock
 import tech.mkitsolutions.supportsuite.protocol.v0.Monitor
 import tech.mkitsolutions.supportsuite.protocol.v0.MonitorList
 import tech.mkitsolutions.supportsuite.protocol.v0.SessionPayload
@@ -38,7 +39,7 @@ import java.util.concurrent.ConcurrentHashMap
 class ScreenStreamer(
     private val source: ScreenSource,
     private val scope: CoroutineScope,
-    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val clock: () -> Long = SteadyClock::millis,
 ) : ChannelHandler, Closeable {
     private val viewers = ConcurrentHashMap<String, ViewerStream>()
 

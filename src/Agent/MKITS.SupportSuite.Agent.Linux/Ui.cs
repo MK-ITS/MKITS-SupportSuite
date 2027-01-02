@@ -26,8 +26,8 @@ internal static class Ui
             ? Format("File_FailedBecause", fileName, why)
             : Format("File_Failed", fileName);
 
-    public static string ForError(string code) =>
-        code == ConnectionErrors.CertificateInvalid
-            ? Format("Error_" + code, DateTime.Now.ToString("f", CultureInfo.CurrentCulture)) // most often a wrong clock: show it
+    public static string ForError(string code, TimeProvider? timeProvider = null) =>
+        code == ConnectionErrors.CertificateInvalid // most often a wrong clock: show it
+            ? Format("Error_" + code, (timeProvider ?? TimeProvider.System).GetLocalNow().ToString("f", CultureInfo.CurrentCulture))
             : Resources.GetString("Error_" + code, CultureInfo.CurrentUICulture) ?? Format("Error_Generic", code);
 }

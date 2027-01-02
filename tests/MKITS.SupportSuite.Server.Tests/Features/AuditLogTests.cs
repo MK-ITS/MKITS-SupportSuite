@@ -120,19 +120,47 @@ public sealed class AuditLogTests : IDisposable
     }
 
     [Fact]
-    public async Task PurgeBeforeAsync_ClockWentBackwards_StopsAtTheFirstKeptEntry()
+    public async Task PurgeBeforeAsync_EntryThatOnlyLooksOld_IsKept()
     {
-        await _auditLog.WriteAsync(new AuditEntry(AuditEventTypes.ServerStarted, AuditActorType.System)); // 1, old
+        await WriteAsync(); // 1, old
         _time.Advance(TimeSpan.FromDays(100));
-        await _auditLog.WriteAsync(new AuditEntry(AuditEventTypes.ServerStarted, AuditActorType.System)); // 2, recent
-        _time.Advance(TimeSpan.FromDays(-99));
-        await _auditLog.WriteAsync(new AuditEntry(AuditEventTypes.ServerStarted, AuditActorType.System)); // 3, looks old
+        await WriteAsync(); // 2, recent
+        _time.SetClock(TimeSpan.FromDays(-99));
+        await WriteAsync(); // 3, the clock was behind for a while
+        _time.SetClock(TimeSpan.FromDays(99));
 
-        Assert.Equal(1, await _auditLog.PurgeBeforeAsync(_time.GetUtcNow().AddDays(49)));
+        Assert.Equal(1, await _auditLog.PurgeBeforeAsync(_time.GetUtcNow().AddDays(-50)));
 
-        await using var db = _database.CreateDbContext();
-        Assert.Equal(new long[] { 2, 3, 4 }, await db.AuditEvents.OrderBy(e => e.Id).Select(e => e.Id).ToListAsync());
+        Assert.Equal([2, 3, 4], await IdsAsync());
         Assert.True((await _auditLog.VerifyAsync()).IsValid);
+    }
+
+    [Fact]
+    public async Task PurgeBeforeAsync_EntriesFromTheFuture_GoWithTheNextOldOne_AndHoldNothingUp()
+    {
+        await WriteAsync(); // 1
+        _time.SetClock(TimeSpan.FromDays(3650));
+        await WriteAsync(); // 2, the date was wrong
+        _time.SetClock(TimeSpan.FromDays(-3650));
+        _time.Advance(TimeSpan.FromDays(60));
+        await WriteAsync(); // 3
+
+        _time.Advance(TimeSpan.FromDays(40));
+        Assert.Equal(1, await _auditLog.PurgeBeforeAsync(_time.GetUtcNow().AddDays(-90))); // writes 4
+        Assert.Equal([2, 3, 4], await IdsAsync()); // 2 may be as recent as 3
+
+        _time.Advance(TimeSpan.FromDays(60));
+        Assert.Equal(2, await _auditLog.PurgeBeforeAsync(_time.GetUtcNow().AddDays(-90))); // writes 5
+        Assert.Equal([4, 5], await IdsAsync());
+        Assert.True((await _auditLog.VerifyAsync()).IsValid);
+    }
+
+    private Task WriteAsync() => _auditLog.WriteAsync(new AuditEntry(AuditEventTypes.ServerStarted, AuditActorType.System));
+
+    private async Task<List<long>> IdsAsync()
+    {
+        await using var db = _database.CreateDbContext();
+        return await db.AuditEvents.OrderBy(e => e.Id).Select(e => e.Id).ToListAsync();
     }
 
     [Fact]

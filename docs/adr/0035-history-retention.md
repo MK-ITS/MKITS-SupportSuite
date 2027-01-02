@@ -37,7 +37,8 @@ Amended 2027-01-02: nothing is deleted – recordings neither – for a day afte
 (`RetentionGuard`): more than a day compared with the time that really passed, or at the start more than 7 days after the
 last audit entry. The jump is recorded (`server.clock_jumped`, the durable start of that day) and e-mailed to the Admins. A
 server that started with a wrong date used to delete everything within seconds. If the date turns out to be right, or
-nobody corrects it, retention goes on after the day.
+nobody corrects it, retention goes on after the day. Audit entries from the future, written while the date was wrong, no
+longer hold up the deletion of older ones; they go together with the next entry that is old enough.
 
 ## Consequences
 
