@@ -306,23 +306,23 @@ public sealed class RecordingStore(
         var deleted = 0;
         foreach (var file in old.Where(f => !listed.Contains(f.Name)))
         {
-            DeleteUnlisted(file.FullName);
-            deleted++;
+            deleted += DeleteUnlisted(file.FullName) ? 1 : 0;
         }
 
         return deleted;
     }
 
     /// <summary>Removes the file of a recording that has no row.</summary>
-    private static void DeleteUnlisted(string path)
+    private static bool DeleteUnlisted(string path)
     {
         try
         {
             File.Delete(path);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Tried again with the next pass of the retention.
+            return false; // tried again by the retention
         }
     }
 
