@@ -25,6 +25,9 @@ Passwörtern.
 - [ ] Fünf falsche Passwörter von einer Adresse → die Adresse wird gesperrt (*IP-Sperren*); die E-Mail kommt an, wenn
   SMTP eingerichtet ist; Entsperren funktioniert.
 - [ ] Sprache (Deutsch/Englisch) unter *Mein Konto* umstellen.
+- [ ] *Benutzer*: einen Benutzer bearbeiten, und sein Passwort zurücksetzen, während er in einer Sitzung ist: Sein Viewer
+  (Browser und Desktop) schließt mit *Ihre Anmeldung ist beendet*, der Kunde sieht ihn gehen, und nach dem Anmelden kann er
+  die Sitzung wieder öffnen. Einen Benutzer löschen: Das Audit-Log zeigt den Namen weiterhin.
 - [ ] Ein falscher Code aus der Authenticator-App: Die Meldung zeigt die Uhrzeit des Servers, und sie stimmt.
 - [ ] `mkits-backup.sh`, dann etwas ändern (Benutzer, Gerät), dann `mkits-restore.sh` mit diesem Archiv: Die Änderung ist
   rückgängig, Geräte verbinden sich wieder, Anmeldung und Wiedergabe einer Aufzeichnung funktionieren. Ein nach der

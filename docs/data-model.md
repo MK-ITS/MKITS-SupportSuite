@@ -29,7 +29,7 @@
 | Role | enum `User`, `Admin` | stored as Identity role |
 | UiCulture | string | `en` or `de`; null = browser language |
 | PasswordHash, SecurityStamp, TwoFactorEnabled, AuthenticatorKey, RecoveryCodes | Identity | authenticator key and recovery codes encrypted with Data Protection (`MkitsUserStore`), bound to the user |
-| IsDisabled | bool | disabled users cannot log in; active sessions are ended |
+| IsDisabled | bool | disabled users cannot log in and leave the sessions they are in; their unused codes are revoked |
 | CreatedAt, LastLoginAt | DateTimeOffset | |
 
 ### DeviceGroup *(table `DeviceGroups`, implemented in Phase 10A)*
@@ -77,7 +77,7 @@ Online/offline is **not** stored – it is derived from the live connection regi
 | Label | string? | |
 | CreatedAt, ExpiresAt | DateTimeOffset | lifetime 1 hour … 365 days |
 | MaxUses, Uses | int | a use is consumed atomically on enrollment; invalid tokens count for the IP ban service |
-| CreatedByUserId | Guid | |
+| CreatedByUserId | Guid | no foreign key: may be a deleted user |
 | RevokedAt | DateTimeOffset? | |
 
 ### SupportSession *(table `Sessions`, implemented in Phase 5A)*
@@ -88,7 +88,7 @@ Online/offline is **not** stored – it is derived from the live connection regi
 | Kind | enum `AdHoc`, `Permanent` | |
 | CodeHash | byte[]? | ad-hoc only, SHA-256 of the session code |
 | CodeExpiresAt | DateTimeOffset? | |
-| OwnerUserId | Guid | supporter who created it |
+| OwnerUserId | Guid | supporter who created it; no foreign key: the session stays when the user is deleted |
 | DeviceId | Guid? | permanent only |
 | CustomerLabel | string? | free text from the supporter, e.g. ticket number |
 | Recorded | bool | the agent records the session (ADR-0031); decided at creation from the ad-hoc setting or the group policy |
