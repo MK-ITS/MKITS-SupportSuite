@@ -95,7 +95,10 @@ public sealed class ViewerResumeTests : IAsyncLifetime, IDisposable
         await using var colleagueHandle = colleague;
         var request = (await agent.ExpectEventuallyAsync(Frame.BodyOneofCase.ConsentRequest)).ConsentRequest;
         await agent.SendAsync(new Frame { ConsentResponse = new ConsentResponse { SessionId = request.SessionId, ViewerId = request.ViewerId, Granted = true } });
-        await colleague.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Active);
+        for (var i = 0; i < 2; i++) // on joining the running session, and once allowed
+        {
+            await colleague.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Active);
+        }
 
         old.Abort();
         await old.DisposeAsync();
