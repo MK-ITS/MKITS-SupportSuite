@@ -16,7 +16,7 @@ object PayloadChannels {
         BodyCase.CLIPBOARD_TEXT -> Channel.CHANNEL_CLIPBOARD
         BodyCase.FILE_OFFER, BodyCase.FILE_DECISION, BodyCase.FILE_CHUNK, BodyCase.FILE_COMPLETE, BodyCase.FILE_CANCEL,
         BodyCase.FILE_ACK -> Channel.CHANNEL_FILE
-        BodyCase.CHAT_MESSAGE -> Channel.CHANNEL_CHAT
+        BodyCase.CHAT_MESSAGE, BodyCase.CHAT_NOT_SHOWN -> Channel.CHANNEL_CHAT
         BodyCase.SHELL_OPEN, BodyCase.SHELL_DATA, BodyCase.SHELL_RESIZE, BodyCase.SHELL_EXIT, BodyCase.SHELL_ACK -> Channel.CHANNEL_SHELL
         else -> Channel.CHANNEL_UNSPECIFIED
     }

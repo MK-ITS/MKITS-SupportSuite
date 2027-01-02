@@ -20,8 +20,8 @@ import java.io.OutputStream
  * if one is taken, so nothing is overwritten. The customer answers each incoming file in the app.
  */
 class DownloadsFileUi(private val context: Context) : FileTransferUi {
-    override suspend fun confirmIncoming(fileName: String, size: Long): Boolean =
-        SessionController.requestFile(FilePrompt(fileName, size))
+    override suspend fun confirmIncoming(supporter: String?, fileName: String, size: Long): Boolean =
+        SessionController.requestFile(FilePrompt(supporter, fileName, size))
 
     override fun createIncoming(fileName: String, size: Long): IncomingFile {
         val resolver = context.contentResolver

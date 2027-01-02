@@ -9,7 +9,7 @@ export const CONFIRM_WINDOW_MS = 5000;
  * a second one within {@link CONFIRM_WINDOW_MS} runs `action`. Ending a session by mistake ends it for the customer
  * too, and an ad-hoc code cannot be used again. No modal dialog – the page and the remote screen stay usable.
  */
-export function confirmTwice(button: HTMLButtonElement, confirmText: string, action: () => void, windowMs = CONFIRM_WINDOW_MS): void {
+export function confirmTwice(button: HTMLButtonElement, confirmText: string | (() => string), action: () => void, windowMs = CONFIRM_WINDOW_MS): void {
   const normalText = button.textContent ?? "";
   let timer: ReturnType<typeof setTimeout> | null = null;
   const disarm = () => {
@@ -22,7 +22,7 @@ export function confirmTwice(button: HTMLButtonElement, confirmText: string, act
   };
   button.addEventListener("click", () => {
     if (timer === null) {
-      button.textContent = confirmText;
+      button.textContent = typeof confirmText === "string" ? confirmText : confirmText();
       button.dataset.confirming = "true";
       timer = setTimeout(disarm, windowMs);
       return;

@@ -1,6 +1,6 @@
 # Wire protocol
 
-> Status: **implemented on the server (Phase 5, permanent devices Phase 10)**, protocol version **0.10**. Normative schema: [`proto/mkits/v0/`](../proto/mkits/v0/).
+> Status: **implemented on the server (Phase 5, permanent devices Phase 10)**, protocol version **0.11**. Normative schema: [`proto/mkits/v0/`](../proto/mkits/v0/).
 > Versioning rules: [`ProtocolVersion`](../src/Common/MKITS.SupportSuite.Common/Protocol/ProtocolVersion.cs). Serialization decision: ADR-0017. Encryption: ADR-0018.
 
 ## 1. Transport
@@ -101,7 +101,7 @@ Handshake timeouts: `Hello` within 10 s after the upgrade, `Authenticate` within
 | 3 | `DISPLAY` | both | `MonitorList` (on joining, and again when monitors are plugged in or out or change resolution – a viewer whose monitor is gone is switched to the primary one), `SelectMonitor`, `QualitySettings`, `FrameAck` (flow control), `InputStatus{blocked}` (agent → controlling viewer when it changes: the clicked or active window ignores its input because the program has more rights than the agent) |
 | 4 | `CLIPBOARD` | both | `ClipboardText` (UTF-8, at most what fits into one message); files via channel 5 |
 | 5 | `FILE` | both | `FileOffer`, `FileDecision{accepted}`, `FileChunk` (64 KiB), `FileComplete{sha256}`, `FileCancel`, `FileAck{received, saved}` |
-| 6 | `CHAT` | both | `ChatMessage{author, text, timestamp}`. The agent shows a viewer's message under the server's name for that viewer (`ViewerJoined.display_name`), not under `author`, and with the arrival time |
+| 6 | `CHAT` | both | `ChatMessage{author, text, timestamp}`. The agent shows a viewer's message under the server's name for that viewer (`ViewerJoined.display_name`), not under `author`, and with the arrival time. It also passes the message on to the other viewers, with that name and `from_supporter` (the relay has no key for it). `ChatNotShown{}` (agent → the viewer that wrote): no window there shows it, see below |
 | 7 | `SHELL` | both | `ShellOpen{type, cols, rows, elevated}`, `ShellData`, `ShellResize`, `ShellExit{code}`, `ShellAck{received}` – `elevated` asks for administrator/root rights (ADR-0028); refused with code -1 if the agent cannot elevate |
 
 **Routing rules (enforced by the relay):**
@@ -131,7 +131,8 @@ from the receiver, unanswered within two minutes counts as no (on both sides: th
 110 seconds – a little earlier, so an answer given at the last moment still arrives while the sender waits – and a late
 "accept" cannot start a transfer the sender gave up on; the same holds when the sender withdraws the offer with
 `FileCancel` or leaves while the receiver is still asking). A receiver has at most three open questions and incoming
-transfers together; further offers are declined without asking. A receiver that accepted but cannot create the file
+transfers together; further offers are declined without asking – by agents with `FileCancel{reason: "busy"}`, as the files are often
+those of another supporter. An agent that offers a file to several viewers sends it to each as soon as that one accepted. A receiver that accepted but cannot create the file
 answers with `FileCancel{reason}` instead of a decision at once: `io` (folder not writable) or `disk_full` (it reserves
 the space for the whole file first). Senders treat both as a "no". The Android agent does not reserve space yet: it
 answers `accepted: false`, and a full disk shows as `io` while the file is written. Either side may send `FileCancel{reason}` at any time –
@@ -160,7 +161,9 @@ open: two seconds after the last output, or after 512 KiB more. This remainder d
 **Shells and transfers in the user's session (installed agents):** when the agent's process in the user's session goes
 away during a session (the user logged off, it crashed), the service reports its open shells as ended with code
 **129** (128 + SIGHUP, "hung up") and its file transfers as `FileCancel{reason: "io"}`. Without a process in the user's
-session, `ShellOpen` is answered with code -1 and `FileOffer` with `FileDecision{accepted: false}`.
+session, `ShellOpen` is answered with code -1, `FileOffer` with `FileCancel{reason: "no_user"}` and `ChatMessage` with
+`ChatNotShown{}` – once per viewer until there is such a process again. The other viewers get the message all the same. That
+process has only the user's rights: the service removes `from_supporter` from its messages.
 
 **Flow control (video):** the viewer acknowledges every frame with `FrameAck{sequence}` – also one it cannot decode or does not show (acknowledgements are cumulative). The agent keeps at most **N = 3** unacknowledged frames in flight (one until the first acknowledgement, fewer on a slow link) and skips capture otherwise; a full window without any acknowledgement for 15 s counts as lost, and the agent continues with a keyframe; after a skip it sends the next frame as a keyframe if the gap exceeded 1 s. The relay additionally drops video frames (never other channels) for a peer whose send queue exceeds 4 MiB, and disconnects a peer whose queue exceeds 16 MiB (it cannot keep up).
 
@@ -208,5 +211,5 @@ P-256 is chosen over X25519 because it is available in WebCrypto in all supporte
 - Unknown fields are ignored (Protobuf default) – allows adding fields in minor versions.
 - Unknown message types and channels are ignored and logged at debug level.
 - Version history: **0.1** initial schema; **0.2** adds `Authenticate.resume`, `AuthResult.resume_token`, `ConsentRequest.viewer_id`, `ConsentResponse.viewer_id`; **0.3** adds `ViewerJoined.permissions` and implements enrollment, device signatures and presence on the server; **0.4** adds `SessionAssigned.recording_key`, `Frame.recording_data` (`RecordingData`, `RecordingHeader`) and `recording.proto` (ADR-0031; capability `recording.v0`); **0.5** adds `VideoFrame.part` and `VideoFrame.part_count` (large frames in parts); **0.6** adds `FileAck` (flow control for files); **0.7** adds `ShellAck` (flow control for terminal output); **0.8** adds `FileAck.saved` (a file counts as sent only once
-the receiver stored it); **0.9** adds `ViewerJoined.previous_viewer_ids` and resume tokens for viewers (capability `viewer.resume` of the agents); **0.10** adds `SessionParticipants` and `TakeControl`.
+the receiver stored it); **0.9** adds `ViewerJoined.previous_viewer_ids` and resume tokens for viewers (capability `viewer.resume` of the agents); **0.10** adds `SessionParticipants` and `TakeControl`; **0.11** adds `ChatMessage.from_supporter`, `ChatNotShown` and the reasons `busy` and `no_user` of `FileCancel`.
 - Peers announce optional features in `Hello.capabilities` (e.g. `video.h264`, `video.jpeg`, `shell.conpty`, `clipboard.files`); features are only used if both sides announce them.

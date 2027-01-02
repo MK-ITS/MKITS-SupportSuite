@@ -381,9 +381,14 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
                 var message = payload.ChatMessage;
                 Dispatcher.UIThread.Post(() =>
                 {
-                    AddChatLine(Truncate(message.Author, 100), Truncate(message.Text, 4000));
+                    // A colleague's message to the customer, passed on by the agent, or the customer's own.
+                    var author = Truncate(message.Author, 100);
+                    AddChatLine(message.FromSupporter ? Ui.Format("Viewer_ChatSupporter", author) : author, Truncate(message.Text, 4000));
                     NoteUnread();
                 });
+                break;
+            case SessionPayload.BodyOneofCase.ChatNotShown:
+                Dispatcher.UIThread.Post(() => AddChatLine(Ui.Get("App_Title"), Ui.Get("Viewer_ChatNotShown")));
                 break;
             case SessionPayload.BodyOneofCase.ClipboardText:
                 var text = payload.ClipboardText.Text;
@@ -689,7 +694,7 @@ internal sealed class SessionWindow : Window, IViewerSessionEvents, IFileTransfe
     {
         if (!_endConfirm.IsEnabled)
         {
-            _end.Content = Ui.Get("Viewer_EndConfirm");
+            _end.Content = Ui.Get(_participants?.Others.Any(o => !o.SameUser) == true ? "Viewer_EndConfirmAll" : "Viewer_EndConfirm");
             _endConfirm.Start();
             return;
         }

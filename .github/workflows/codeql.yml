@@ -34,6 +34,8 @@ jobs:
       - name: Report build errors as annotations
         if: failure()
         shell: python
+        env:
+          PYTHONUTF8: 1 # the texts can hold characters that a Windows runner cannot print otherwise
         run: |
           import os
           if os.path.exists("build-errors.log"):

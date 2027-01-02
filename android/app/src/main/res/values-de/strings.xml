@@ -58,7 +58,8 @@
     <string name="control_off">Fernsteuerung ist aus: Supporter können nur zusehen. Zum Erlauben auf „Fernsteuerung aktivieren“ tippen und „MKITS-Support-Fernsteuerung“ einschalten. Meldet Android eine eingeschränkte Einstellung: App-Info → ⋮ → Eingeschränkte Einstellungen zulassen, dann erneut versuchen.</string>
     <string name="enable_control">Fernsteuerung aktivieren</string>
     <string name="file_title">Datei empfangen?</string>
-    <string name="file_text">Der Supporter möchte Ihnen „%1$s“ (%2$s) senden. Sie wird unter Downloads/MKITS Support gespeichert. Öffnen Sie nur Dateien, die Sie erwarten.</string>
+    <string name="file_supporter">Ihr Supporter</string>
+    <string name="file_text">%3$s möchte Ihnen „%1$s“ (%2$s) senden. Sie wird unter Downloads/MKITS Support gespeichert. Öffnen Sie nur Dateien, die Sie erwarten.</string>
     <string name="file_accept">Annehmen</string>
     <string name="file_decline">Ablehnen</string>
     <string name="file_received">Datei gespeichert: %1$s</string>

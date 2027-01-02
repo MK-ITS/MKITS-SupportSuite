@@ -480,7 +480,42 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         }
 
         _recorder?.RecordIncoming(viewer.DisplayName, payload);
+        if (payload.BodyCase == SessionPayload.BodyOneofCase.ChatMessage)
+        {
+            await PassChatOnAsync(viewer, payload.ChatMessage.Text, cancellationToken).ConfigureAwait(false);
+        }
+
         await _handlers.PayloadAsync(this, viewer.Id, payload, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Shows a supporter's message to the other supporters too: they saw only the customer's answers. Done here, not by
+    /// the chat handler – that one may run in the user's process, which must not speak for a supporter, or not run at
+    /// all (nobody logged on). The relay cannot do it, it has no key.
+    /// </summary>
+    private async Task PassChatOnAsync(ViewerState author, string text, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        var message = new SessionPayload
+        {
+            ChatMessage = new ChatMessage
+            {
+                Author = Truncate(author.DisplayName, ChatHandler.MaxAuthorLength),
+                Text = Truncate(text, ChatHandler.MaxTextLength),
+                TimestampMs = (ulong)_timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
+                FromSupporter = true,
+            },
+        };
+        foreach (var other in _viewers.Values.Where(v => v != author).ToList())
+        {
+            await SendAsync(other.Id, message, cancellationToken).ConfigureAwait(false);
+        }
+
+        static string Truncate(string value, int maxLength) => value.Length <= maxLength ? value : value[..maxLength];
     }
 
     /// <summary>

@@ -58,7 +58,8 @@ Sie können die Sitzung jederzeit beenden.</value></data>
   <data name="Consent_Deny" xml:space="preserve"><value>Ablehnen</value></data>
   <data name="File_Send" xml:space="preserve"><value>Datei senden …</value></data>
   <data name="File_Confirm_Title" xml:space="preserve"><value>Datei annehmen?</value></data>
-  <data name="File_Confirm_Text" xml:space="preserve"><value>Der Supporter sendet „{0}“ ({1}). Die Datei wird in {2} gespeichert.</value></data>
+  <data name="File_Confirm_Supporter" xml:space="preserve"><value>Ihr Supporter</value></data>
+  <data name="File_Confirm_Text" xml:space="preserve"><value>{3} möchte Ihnen „{0}“ ({1}) senden. Die Datei wird in {2} gespeichert.</value></data>
   <data name="File_Accept" xml:space="preserve"><value>Annehmen</value></data>
   <data name="File_Decline" xml:space="preserve"><value>Ablehnen</value></data>
   <data name="File_Received" xml:space="preserve"><value>Datei gespeichert: {0}</value></data>

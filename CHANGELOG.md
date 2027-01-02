@@ -156,6 +156,12 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
 - Several supporters in one session see who else is there and who has mouse and keyboard, and can take them over with one
   click. Until now only the first one could click and type, and nothing told the others why. The newest window of the same
   supporter gets both by itself, e.g. the desktop viewer opened from the browser.
+- Several supporters in one session see the same chat, also what a colleague writes to the customer; they saw only the
+  customer's answers. *End session* asks *End for everybody?* then.
+- A chat message to a managed device where nobody is logged on vanished without a word. The chat now says that nobody there
+  saw it, and a file sent there is refused with that reason instead of "declined".
+- A file the customer sends to several supporters goes to each as soon as that one accepts. Before, one who did not answer
+  held it up for up to two minutes. The question about an incoming file names the supporter who sends it.
 - Buttons for something a supporter may not do on a device (terminal, files, clipboard, special keys) are hidden; they did
   nothing. With view permission only, the viewer says so.
 - A session waits three minutes instead of one for a customer's computer that lost its connection – long enough for a

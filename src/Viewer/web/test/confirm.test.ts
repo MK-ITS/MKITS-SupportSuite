@@ -29,6 +29,16 @@ describe("confirmTwice", () => {
     expect(end.textContent).toBe("End session");
   });
 
+  it("takes the question of the moment of the first click", () => {
+    const end = button();
+    let colleagues = 0;
+    confirmTwice(end, () => (colleagues > 0 ? "End for everybody?" : "Really end?"), vi.fn());
+
+    colleagues = 1;
+    end.click();
+    expect(end.textContent).toBe("End for everybody?");
+  });
+
   it("goes back to normal when the second click does not come in time", () => {
     const end = button();
     const action = vi.fn();

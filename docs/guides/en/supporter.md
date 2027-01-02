@@ -28,6 +28,9 @@ Several supporters can work in the same session: Admins can join any session, an
 permission for it. The customer sees everybody who is connected. Only one of you can use mouse and keyboard at a time. The
 bar at the top says who it is and who else is there; **Take over mouse and keyboard** gives them to you, and your colleague
 is told. If you open the session in a second window, the new window has them.
+All of you see the whole chat from the moment you joined, also what a colleague writes to the customer – marked *(supporter)*.
+A file the customer sends is offered to each of you. **End session** ends it for everybody, and the button then says *End for
+everybody?*; to leave only yourself, close the window.
 
 ## 2. Working in the viewer
 
@@ -96,7 +99,8 @@ Nobody logged on? (On Windows this also applies while a user works over Remote D
 console, not RDP sessions – signing in there would end that user's RDP connection.) On Windows you see the login screen and can sign in; on Linux you see the login screen if it runs
 on X11. Admin terminals work without anybody being logged on (on Linux, every terminal does). Chat, clipboard, file
 transfer and, on Windows, normal terminals need a logged-on user: until someone logs on, a terminal reports "could
-not be started" and a file you send is declined at once. Once somebody logs on, these work within about 10 seconds,
+not be started", a file you send is refused at once, and the chat says that nobody there saw your message (other
+supporters in the session do). Once somebody logs on, these work within about 10 seconds,
 and the user sees that you are connected (unless the group's policy is *Silent*). The same applies after a user switch:
 the window moves to whoever is at the screen now, and terminals and transfers of the previous user end.
 

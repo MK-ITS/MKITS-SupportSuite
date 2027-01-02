@@ -7,6 +7,7 @@ import com.google.protobuf.ByteString
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -48,8 +49,8 @@ interface IncomingFile {
 
 /** The customer's side of file transfers (on Android: a dialog and the Downloads folder). */
 interface FileTransferUi {
-    /** Asks whether to accept an incoming file; [fileName] is already sanitized. */
-    suspend fun confirmIncoming(fileName: String, size: Long): Boolean
+    /** Asks whether to accept an incoming file of [supporter] (the server's name; `null`: unknown); [fileName] is already sanitized. */
+    suspend fun confirmIncoming(supporter: String?, fileName: String, size: Long): Boolean
 
     /** Starts storing an accepted file. Throws [IOException] if it cannot be stored. */
     fun createIncoming(fileName: String, size: Long): IncomingFile
@@ -156,7 +157,7 @@ class FileTransferHandler(
 
     /**
      * Offers [file] to every supporter allowed to receive files; each decides on its own and only those who accept get
-     * the content. Returns `true` if at least one supporter received it completely.
+     * the content. Returns `true` if at least one supporter received it completely; what went wrong is reported only if none did.
      */
     suspend fun sendFile(file: OutgoingFile): Boolean {
         val target = context ?: return false
@@ -175,14 +176,18 @@ class FileTransferHandler(
                 target.send(viewer, offer)
             }
 
-            var sent = false
-            for ((viewer, decision) in decisions) {
-                if (withTimeoutOrNull(decisionTimeoutMillis) { decision.await() } == true && stream(target, viewer, transferId, file)) {
-                    sent = true
-                }
+            // To each as soon as it accepted: a supporter who is away must not hold up the others.
+            val failures = coroutineScope {
+                decisions.map { (viewer, decision) ->
+                    async { if (withTimeoutOrNull(decisionTimeoutMillis) { decision.await() } == true) stream(target, viewer, transferId, file) else DECLINED }
+                }.awaitAll()
+            }
+            if (failures.any { it == null }) {
+                return true // the supporters who did not get it see that on their side
             }
 
-            return sent
+            failures.filterNotNull().filter { it != DECLINED }.distinct().forEach { ui.onTransferFailed(TransferFiles.sanitizeFileName(file.name), it) }
+            return false
         } finally {
             for (viewer in viewers) {
                 pendingDecisions.remove(key(viewer, transferId))
@@ -190,10 +195,9 @@ class FileTransferHandler(
         }
     }
 
-    /** Sends the content to one supporter; `false` if it cancelled or left, or the file could not be read. */
-    private suspend fun stream(context: SessionContext, viewerId: String, transferId: String, file: OutgoingFile): Boolean {
+    /** Sends the content to one supporter; `null`, or why not: it cancelled or left, or the file could not be read. */
+    private suspend fun stream(context: SessionContext, viewerId: String, transferId: String, file: OutgoingFile): String? {
         val key = key(viewerId, transferId)
-        val name = TransferFiles.sanitizeFileName(file.name)
         val sending = Outgoing()
         val stopped = sending.stopped
         outgoing[key] = sending
@@ -203,18 +207,14 @@ class FileTransferHandler(
             var offset = 0L
             file.open().use { input ->
                 while (offset < file.size) {
-                    stopped.get()?.let { reason ->
-                        ui.onTransferFailed(name, reason)
-                        return false
-                    }
+                    stopped.get()?.let { return it }
 
                     // Flow control: at most ACK_WINDOW bytes ahead of what the supporter stored.
                     if (!sending.awaitWindow(offset, ackTimeoutMillis)) {
-                        ui.onTransferFailed(name, stopped.get() ?: TIMEOUT)
                         if (stopped.get() == TIMEOUT) {
                             cancel(context, viewerId, transferId, TIMEOUT) // still there, but stopped answering
                         }
-                        return false
+                        return stopped.get() ?: TIMEOUT
                     }
 
                     val read = input.read(buffer, 0, minOf(buffer.size.toLong(), file.size - offset).toInt())
@@ -229,26 +229,21 @@ class FileTransferHandler(
                 }
             }
 
-            stopped.get()?.let { reason ->
-                ui.onTransferFailed(name, reason)
-                return false
-            }
+            stopped.get()?.let { return it }
 
             val complete = FileComplete.newBuilder().setTransferId(transferId).setSha256(ByteString.copyFrom(digest.digest()))
             context.send(viewerId, SessionPayload.newBuilder().setFileComplete(complete).build())
 
             // Sent is not saved: the supporter's side may still fail the checksum or have nowhere to put the file.
             if (!sending.awaitSaved(saveTimeoutMillis)) {
-                ui.onTransferFailed(name, stopped.get() ?: "cancelled")
-                return false
+                return stopped.get() ?: "cancelled"
             }
 
-            return true
+            return null
         } catch (e: IOException) {
             // The file vanished or became unreadable: tell the supporter, so it does not wait for the rest.
-            ui.onTransferFailed(name, "io")
             cancel(context, viewerId, transferId, "io")
-            return false
+            return "io"
         } finally {
             outgoing.remove(key)
         }
@@ -259,11 +254,19 @@ class FileTransferHandler(
         val name = TransferFiles.sanitizeFileName(offer.name)
         val size = offer.size
         val withdrawn = CompletableDeferred<Unit>()
+        var busy = false
         val acceptable = synchronized(gate) {
             // Open questions count toward the limit too: a supporter cannot queue up dialogs on the customer's screen.
             TransferFiles.isValidTransferId(offer.transferId) && size >= 0 && size <= TransferFiles.MAX_FILE_SIZE &&
-                !incoming.containsKey(key) && incoming.size + asking.size < MAX_CONCURRENT_INCOMING && asking.putIfAbsent(key, withdrawn) == null
+                !incoming.containsKey(key) && !asking.containsKey(key) &&
+                (incoming.size + asking.size < MAX_CONCURRENT_INCOMING).also { free -> busy = !free } && asking.putIfAbsent(key, withdrawn) == null
         }
+        if (busy) {
+            // Often the files of other supporters: "declined" would blame the customer, who was never asked.
+            cancel(context, viewerId, offer.transferId, BUSY)
+            return
+        }
+
         if (!acceptable) {
             decide(context, viewerId, offer.transferId, false)
             return
@@ -273,7 +276,7 @@ class FileTransferHandler(
             // null: no answer in time or withdrawn; leaving the block closes the dialog.
             val answer = withTimeoutOrNull(questionTimeoutMillis) {
                 coroutineScope {
-                    val confirm = async { ui.confirmIncoming(name, size) }
+                    val confirm = async { ui.confirmIncoming(context.displayNameOf(viewerId)?.take(MAX_SUPPORTER), name, size) }
                     select<Boolean?> {
                         confirm.onAwait { it }
                         withdrawn.onAwait { null }
@@ -440,6 +443,13 @@ class FileTransferHandler(
         /** The receiver's question: 10 s shorter than the sender waits (110 s), as `TransferFiles.QuestionTimeout` in C#. */
         const val QUESTION_TIMEOUT_MILLIS = 110_000L
         private const val TIMEOUT = "timeout"
+
+        /** The supporter said no or did not answer: nothing more to explain. */
+        private const val DECLINED = ""
+
+        /** `FileCancel.reason` for an offer nobody is asked about: too many files at once (of all supporters). */
+        private const val BUSY = "busy"
+        private const val MAX_SUPPORTER = 100
 
         /** 10 s less than [decisionTimeoutMillis] – proportionally less for the short timeouts of the tests. */
         fun questionTimeoutFor(decisionTimeoutMillis: Long): Long = decisionTimeoutMillis - minOf(10_000L, decisionTimeoutMillis / 12)

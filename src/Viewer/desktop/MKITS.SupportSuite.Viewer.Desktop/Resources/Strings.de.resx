@@ -38,9 +38,12 @@ Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Se
   <data name="Viewer_Chat" xml:space="preserve"><value>Chat</value></data>
   <data name="Viewer_ChatSend" xml:space="preserve"><value>Senden</value></data>
   <data name="Viewer_ChatYou" xml:space="preserve"><value>Sie</value></data>
+  <data name="Viewer_ChatSupporter" xml:space="preserve"><value>{0} (Supporter)</value></data>
+  <data name="Viewer_ChatNotShown" xml:space="preserve"><value>Ihre Nachricht hat am entfernten Computer niemand gesehen: Dort ist niemand angemeldet, oder das Fenster des Support-Programms läuft nicht.</value></data>
   <data name="Viewer_End" xml:space="preserve"><value>Sitzung beenden</value></data>
   <data name="Viewer_Fullscreen" xml:space="preserve"><value>Vollbild</value></data>
   <data name="Viewer_EndConfirm" xml:space="preserve"><value>Wirklich beenden?</value></data>
+  <data name="Viewer_EndConfirmAll" xml:space="preserve"><value>Für alle beenden?</value></data>
   <data name="Viewer_EndsSoon" xml:space="preserve"><value>Diese Sitzung endet in {0} Min. – so lange darf eine Sitzung auf diesem Server höchstens dauern. Um danach weiterzuarbeiten, starten Sie eine neue Sitzung.</value></data>
   <data name="Viewer_Reconnecting" xml:space="preserve"><value>Verbindung unterbrochen – neuer Verbindungsversuch …</value></data>
   <data name="Viewer_Reopen" xml:space="preserve"><value>Erneut öffnen</value></data>
@@ -118,6 +121,8 @@ Fahren Sie nur fort, wenn Sie die Sitzung selbst in der Weboberfläche dieses Se
   <data name="Viewer_FileReason_timeout" xml:space="preserve"><value>die Gegenseite hat nicht mehr geantwortet</value></data>
   <data name="Viewer_FileReason_connection" xml:space="preserve"><value>die Verbindung wurde unterbrochen</value></data>
   <data name="Viewer_FileReason_cancelled" xml:space="preserve"><value>abgebrochen</value></data>
+  <data name="Viewer_FileReason_busy" xml:space="preserve"><value>dort werden gerade andere Dateien empfangen, bitte erneut versuchen</value></data>
+  <data name="Viewer_FileReason_no_user" xml:space="preserve"><value>es kann niemand gefragt werden (niemand ist angemeldet, oder das Fenster des Support-Programms läuft nicht)</value></data>
   <data name="Viewer_FileOffering" xml:space="preserve"><value>Biete {0} dem Kunden an …</value></data>
   <data name="Viewer_FileSent" xml:space="preserve"><value>Gesendet: {0}</value></data>
   <data name="Viewer_FileNotSent" xml:space="preserve"><value>Nicht gesendet (abgelehnt oder fehlgeschlagen): {0}</value></data>

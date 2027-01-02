@@ -56,6 +56,9 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
   the reboot – the temporary service has removed itself.
 - [ ] Join the session as a second supporter (an Admin), once with each viewer: both see each other's name and who has mouse
   and keyboard; *Take over mouse and keyboard* works in both directions, also while the other one holds a key.
+  Write to the customer from each: the other one sees it too, marked *(supporter)*. Let the customer send a file: the one
+  who accepts gets it at once, also while the other one has not answered. *End session* asks *End for everybody?*.
+- [ ] Managed device with nobody logged on: a chat message and a file are answered with the reason at once.
 - [ ] Turn off the customer's network for about 20 seconds: the session continues without asking again.
 - [ ] Ending works from both sides; the session list shows the session as ended.
 - [ ] Start the client with a code that has expired (or was used already): it offers *Enter a new code*; a new code

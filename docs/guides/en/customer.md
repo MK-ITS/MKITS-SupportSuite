@@ -32,8 +32,9 @@ control of.
 - **Recording:** if your supporter's organization records sessions, the program tells you before you agree and shows
   *This session is being recorded* for as long as it lasts. Screen images, chat and file names are then stored on the
   support server; only its administrators can view them.
-- **Chat:** you can write messages to your supporter in the window.
-- **Files:** when your supporter wants to send you a file, you are asked first; accepted files are saved in your
+- **Chat:** you can write messages to your supporter in the window. If several supporters are connected, all of them see
+  the messages.
+- **Files:** when a supporter wants to send you a file, you are asked first, with the supporter's name; accepted files are saved in your
   *Downloads* folder. You can send files to your supporter with *Send file …*.
 - **Administrator rights (Windows):** for some tasks your supporter may ask you to click **Restart with administrator
   rights** and to confirm the Windows prompt. Then your supporter can also handle Windows security prompts. This mode

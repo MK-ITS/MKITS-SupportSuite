@@ -194,7 +194,12 @@ class MainActivity : Activity() {
 
         fileDialog = AlertDialog.Builder(this)
             .setTitle(R.string.file_title)
-            .setMessage(getString(R.string.file_text, prompt.fileName, Formatter.formatShortFileSize(this, prompt.size)))
+            .setMessage(
+                getString(
+                    R.string.file_text, prompt.fileName, Formatter.formatShortFileSize(this, prompt.size),
+                    prompt.supporter ?: getString(R.string.file_supporter),
+                ),
+            )
             .setCancelable(false)
             .setPositiveButton(R.string.file_accept) { _, _ -> SessionController.answerFile(true) }
             .setNegativeButton(R.string.file_decline) { _, _ -> SessionController.answerFile(false) }

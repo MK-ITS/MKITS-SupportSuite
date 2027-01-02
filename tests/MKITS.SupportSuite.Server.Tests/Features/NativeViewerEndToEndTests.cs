@@ -124,7 +124,7 @@ public sealed class NativeViewerEndToEndTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
-    public async Task SecondWindow_HasControl_AndTheFirstCanTakeItBack()
+    public async Task SecondWindow_HasControl_AndTheFirstCanTakeItBack_AndBothSeeTheChat()
     {
         var created = (await Sessions.CreateAdHocAsync(_supporterId, null)).Session!;
         var ui = new RecordingUi(grant: true);
@@ -145,6 +145,13 @@ public sealed class NativeViewerEndToEndTests : IAsyncLifetime, IDisposable
         await first.TakeControlAsync(CancellationToken.None);
         await firstEvents.WaitForControlAsync(true);
         await secondEvents.WaitForControlAsync(false);
+
+        // What one of them writes to the customer, the other one sees too – under the server's name, not the claimed one.
+        var name = Assert.Single(secondEvents.Participants.Last().Others).Name;
+        Assert.True(await first.SendAsync(new SessionPayload { ChatMessage = new ChatMessage { Author = "Somebody else", Text = "please restart" } }, CancellationToken.None));
+        var passedOn = await secondEvents.WaitForSupporterChatAsync();
+        Assert.Equal((name, "please restart"), (passedOn.Author, passedOn.Text));
+        Assert.DoesNotContain(firstEvents.Payloads, p => p.ChatMessage?.FromSupporter == true);
 
         await first.EndAsync(CancellationToken.None);
         await Task.WhenAll(firstRun, secondRun, agentRun).WaitAsync(Timeout);
@@ -349,6 +356,21 @@ public sealed class NativeViewerEndToEndTests : IAsyncLifetime, IDisposable
         public ConcurrentQueue<ParticipantsView> Participants { get; } = new();
 
         public void OnParticipantsChanged(ParticipantsView participants) => Participants.Enqueue(participants);
+
+        public async Task<ChatMessage> WaitForSupporterChatAsync()
+        {
+            var deadline = DateTime.UtcNow + NativeViewerEndToEndTests.Timeout;
+            while (true)
+            {
+                if (Payloads.FirstOrDefault(p => p.ChatMessage?.FromSupporter == true) is { } found)
+                {
+                    return found.ChatMessage;
+                }
+
+                Assert.True(DateTime.UtcNow < deadline, "no message of the other supporter");
+                await Task.Delay(50);
+            }
+        }
 
         public async Task WaitForControlAsync(bool hasControl)
         {
