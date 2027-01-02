@@ -261,6 +261,7 @@ public sealed class SessionService(
 
         var updated = await db.Sessions
             .Where(s => s.Id == sessionId && s.Status == SessionStatus.WaitingForAgent && s.CodeHash != null && s.CodeExpiresAt > now)
+            .Where(s => db.Users.Any(u => u.Id == s.OwnerUserId && !u.IsDisabled)) // also if that changes just now
             .ExecuteUpdateAsync(
                 // The hash stays (the status makes the code unusable): a second start of the client learns "already used".
                 update => update
@@ -467,10 +468,10 @@ public sealed class SessionService(
     /// <param name="sessionId">The session to join.</param>
     /// <param name="userId">The supporter.</param>
     /// <param name="userIsAdmin">Whether the supporter is an Admin (may join every session).</param>
-    /// <param name="login">The login the ticket is for: it is worth nothing once that login ended. Without one it ends with the user's current logins.</param>
+    /// <param name="login">The login the ticket is for: it is worth nothing once that login ended.</param>
     /// <param name="cancellationToken">Cancellation.</param>
     public async Task<string?> IssueViewerTicketAsync(
-        Guid sessionId, Guid userId, bool userIsAdmin, LoginReference? login = null, CancellationToken cancellationToken = default)
+        Guid sessionId, Guid userId, bool userIsAdmin, LoginReference login, CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var session = await db.Sessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken).ConfigureAwait(false);
@@ -481,18 +482,9 @@ public sealed class SessionService(
         }
 
         var permissions = await PermissionsAsync(session, userId, userIsAdmin, cancellationToken).ConfigureAwait(false);
-        if (permissions == DevicePermissions.None)
-        {
-            return null;
-        }
-
-        if (login is null)
-        {
-            var stamp = await db.Users.Where(u => u.Id == userId).Select(u => u.SecurityStamp).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-            login = stamp is null ? null : new LoginReference(stamp, null);
-        }
-
-        return viewerTickets.Issue(sessionId, userId, options.CurrentValue.ViewerTicketLifetime, permissions, login);
+        return permissions == DevicePermissions.None
+            ? null
+            : viewerTickets.Issue(sessionId, userId, options.CurrentValue.ViewerTicketLifetime, permissions, login);
     }
 
     /// <summary>

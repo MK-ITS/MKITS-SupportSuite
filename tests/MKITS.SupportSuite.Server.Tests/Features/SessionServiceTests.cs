@@ -383,8 +383,8 @@ public sealed class SessionServiceTests : IDisposable
     {
         var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
 
-        Assert.Null(await _service.IssueViewerTicketAsync(created.SessionId, _otherSupporter, userIsAdmin: false));
-        var ticket = await _service.IssueViewerTicketAsync(created.SessionId, _supporter, userIsAdmin: false);
+        Assert.Null(await _service.IssueTicketAsync(_database, created.SessionId, _otherSupporter, userIsAdmin: false));
+        var ticket = await _service.IssueTicketAsync(_database, created.SessionId, _supporter, userIsAdmin: false);
 
         Assert.NotNull(ticket);
         var grant = Assert.IsType<ViewerTicketGrant>(_tickets.Redeem(ticket));
@@ -489,7 +489,7 @@ public sealed class SessionServiceTests : IDisposable
     public async Task ViewerTicket_Expires()
     {
         var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
-        var ticket = await _service.IssueViewerTicketAsync(created.SessionId, _supporter, userIsAdmin: false);
+        var ticket = await _service.IssueTicketAsync(_database, created.SessionId, _supporter, userIsAdmin: false);
 
         _time.Advance(_options.ViewerTicketLifetime);
 
@@ -516,7 +516,7 @@ public sealed class SessionServiceTests : IDisposable
         var created = (await _service.CreateAdHocAsync(_supporter, null)).Session!;
         await _service.EndAsync(created.SessionId, _supporter, actorIsAdmin: false);
 
-        Assert.Null(await _service.IssueViewerTicketAsync(created.SessionId, _supporter, userIsAdmin: true));
+        Assert.Null(await _service.IssueTicketAsync(_database, created.SessionId, _supporter, userIsAdmin: true));
     }
 
     [Fact]

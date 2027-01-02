@@ -92,7 +92,7 @@ public sealed class RelayLoadTests(ITestOutputHelper output) : IAsyncLifetime, I
     private async Task<(TestPeer Agent, TestPeer Viewer, Guid SessionId, int Index)> StartAsync(CreatedSession session, int index)
     {
         var (agent, _, _) = await TestPeer.ConnectAgentAsync(_factory.Server, session.Code);
-        var ticket = Assert.IsType<string>(await Sessions.IssueViewerTicketAsync(session.SessionId, _supporterId, userIsAdmin: false));
+        var ticket = Assert.IsType<string>(await Sessions.IssueTicketAsync(_factory, session.SessionId, _supporterId, userIsAdmin: false));
         var (viewer, _) = await TestPeer.ConnectViewerAsync(_factory.Server, ticket);
 
         var request = (await agent.ExpectEventuallyAsync(Frame.BodyOneofCase.ConsentRequest)).ConsentRequest;

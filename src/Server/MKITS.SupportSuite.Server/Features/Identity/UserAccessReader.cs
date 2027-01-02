@@ -41,12 +41,13 @@ public sealed class UserAccessReader(
             IsAdmin: isAdmin && user.TwoFactorEnabled);
     }
 
-    /// <summary>The login to bind a viewer to; <c>null</c> for a login without a security stamp (never valid).</summary>
+    /// <summary>The login to bind a viewer to; <c>null</c> for a login without a security stamp or an id (never valid).</summary>
     public LoginReference? LoginOf(ClaimsPrincipal principal)
     {
         ArgumentNullException.ThrowIfNull(principal);
         return principal.FindFirstValue(identity.Value.ClaimsIdentity.SecurityStampClaimType) is { } stamp
-            ? new LoginReference(stamp, principal.FindFirstValue(RevokedLogins.ClaimType))
+            && principal.FindFirstValue(RevokedLogins.ClaimType) is { } loginId
+            ? new LoginReference(stamp, loginId)
             : null;
     }
 

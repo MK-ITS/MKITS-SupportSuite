@@ -51,7 +51,7 @@ public sealed class AgentEndToEndTests : IAsyncLifetime, IDisposable
 
         await ui.WaitForStatusAsync(AgentStatus.WaitingForSupporter);
 
-        var ticket = await Sessions.IssueViewerTicketAsync(created.SessionId, _supporterId, userIsAdmin: false);
+        var ticket = await Sessions.IssueTicketAsync(_factory, created.SessionId, _supporterId, userIsAdmin: false);
         var (viewer, viewerAuth) = await TestPeer.ConnectViewerAsync(_factory.Server, ticket!);
         await using var viewerHandle = viewer;
         await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Active);
@@ -106,7 +106,7 @@ public sealed class AgentEndToEndTests : IAsyncLifetime, IDisposable
         var run = agent.RunAsync(CancellationToken.None);
         await ui.WaitForStatusAsync(AgentStatus.WaitingForSupporter);
 
-        var ticket = await Sessions.IssueViewerTicketAsync(created.SessionId, _supporterId, userIsAdmin: false);
+        var ticket = await Sessions.IssueTicketAsync(_factory, created.SessionId, _supporterId, userIsAdmin: false);
         var (viewer, _) = await TestPeer.ConnectViewerAsync(_factory.Server, ticket!);
         await using var viewerHandle = viewer;
         await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.SessionState, f => f.SessionState.Status == WireStatus.Active);
@@ -159,7 +159,7 @@ public sealed class AgentEndToEndTests : IAsyncLifetime, IDisposable
         var run = agent.RunAsync(CancellationToken.None);
         await ui.WaitForStatusAsync(AgentStatus.WaitingForSupporter);
 
-        var ticket = await Sessions.IssueViewerTicketAsync(created.SessionId, _supporterId, userIsAdmin: false);
+        var ticket = await Sessions.IssueTicketAsync(_factory, created.SessionId, _supporterId, userIsAdmin: false);
         var (viewer, _) = await TestPeer.ConnectViewerAsync(_factory.Server, ticket!);
         await using var viewerHandle = viewer;
 

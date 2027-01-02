@@ -315,14 +315,9 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
         var (_, device, viewer, sessionId) = await ActiveSessionAsync(); // another login
         await using var deviceHandle = device;
         await using var viewerHandle = viewer;
-        string stamp;
-        await using (var db = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContextAsync())
-        {
-            stamp = (await db.Users.Where(u => u.Id == _supporterId).Select(u => u.SecurityStamp).SingleAsync())!;
-        }
-
-        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(RevokedLogins.ClaimType, "this-login")]));
-        var ticket = await Sessions.IssueViewerTicketAsync(sessionId, _supporterId, userIsAdmin: false, new LoginReference(stamp, "this-login"));
+        var login = await _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().LoginOfAsync(_supporterId, "this-login");
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(RevokedLogins.ClaimType, login.LoginId)]));
+        var ticket = await Sessions.IssueViewerTicketAsync(sessionId, _supporterId, userIsAdmin: false, login);
         var (here, _) = await TestPeer.ConnectViewerAsync(_factory.Server, ticket!);
         await using var hereHandle = here;
 
@@ -421,8 +416,8 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
         var (sessionId, _) = await Launcher.OpenAsync(_supporterId, isAdmin: true, deviceId);
 
         // the session's owner has no permission as a non-admin: no ticket
-        Assert.Null(await Sessions.IssueViewerTicketAsync(sessionId!.Value, _supporterId, userIsAdmin: false));
-        Assert.NotNull(await Sessions.IssueViewerTicketAsync(sessionId.Value, _supporterId, userIsAdmin: true));
+        Assert.Null(await Sessions.IssueTicketAsync(_factory, sessionId!.Value, _supporterId, userIsAdmin: false));
+        Assert.NotNull(await Sessions.IssueTicketAsync(_factory, sessionId.Value, _supporterId, userIsAdmin: true));
     }
 
     [Fact]
@@ -576,7 +571,7 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
     }
 
     private async Task<string> TicketAsync(Guid sessionId) =>
-        Assert.IsType<string>(await Sessions.IssueViewerTicketAsync(sessionId, _supporterId, userIsAdmin: false));
+        Assert.IsType<string>(await Sessions.IssueTicketAsync(_factory, sessionId, _supporterId, userIsAdmin: false));
 
     private async Task<SessionStatus> DbStatusAsync(Guid sessionId)
     {

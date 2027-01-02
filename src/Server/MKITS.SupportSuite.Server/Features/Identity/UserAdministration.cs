@@ -269,17 +269,16 @@ public sealed class UserAdministration(
             return AdminActionResult.Fail(ErrorLastAdmin);
         }
 
+        // Stored together with the new security stamp, which invalidates cookies, interactive circuits and viewers.
         user.IsDisabled = disabled;
-        var result = await userManager.UpdateAsync(user).ConfigureAwait(false);
+        var result = await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
         if (!result.Succeeded)
         {
             return FromIdentity(result);
         }
 
-        // Removes the user from live sessions (right after the commit, not after the audit write, which may fail) and
-        // invalidates cookies and interactive circuits.
+        // Removes the user from live sessions: right after the commit, not after the audit write, which may fail.
         accessChanges.Notify();
-        await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
         if (disabled)
         {
             await sessions.RevokeUnusedCodesAsync(userId, actorId).ConfigureAwait(false);
@@ -327,7 +326,8 @@ public sealed class UserAdministration(
             return AdminActionResult.Fail(ErrorLastAdmin);
         }
 
-        // The new role first: if that fails, the user keeps the old one instead of ending up with none.
+        // All or nothing: never without any role, and never a new role while the logins (and viewers) of the old one last.
+        await using var transaction = await BeginAsync(scope).ConfigureAwait(false);
         var currentRoles = await userManager.GetRolesAsync(user).ConfigureAwait(false);
         if (!currentRoles.Contains(role))
         {
@@ -340,14 +340,18 @@ public sealed class UserAdministration(
 
         var others = currentRoles.Where(r => r != role).ToList();
         var result = others.Count == 0 ? IdentityResult.Success : await userManager.RemoveFromRolesAsync(user, others).ConfigureAwait(false);
-        accessChanges.Notify(); // a former Admin keeps only what the groups grant – also if removing failed halfway
+        if (result.Succeeded)
+        {
+            result = await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
+        }
+
         if (!result.Succeeded)
         {
             return FromIdentity(result);
         }
 
-        await userManager.UpdateSecurityStampAsync(user).ConfigureAwait(false);
-        accessChanges.Notify(); // the logins of the old role ended
+        await transaction.CommitAsync().ConfigureAwait(false);
+        accessChanges.Notify(); // the logins of the old role ended; a former Admin keeps only what the groups grant
         await AuditAsync(AuditEventTypes.UserChanged, actorId, userId, ("role", role)).ConfigureAwait(false);
         return AdminActionResult.Ok();
     }

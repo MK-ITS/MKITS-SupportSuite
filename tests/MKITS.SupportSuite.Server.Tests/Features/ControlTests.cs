@@ -142,7 +142,7 @@ public sealed class ControlTests : IAsyncLifetime, IDisposable
     private string Ticket(Guid userId, DevicePermissions permissions)
     {
         using var db = _factory.Services.GetRequiredService<IDbContextFactory<MkitsDbContext>>().CreateDbContext();
-        var login = new LoginReference(db.Users.Where(u => u.Id == userId).Select(u => u.SecurityStamp).Single()!, null);
+        var login = new LoginReference(db.Users.Where(u => u.Id == userId).Select(u => u.SecurityStamp).Single()!, "test-login");
         return _factory.Services.GetRequiredService<ViewerTicketStore>().Issue(_sessionId, userId, TimeSpan.FromMinutes(1), permissions, login);
     }
 

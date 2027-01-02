@@ -441,7 +441,7 @@ public sealed class RelayTests : IAsyncLifetime, IDisposable
 
     private async Task<string> TicketAsync(Guid sessionId)
     {
-        var ticket = await Sessions.IssueViewerTicketAsync(sessionId, _supporterId, userIsAdmin: false);
+        var ticket = await Sessions.IssueTicketAsync(_factory, sessionId, _supporterId, userIsAdmin: false);
         return Assert.IsType<string>(ticket);
     }
 

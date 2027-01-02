@@ -351,7 +351,7 @@ public sealed class ViewerResumeTests : IAsyncLifetime, IDisposable
     }
 
     private async Task<string> TicketAsync() =>
-        Assert.IsType<string>(await Sessions.IssueViewerTicketAsync(_sessionId, _supporterId, userIsAdmin: false));
+        Assert.IsType<string>(await Sessions.IssueTicketAsync(_factory, _sessionId, _supporterId, userIsAdmin: false));
 
     private static async Task<Frame?> ReadToTheEndAsync(TestPeer peer)
     {

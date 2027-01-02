@@ -10,9 +10,9 @@ namespace MKITS.SupportSuite.Server.Features.Identity;
 /// </summary>
 /// <param name="securityStamp">The user's security stamp at that time; changes with the password, the role and the second factor.</param>
 /// <param name="loginId">The id of the login (<see cref="RevokedLogins.ClaimType"/>), revoked by logging out.</param>
-public sealed class LoginReference(string securityStamp, string? loginId)
+public sealed class LoginReference(string securityStamp, string loginId)
 {
     public string SecurityStamp { get; } = securityStamp;
 
-    public string? LoginId { get; } = loginId;
+    public string LoginId { get; } = loginId;
 }
