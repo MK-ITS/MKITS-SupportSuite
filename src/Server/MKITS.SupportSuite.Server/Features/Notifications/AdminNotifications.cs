@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Threading.Channels;
+using MKITS.SupportSuite.Common.Timing;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Options;
@@ -42,6 +43,16 @@ public sealed record AdminNotification(string SubjectKey, string BodyKey, IReadO
         "Mail_CertificateExpiring_Subject",
         "Mail_CertificateExpiring_Body",
         [host, notAfter, daysLeft]);
+
+    public static AdminNotification ClockJumped(string before, string now) => new(
+        "Mail_ClockJumped_Subject",
+        "Mail_ClockJumped_Body",
+        [before, now]);
+
+    public static AdminNotification ClockWrong(string serverTime, string realTime) => new(
+        "Mail_ClockWrong_Subject",
+        "Mail_ClockWrong_Body",
+        [serverTime, realTime]);
 
     public static AdminNotification AdminRecovered(string userName) => new(
         "Mail_AdminRecovered_Subject",
@@ -213,7 +224,7 @@ public sealed partial class AdminNotificationDispatcher(
 
     private bool TryTakeQuota()
     {
-        var now = timeProvider.GetUtcNow();
+        var now = timeProvider.GetSteadyTime();
         while (_sent.Count > 0 && _sent.Peek() <= now - TimeSpan.FromHours(1))
         {
             _sent.Dequeue();

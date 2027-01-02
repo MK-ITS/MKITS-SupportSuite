@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.WebSockets;
 using System.Threading.Channels;
 using MKITS.SupportSuite.Common.Protocol;
+using MKITS.SupportSuite.Common.Timing;
 using MKITS.SupportSuite.Server.Infrastructure.Monitoring;
 using Frame = MKITS.SupportSuite.Common.Protocol.V0.Frame;
 using PeerRole = MKITS.SupportSuite.Common.Protocol.V0.PeerRole;
@@ -56,8 +57,8 @@ public sealed class PeerConnection : IDisposable
         _timeProvider = timeProvider;
         Role = role;
         RemoteAddress = remoteAddress;
-        _lastReceivedTicks = timeProvider.GetUtcNow().UtcTicks;
-        LastPingSent = timeProvider.GetUtcNow();
+        _lastReceivedTicks = timeProvider.GetSteadyTime().UtcTicks;
+        LastPingSent = timeProvider.GetSteadyTime();
         _metrics = metrics;
         _metrics?.ConnectionOpened(role);
     }
@@ -253,7 +254,7 @@ public sealed class PeerConnection : IDisposable
                 }
 
                 length += result.Count;
-                Interlocked.Exchange(ref _lastReceivedTicks, _timeProvider.GetUtcNow().UtcTicks);
+                Interlocked.Exchange(ref _lastReceivedTicks, _timeProvider.GetSteadyTime().UtcTicks);
 
                 if (result.EndOfMessage)
                 {

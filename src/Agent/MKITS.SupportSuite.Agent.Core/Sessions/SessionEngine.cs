@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using Google.Protobuf;
+using MKITS.SupportSuite.Common.Timing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MKITS.SupportSuite.Agent.Core.Features;
@@ -140,7 +141,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
             case Frame.BodyOneofCase.ViewerLeft:
                 if (_consented.TryRemove(frame.ViewerLeft.ViewerId, out var consent))
                 {
-                    consent.LastSeen = _timeProvider.GetUtcNow();
+                    consent.LastSeen = _timeProvider.GetSteadyTime();
                     _departed[frame.ViewerLeft.ViewerId] = consent;
                 }
 
@@ -261,7 +262,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         {
             if (_consented.TryGetValue(viewer.Id, out var consent))
             {
-                consent.LastSeen = _timeProvider.GetUtcNow();
+                consent.LastSeen = _timeProvider.GetSteadyTime();
             }
 
             _handlers.ViewerGone(viewer.Id);
@@ -371,7 +372,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
         {
             // Still in _consented: this agent was away as well and did not hear that the viewer left.
             if ((_departed.TryRemove(previous, out var consent) || _consented.TryRemove(previous, out consent))
-                && _timeProvider.GetUtcNow() - consent.LastSeen <= DepartedConsentPeriod
+                && _timeProvider.GetSteadyTime() - consent.LastSeen <= DepartedConsentPeriod
                 && consent.DisplayName == joined.DisplayName && (permissions & ~consent.Permissions) == ViewerPermissions.None)
             {
                 _consented[joined.ViewerId] = new Consent(consent.DisplayName, consent.Permissions);

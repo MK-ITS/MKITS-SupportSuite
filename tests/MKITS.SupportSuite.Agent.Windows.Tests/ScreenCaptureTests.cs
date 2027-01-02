@@ -247,6 +247,10 @@ public sealed class ScreenCaptureTests
 
         public override DateTimeOffset GetUtcNow() => _now;
 
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _now.Ticks;
+
         public void Advance(TimeSpan by) => _now += by;
     }
 }

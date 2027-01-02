@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class TouchInputHandler(
     private val injector: InputInjector,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : ChannelHandler {
     private val strokes = ConcurrentHashMap<String, StrokeState>()
 

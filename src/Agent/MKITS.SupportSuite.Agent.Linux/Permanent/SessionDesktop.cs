@@ -4,6 +4,7 @@
 using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Linux.Platform;
 using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Timing;
 
 namespace MKITS.SupportSuite.Agent.Linux.Permanent;
 
@@ -112,7 +113,7 @@ internal sealed class SessionDesktop(
 
     private Connected? Current()
     {
-        var now = _time.GetUtcNow();
+        var now = _time.GetSteadyTime();
         LoginSession? session;
         if (_current is { IsBroken: false } current)
         {

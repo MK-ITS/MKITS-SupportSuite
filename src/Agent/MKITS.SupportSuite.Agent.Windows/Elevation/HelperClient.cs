@@ -9,6 +9,7 @@ using System.Security.Principal;
 using System.Text;
 using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Timing;
 
 namespace MKITS.SupportSuite.Agent.Windows.Elevation;
 
@@ -32,7 +33,7 @@ internal sealed partial class HelperClient : IScreenSource, IInputInjector, IDis
     private readonly SemaphoreSlim _writeLock = new(1, 1); // input goes out while a response is awaited
     private List<MonitorDescriptor> _monitors = [];
     private IReadOnlyCollection<VideoCodec>? _streamCodecs;
-    private DateTime _monitorsLoaded;
+    private DateTimeOffset _monitorsLoaded; // steady time
     private int _broken;
 
     private readonly TimeSpan _requestTimeout;
@@ -122,7 +123,7 @@ internal sealed partial class HelperClient : IScreenSource, IInputInjector, IDis
 
     public IReadOnlyList<MonitorDescriptor> GetMonitors()
     {
-        if (DateTime.UtcNow - _monitorsLoaded < MonitorCacheTime)
+        if (TimeProvider.System.GetSteadyTime() - _monitorsLoaded < MonitorCacheTime)
         {
             return _monitors;
         }
@@ -148,7 +149,7 @@ internal sealed partial class HelperClient : IScreenSource, IInputInjector, IDis
         }
 
         _monitors = monitors;
-        _monitorsLoaded = DateTime.UtcNow;
+        _monitorsLoaded = TimeProvider.System.GetSteadyTime();
         return monitors;
     }
 

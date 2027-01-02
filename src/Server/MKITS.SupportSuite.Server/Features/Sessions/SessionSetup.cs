@@ -46,7 +46,7 @@ public sealed partial class SessionMaintenance(SessionService sessions, ViewerTi
             try
             {
                 await sessions.ExpireAsync(stoppingToken).ConfigureAwait(false);
-                tickets.Purge(timeProvider.GetUtcNow());
+                tickets.Purge();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -140,6 +140,14 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   three seconds for the database. *Last seen*, address and version are now stored together, and enrollments queue.
 - A changed consent policy of a device group applies to the next session, also on devices that are online; before, they
   kept the old one until they connected again (security review F34).
+- A correction of a computer's clock (time synchronization after the start, a virtual machine that was paused) no longer
+  disturbs anything. Set forward by two minutes on the server, it cut all connections; set back by an hour on the
+  customer's computer, it froze the picture for an hour; during an agent update, it undid the update.
+- A server that starts with a date in the future no longer deletes all recordings and the whole history at once: after a
+  jump of the date nothing is deleted for a day, and the Admins get an e-mail (security review F35).
+- The Admins get an e-mail when the server's clock is wrong by more than a minute, and the message about a refused
+  authenticator code shows the server's time. Codes depend on it, and nothing said so. On the customer's side, the message
+  about an unverifiable certificate shows the date and time the computer is set to – the usual reason.
 - *Last seen* of devices that are online is stored every 15 minutes, so it is not weeks old after a power failure of the
   server.
 

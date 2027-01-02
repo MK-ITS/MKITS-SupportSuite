@@ -328,6 +328,7 @@ public sealed partial class RecordingRetention(
     RecordingStore store,
     IAuditLog auditLog,
     TimeProvider timeProvider,
+    RetentionGuard guard,
     ILogger<RecordingRetention> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
@@ -335,6 +336,11 @@ public sealed partial class RecordingRetention(
     /// <summary>One pass; returns the number of deleted recordings.</summary>
     public async Task<int> DeleteExpiredAsync(CancellationToken cancellationToken)
     {
+        if (!await guard.MayDeleteAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return 0;
+        }
+
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var now = timeProvider.GetUtcNow();
         var expired = await db.Recordings.Where(r => r.ExpiresAt <= now).ToListAsync(cancellationToken).ConfigureAwait(false);

@@ -152,7 +152,7 @@ export class ViewerSession {
     socket.binaryType = "arraybuffer";
     this.socket = socket;
 
-    this.lastReceived = Date.now();
+    this.lastReceived = performance.now();
     this.heard = false;
     this.askedAt = 0;
     this.resuming = false;
@@ -165,7 +165,7 @@ export class ViewerSession {
       if (!(event.data instanceof ArrayBuffer)) {
         return;
       }
-      this.lastReceived = Date.now();
+      this.lastReceived = performance.now();
       this.heard = true;
       const data = new Uint8Array(event.data);
       // Process strictly in order (decryption is async, sequence numbers must be checked in order).
@@ -186,11 +186,11 @@ export class ViewerSession {
    * {@link ASK_AFTER_MS} it is asked, so this usually shows within 35 seconds.
    */
   private checkAlive(): void {
-    const silent = Date.now() - this.lastReceived;
+    const silent = performance.now() - this.lastReceived;
     if (silent > (this.heard ? IDLE_TIMEOUT_MS : CONNECT_TIMEOUT_MS)) {
       this.lost();
     } else if (silent >= ASK_AFTER_MS && this.askedAt <= this.lastReceived) {
-      this.askedAt = Date.now();
+      this.askedAt = performance.now();
       this.probe(ASK_TIMEOUT_MS);
     }
   }
@@ -204,8 +204,8 @@ export class ViewerSession {
     if (!socket || !this.authenticated) {
       return; // still connecting (its own limit), or lost already
     }
-    const asked = Date.now();
-    this.sendFrame({ case: "ping", value: { timestampMs: BigInt(asked) } });
+    const asked = performance.now(); // not Date.now(): the computer's clock may be corrected at any moment
+    this.sendFrame({ case: "ping", value: { timestampMs: BigInt(Date.now()) } });
     setTimeout(() => {
       if (this.socket === socket && this.lastReceived < asked) {
         this.lost();

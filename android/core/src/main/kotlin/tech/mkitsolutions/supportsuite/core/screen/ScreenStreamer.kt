@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap
 class ScreenStreamer(
     private val source: ScreenSource,
     private val scope: CoroutineScope,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : ChannelHandler, Closeable {
     private val viewers = ConcurrentHashMap<String, ViewerStream>()
 

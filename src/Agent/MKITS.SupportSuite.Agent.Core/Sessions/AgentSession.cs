@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using MKITS.SupportSuite.Common.Timing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MKITS.SupportSuite.Agent.Core.Features;
@@ -290,11 +291,11 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
             return ErrorCodes.AuthFailed; // lost before the session was assigned – a resume can never succeed
         }
 
-        var deadline = _timeProvider.GetUtcNow() + _options.ReconnectWindow;
+        var deadline = _timeProvider.GetSteadyTime() + _options.ReconnectWindow;
         var delay = TimeSpan.FromSeconds(1);
         string? lastError = ErrorCodes.Internal;
 
-        while (_timeProvider.GetUtcNow() < deadline && !cancellationToken.IsCancellationRequested)
+        while (_timeProvider.GetSteadyTime() < deadline && !cancellationToken.IsCancellationRequested)
         {
             lastError = await ConnectAndAuthenticateAsync(resume: true, cancellationToken).ConfigureAwait(false);
             if (lastError is null)

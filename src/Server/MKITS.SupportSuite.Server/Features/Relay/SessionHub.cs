@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using Google.Protobuf;
+using MKITS.SupportSuite.Common.Timing;
 using Microsoft.Extensions.Options;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
@@ -227,7 +228,7 @@ public sealed partial class SessionHub : IDisposable
                 return false;
             }
 
-            var live = new LiveSession(facts.Id, SessionKind.Permanent, facts.OwnerUserId, facts.Status, _timeProvider.GetUtcNow())
+            var live = new LiveSession(facts.Id, SessionKind.Permanent, facts.OwnerUserId, facts.Status, _timeProvider.GetSteadyTime())
             {
                 DeviceId = deviceId,
                 ConsentPolicy = current.ConsentPolicy,
@@ -477,7 +478,7 @@ public sealed partial class SessionHub : IDisposable
             var current = await _sessionService.GetViewerPermissionsAsync(live.Id, before.UserId, cancellationToken).ConfigureAwait(false);
             var others = live.Viewers.Count - (stale is null ? 0 : 1);
             if (displayName != before.DisplayName || (current & before.Permissions) != before.Permissions || others >= MaxViewersPerSession
-                || (departed is not null && _timeProvider.GetUtcNow() - departed.LeftAt > ViewerResumePeriod()))
+                || (departed is not null && _timeProvider.GetSteadyTime() - departed.LeftAt > ViewerResumePeriod()))
             {
                 return ViewerResumeResult.Unavailable;
             }
@@ -577,7 +578,7 @@ public sealed partial class SessionHub : IDisposable
     {
         while (true)
         {
-            var live = _sessions.GetOrAdd(facts.Id, _ => new LiveSession(facts.Id, facts.Kind, facts.OwnerUserId, facts.Status, _timeProvider.GetUtcNow()));
+            var live = _sessions.GetOrAdd(facts.Id, _ => new LiveSession(facts.Id, facts.Kind, facts.OwnerUserId, facts.Status, _timeProvider.GetSteadyTime()));
             await live.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             if (!live.IsDiscarded)
             {
@@ -595,7 +596,7 @@ public sealed partial class SessionHub : IDisposable
     private void DiscardIfEmptyLocked(LiveSession live)
     {
         if (live.Agent is null && live.Viewers.Count == 0 && live.Status == SessionStatus.WaitingForAgent
-            && (live.Departed.Count == 0 || _timeProvider.GetUtcNow() - live.Departed[^1].LeftAt > ViewerResumePeriod()))
+            && (live.Departed.Count == 0 || _timeProvider.GetSteadyTime() - live.Departed[^1].LeftAt > ViewerResumePeriod()))
         {
             live.IsDiscarded = true;
             Remove(live);
@@ -766,7 +767,7 @@ public sealed partial class SessionHub : IDisposable
             }
             else if (live.Viewers.Remove(peer.Id, out var viewer))
             {
-                live.AddDeparted(viewer, _timeProvider.GetUtcNow());
+                live.AddDeparted(viewer, _timeProvider.GetSteadyTime());
                 live.RefreshGrantedViewers();
                 live.Agent?.Send(ViewerLeftFrame(live, viewer));
                 AnnounceParticipantsLocked(live);
@@ -809,7 +810,7 @@ public sealed partial class SessionHub : IDisposable
 
     private async Task TickSessionAsync(LiveSession live, CancellationToken cancellationToken)
     {
-        var now = _timeProvider.GetUtcNow();
+        var now = _timeProvider.GetSteadyTime();
         var settings = _options.CurrentValue;
 
         // Read the session under its gate (viewers are a plain dictionary), act afterwards.
@@ -942,7 +943,7 @@ public sealed partial class SessionHub : IDisposable
     /// </summary>
     public void RecordPresence()
     {
-        var now = _timeProvider.GetUtcNow();
+        var now = _timeProvider.GetSteadyTime();
         if (now - _presenceRecorded < PresenceInterval)
         {
             return;
@@ -958,7 +959,7 @@ public sealed partial class SessionHub : IDisposable
     /// <summary>Heartbeat for devices that are online but in no session (those in a session are handled above).</summary>
     public void TickIdleDevices()
     {
-        var now = _timeProvider.GetUtcNow();
+        var now = _timeProvider.GetSteadyTime();
         foreach (var device in _devices.Values)
         {
             if (!_sessionByPeer.ContainsKey(device.Id))
@@ -1070,7 +1071,7 @@ public sealed partial class SessionHub : IDisposable
         }
 
         viewer.Consent = ViewerConsent.Requested;
-        viewer.ConsentRequestedAt = _timeProvider.GetUtcNow();
+        viewer.ConsentRequestedAt = _timeProvider.GetSteadyTime();
 
         if (live.Status != SessionStatus.Active)
         {
@@ -1538,7 +1539,7 @@ public sealed partial class SessionHub : IDisposable
         else if (now - peer.LastPingSent >= HeartbeatInterval)
         {
             peer.LastPingSent = now;
-            peer.Send(new Frame { Ping = new Ping { TimestampMs = (ulong)now.ToUnixTimeMilliseconds() } });
+            peer.Send(new Frame { Ping = new Ping { TimestampMs = (ulong)_timeProvider.GetUtcNow().ToUnixTimeMilliseconds() } });
         }
     }
 
@@ -1565,7 +1566,7 @@ public sealed partial class SessionHub : IDisposable
         }
 
         live.Status = status;
-        live.StatusSince = _timeProvider.GetUtcNow();
+        live.StatusSince = _timeProvider.GetSteadyTime();
 
         // Persist first, then notify: whoever reacts to the notification sees the stored state. If that fails, the peers
         // are told all the same – the stored state only feeds the session list, and the next change corrects it.

@@ -98,6 +98,34 @@ public sealed class ServerUpdateCheckTests : IDisposable
     }
 
     [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(45, 0, false)]
+    [InlineData(90, 0, true)]
+    [InlineData(-90, 0, true)]
+    [InlineData(600, 600, false)] // ten minutes old, from a cache
+    public async Task Check_ReportsAWrongServerClock(int secondsAhead, int age, bool reported)
+    {
+        _feed.Answer(Release("v0.1.0"));
+        _feed.Date = _time.GetUtcNow().AddSeconds(-secondsAhead);
+        _feed.Age = TimeSpan.FromSeconds(age);
+
+        await Create("0.1.0").CheckAsync(CancellationToken.None);
+
+        Assert.Equal(reported ? ["Mail_ClockWrong_Subject"] : [], _outbox.Items.Select(i => i.SubjectKey));
+    }
+
+    [Fact]
+    public async Task Check_WrongServerClock_IsReportedAlsoWhenTheFeedRefuses()
+    {
+        _feed.Answer("{}", HttpStatusCode.Forbidden);
+        _feed.Date = new DateTimeOffset(2026, 10, 1, 12, 5, 0, TimeSpan.Zero); // the test's clock says 12:00
+
+        await Create("0.1.0").CheckAsync(CancellationToken.None);
+
+        Assert.Equal(["2026-10-01 12:00:00 UTC", "2026-10-01 12:05:00 UTC"], Assert.Single(_outbox.Items).Arguments);
+    }
+
+    [Theory]
     [InlineData("0.1.0", "0.1.0-rc.1", 1)]
     [InlineData("0.1.0-rc.2", "0.1.0-rc.10", -1)] // numeric identifiers compare as numbers
     [InlineData("0.1.0-rc.1", "0.1.0-beta", 1)]
@@ -137,13 +165,20 @@ public sealed class ServerUpdateCheckTests : IDisposable
 
         public int Requests { get; private set; }
 
+        public DateTimeOffset? Date { get; set; }
+
+        public TimeSpan? Age { get; set; }
+
         public void Answer(string body, HttpStatusCode status = HttpStatusCode.OK) => (_body, _status) = (body, status);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests++;
             Assert.NotEmpty(request.Headers.UserAgent); // GitHub refuses requests without one
-            return Task.FromResult(new HttpResponseMessage(_status) { Content = new StringContent(_body, Encoding.UTF8, "application/json") });
+            var response = new HttpResponseMessage(_status) { Content = new StringContent(_body, Encoding.UTF8, "application/json") };
+            response.Headers.Date = Date;
+            response.Headers.Age = Age;
+            return Task.FromResult(response);
         }
     }
 

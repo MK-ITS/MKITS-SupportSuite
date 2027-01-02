@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using MKITS.SupportSuite.Common.Timing;
 using static MKITS.SupportSuite.Agent.Windows.Native.DxgiNative;
 
 namespace MKITS.SupportSuite.Agent.Windows.Platform.Capture;
@@ -26,7 +27,7 @@ internal sealed class DxgiGrabber(TimeProvider? timeProvider = null) : IDesktopG
         ArgumentNullException.ThrowIfNull(display);
         ArgumentNullException.ThrowIfNull(frame);
         var name = display.DeviceName;
-        if (_unavailableUntil.TryGetValue(name, out var until) && _time.GetUtcNow() < until)
+        if (_unavailableUntil.TryGetValue(name, out var until) && _time.GetSteadyTime() < until)
         {
             return false;
         }
@@ -36,7 +37,7 @@ internal sealed class DxgiGrabber(TimeProvider? timeProvider = null) : IDesktopG
             duplication = Duplication.TryCreate(name);
             if (duplication is null)
             {
-                _unavailableUntil[name] = _time.GetUtcNow() + RetryAfter;
+                _unavailableUntil[name] = _time.GetSteadyTime() + RetryAfter;
                 return false;
             }
 
@@ -53,7 +54,7 @@ internal sealed class DxgiGrabber(TimeProvider? timeProvider = null) : IDesktopG
         _duplications.Remove(name);
         if (result == GrabResult.Failed)
         {
-            _unavailableUntil[name] = _time.GetUtcNow() + RetryAfter;
+            _unavailableUntil[name] = _time.GetSteadyTime() + RetryAfter;
         }
 
         return false; // Lost (desktop switch, mode change): recreated on the next frame, GDI covers this one

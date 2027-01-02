@@ -7,6 +7,7 @@ using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Windows.Elevation;
 using MKITS.SupportSuite.Agent.Windows.Platform;
 using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Timing;
 
 namespace MKITS.SupportSuite.Agent.Windows.Permanent;
 
@@ -34,7 +35,7 @@ internal sealed class OnDemandHelper : IScreenSource, IInputInjector, IDisposabl
     private Running? _running;
     private Task<Running?>? _starting;
     private long _waitUntil; // Environment.TickCount64: a corrected clock must not make callers wait longer
-    private DateTime _lastFailure = DateTime.MinValue;
+    private DateTimeOffset _lastFailure; // steady time
     private bool _disposed;
 
     public OnDemandHelper()
@@ -134,7 +135,7 @@ internal sealed class OnDemandHelper : IScreenSource, IInputInjector, IDisposabl
 
             if (_starting is null)
             {
-                if (_disposed || console == ConsoleSessionLauncher.NoSession || DateTime.UtcNow - _lastFailure < RetryDelay)
+                if (_disposed || console == ConsoleSessionLauncher.NoSession || TimeProvider.System.GetSteadyTime() - _lastFailure < RetryDelay)
                 {
                     return null;
                 }
@@ -171,7 +172,7 @@ internal sealed class OnDemandHelper : IScreenSource, IInputInjector, IDisposabl
         _running = finished.Result; // never faulted, see Start
         if (_running is null)
         {
-            _lastFailure = DateTime.UtcNow;
+            _lastFailure = TimeProvider.System.GetSteadyTime();
         }
     }
 

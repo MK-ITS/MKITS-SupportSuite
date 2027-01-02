@@ -21,6 +21,8 @@ Most C# rules are enforced automatically by `.editorconfig` + analyzers (warning
 - Errors: throw specific exceptions for programming errors; return result types for expected failures (e.g. invalid session code).
 - Logging: `ILogger<T>`, structured message templates (`"Session {SessionId} started"`), source-generated `LoggerMessage` for hot paths. Never log secrets, passwords, session codes, tokens or key material.
 - Time: inject `TimeProvider`; never call `DateTime.Now` directly (testability, UTC everywhere).
+  `GetUtcNow()` is for times that are stored or shown. How long something takes, timeouts and "not before" use
+  `GetSteadyTime()` (`Common/Timing/SteadyClock.cs`): the computer's clock may be corrected at any moment.
 - Platform code: only in `Agent.Windows` / `Agent.Linux`, behind interfaces defined in `Agent.Core`. Mark with `[SupportedOSPlatform]` where needed.
 
 ### Project structure inside a component

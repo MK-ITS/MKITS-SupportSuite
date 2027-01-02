@@ -3,6 +3,7 @@
 @inject SignInManager<MkitsUser> SignInManager
 @inject LoginCompletion Completion
 @inject NavigationManager Navigation
+@inject TimeProvider Clock
 
 <PageTitle>@L["TwoFactorLogin_Title"]</PageTitle>
 
@@ -64,7 +65,7 @@
         }
 
         await Completion.FailedAsync(HttpContext, FailureKinds.TwoFactor, _user.UserName, result.IsLockedOut ? "locked_out" : "wrong_code");
-        _error = result.IsLockedOut ? L["Login_Error_LockedOut"] : L["TwoFactorLogin_Error_Invalid"];
+        _error = result.IsLockedOut ? L["Login_Error_LockedOut"] : L["TwoFactorLogin_Error_Invalid", ServerTime.Text(Clock)];
     }
 
     private sealed class CodeInput

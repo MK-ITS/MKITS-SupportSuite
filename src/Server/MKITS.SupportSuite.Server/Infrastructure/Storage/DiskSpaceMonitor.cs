@@ -2,6 +2,7 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Globalization;
+using MKITS.SupportSuite.Common.Timing;
 using MKITS.SupportSuite.Server.Features.Notifications;
 
 namespace MKITS.SupportSuite.Server.Infrastructure.Storage;
@@ -31,7 +32,7 @@ public sealed partial class DiskSpaceMonitor(
             return false;
         }
 
-        var now = timeProvider.GetUtcNow();
+        var now = timeProvider.GetSteadyTime();
         if (_lastWarning is { } last && now - last < ReminderInterval)
         {
             return false;

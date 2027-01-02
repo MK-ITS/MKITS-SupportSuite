@@ -45,6 +45,22 @@ public sealed class ScreenStreamerTests : IAsyncDisposable
         Assert.All(frames, f => Assert.Equal(VideoCodec.Jpeg, f.Codec));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public async Task ComputerClockIsCorrected_ThePictureGoesOn(int hours)
+    {
+        await _streamer.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+        await TickAsync();
+        await Ack("v1");
+
+        _time.SetClock(TimeSpan.FromHours(hours));
+        _screen.Content++;
+        await TickAsync();
+
+        Assert.Equal([1UL, 2UL], _context.Frames("v1").Select(f => f.FrameSequence));
+    }
+
     [Fact]
     public async Task LargeImage_IsSentInParts_ThatJoinToTheImage()
     {

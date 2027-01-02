@@ -23,6 +23,7 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
 - [ ] Five wrong passwords from one address → the address is banned (*IP bans*); the e-mail arrives if SMTP is set up;
   lifting the ban works.
 - [ ] Switching the language (German/English) under *My account*.
+- [ ] A wrong authenticator code: the message shows the server's time, and it is right.
 - [ ] *Audit log*: *Verify integrity* reports no problem; *Export CSV* opens in a spreadsheet.
 
 ## 2. Ad-hoc session – Windows 10/11

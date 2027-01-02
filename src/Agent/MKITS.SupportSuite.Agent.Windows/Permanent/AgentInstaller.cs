@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.ServiceProcess;
 using MKITS.SupportSuite.Agent.Windows.Platform;
+using MKITS.SupportSuite.Common.Timing;
 using static MKITS.SupportSuite.Agent.Windows.Native.ServiceNative;
 
 namespace MKITS.SupportSuite.Agent.Windows.Permanent;
@@ -178,7 +179,7 @@ internal static partial class AgentInstaller
     /// </summary>
     internal static void CopyExecutable(string source, string target, TimeSpan? retryFor = null)
     {
-        var giveUpAt = DateTime.UtcNow + (retryFor ?? TimeSpan.FromSeconds(20));
+        var giveUpAt = TimeProvider.System.GetSteadyTime() + (retryFor ?? TimeSpan.FromSeconds(20));
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
         {
@@ -196,7 +197,7 @@ internal static partial class AgentInstaller
                     File.Move(staged, target, overwrite: true);
                     break;
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && DateTime.UtcNow < giveUpAt)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && TimeProvider.System.GetSteadyTime() < giveUpAt)
                 {
                     Thread.Sleep(TimeSpan.FromMilliseconds(250));
                 }

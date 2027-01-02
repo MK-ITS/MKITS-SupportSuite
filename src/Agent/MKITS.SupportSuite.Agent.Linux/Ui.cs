@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Resources;
+using MKITS.SupportSuite.Agent.Core.Sessions;
 
 namespace MKITS.SupportSuite.Agent.Linux;
 
@@ -26,5 +27,7 @@ internal static class Ui
             : Format("File_Failed", fileName);
 
     public static string ForError(string code) =>
-        Resources.GetString("Error_" + code, CultureInfo.CurrentUICulture) ?? Format("Error_Generic", code);
+        code == ConnectionErrors.CertificateInvalid
+            ? Format("Error_" + code, DateTime.Now.ToString("f", CultureInfo.CurrentCulture)) // most often a wrong clock: show it
+            : Resources.GetString("Error_" + code, CultureInfo.CurrentUICulture) ?? Format("Error_Generic", code);
 }

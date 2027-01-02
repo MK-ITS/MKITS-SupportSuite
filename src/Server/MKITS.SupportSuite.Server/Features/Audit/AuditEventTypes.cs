@@ -72,6 +72,9 @@ public static class AuditEventTypes
     /// <summary>The daily check found the chain damaged; also the durable start of the evidence hold (ADR-0035).</summary>
     public const string AuditIntegrityFailed = "audit.integrity_failed";
 
+    /// <summary>The server's date jumped ahead; also the durable start of the pause in deleting (<see cref="RetentionGuard"/>).</summary>
+    public const string ClockJumped = "server.clock_jumped";
+
     /// <summary>A newer server release was found and reported to the Admins (once per release).</summary>
     public const string ServerUpdateAvailable = "server.update_available";
 }
