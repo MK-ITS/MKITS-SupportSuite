@@ -34,11 +34,19 @@ fi
 
 umask 077
 mkdir -p "$backup_dir"
+backup_dir=$(cd "$backup_dir" && pwd) # also right after the change of folder below
+
+cd "$compose_dir"
+
+# One at a time, backup or restore: a second one would start the server while the first still copies.
+exec 9< .
+if ! flock -n 9; then
+  echo "another backup or restore is running – no backup made" >&2
+  exit 4
+fi
 
 # Left by a power failure during an earlier backup (nothing else keeps them): as large as a real one.
 find "$backup_dir" -maxdepth 1 -name 'mkits-*.partial' -mmin +720 -exec rm -f {} +
-
-cd "$compose_dir"
 
 # A mistyped volume name would make "docker run -v" create a new, empty volume: the "backup" would be empty, and the
 # rotation would then delete the good ones. Only a volume that exists and holds the database counts.

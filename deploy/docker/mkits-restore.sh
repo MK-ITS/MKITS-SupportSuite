@@ -49,6 +49,13 @@ if [ ! -f docker-compose.yml ]; then
   exit 2
 fi
 
+# One at a time, backup or restore: a second one would start the server while the first still copies.
+exec 9< .
+if ! flock -n 9; then
+  echo "another backup or restore is running – nothing was changed" >&2
+  exit 4
+fi
+
 # Read to the end now: a truncated or damaged archive must be noticed before the volume is emptied.
 echo "checking $archive_name ..."
 if ! tar tvzf "$archive" > "$list" 2> /dev/null; then
@@ -94,8 +101,13 @@ trap finish EXIT
 # Creates volume and container if they do not exist yet (a new machine), without starting anything.
 "$docker" compose up --no-start server
 
+# Whatever is there is saved, also a volume whose database is missing. If looking fails, the script ends here.
 saved=
-if [ "${SAFETY_COPY:-yes}" != no ] && "$docker" run --rm -v "$volume":/data:ro alpine test -f /data/mkits.db; then
+content=
+if [ "${SAFETY_COPY:-yes}" != no ]; then
+  content=$("$docker" run --rm -v "$volume":/data:ro alpine ls -A /data)
+fi
+if [ -n "$content" ]; then
   current_kb=$("$docker" run --rm -v "$volume":/data:ro alpine du -sk /data | cut -f1)
   free_kb=$(df -Pk "$archive_dir" | awk 'NR == 2 { print $4 }')
   if [ "$free_kb" -lt "$current_kb" ]; then

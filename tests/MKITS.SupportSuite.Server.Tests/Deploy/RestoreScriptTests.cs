@@ -82,15 +82,16 @@ public sealed class RestoreScriptTests : IDisposable
     }
 
     [LinuxTheory]
-    [InlineData("FAKE_SAVE_FAIL")]
-    [InlineData("FAKE_NO_ROOM")]
-    public async Task Restore_ThatCannotGoOn_StartsTheServerAgain_WithItsData(string fake)
+    [InlineData("FAKE_LOOK_FAIL", 125)]
+    [InlineData("FAKE_SAVE_FAIL", 3)]
+    [InlineData("FAKE_NO_ROOM", 3)]
+    public async Task Restore_ThatCannotGoOn_StartsTheServerAgain_WithItsData(string fake, int expected)
     {
         await MakeArchiveAsync();
 
         var (exitCode, _) = await RunAsync(fake: fake);
 
-        Assert.Equal(3, exitCode);
+        Assert.Equal(expected, exitCode);
         Assert.Equal("new", await File.ReadAllTextAsync(Path.Combine(_volume, "mkits.db")));
         Assert.Equal("compose start server", (await ComposeCallsAsync())[^1]);
     }
@@ -106,6 +107,38 @@ public sealed class RestoreScriptTests : IDisposable
         Assert.Contains("FAILED half-way", output, StringComparison.Ordinal);
         Assert.Contains("mkits-before-restore-", output, StringComparison.Ordinal);
         Assert.DoesNotContain("compose start server", await ComposeCallsAsync());
+    }
+
+    [LinuxFact]
+    public async Task Restore_OfAVolumeWhoseDatabaseIsMissing_SavesWhatIsLeft()
+    {
+        await MakeArchiveAsync();
+        File.Move(Path.Combine(_volume, "mkits.db"), Path.Combine(_volume, "recording.mkrec"));
+
+        var (exitCode, output) = await RunAsync();
+
+        Assert.True(exitCode == 0, output);
+        Assert.Single(Directory.GetFiles(_backups, "mkits-before-restore-*.tar.gz"));
+    }
+
+    [LinuxFact]
+    public async Task Restore_WhileABackupRuns_ChangesNothing()
+    {
+        await MakeArchiveAsync();
+        using var backup = Process.Start(new ProcessStartInfo("flock", [Path.Combine(_root, "compose"), "-c", "echo locked; read -r line"])
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+        })!;
+        Assert.Equal("locked", await backup.StandardOutput.ReadLineAsync());
+
+        var (exitCode, output) = await RunAsync();
+
+        backup.StandardInput.Close();
+        await backup.WaitForExitAsync();
+        Assert.Equal(4, exitCode);
+        Assert.Contains("nothing was changed", output, StringComparison.Ordinal);
+        Assert.Empty(await ComposeCallsAsync());
     }
 
     [LinuxFact]
@@ -152,7 +185,7 @@ public sealed class RestoreScriptTests : IDisposable
             $"backups='{_backups}'",
             "case \"$*\" in",
             "  compose*) exit 0 ;;",
-            "  *'test -f /data/mkits.db'*) test -f \"$volume/mkits.db\"; exit ;;",
+            "  *'ls -A /data'*) [ -n \"${FAKE_LOOK_FAIL:-}\" ] && exit 125; ls -A \"$volume\"; exit ;;",
             "  *'df -Pk /data'*) if [ -n \"${FAKE_NO_ROOM:-}\" ]; then echo -1; else echo 999999999; fi; exit 0 ;;",
             "  *'du -sk /data'*) printf '10\\t/data\\n'; exit 0 ;;",
             "  *'tar czf'*) [ -n \"${FAKE_SAVE_FAIL:-}\" ] && exit 1",
