@@ -18,7 +18,7 @@ namespace MKITS.SupportSuite.Server.Infrastructure.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("MKITS.SupportSuite.Server.Features.Audit.AuditEvent", b =>
                 {
@@ -210,8 +210,6 @@ namespace MKITS.SupportSuite.Server.Infrastructure.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("CreatedByUserId");
 
                     b.HasIndex("GroupId");
 
@@ -641,12 +639,6 @@ namespace MKITS.SupportSuite.Server.Infrastructure.Data.Migrations
 
             modelBuilder.Entity("MKITS.SupportSuite.Server.Features.Devices.EnrollmentToken", b =>
                 {
-                    b.HasOne("MKITS.SupportSuite.Server.Features.Identity.MkitsUser", null)
-                        .WithMany()
-                        .HasForeignKey("CreatedByUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("MKITS.SupportSuite.Server.Features.Devices.DeviceGroup", null)
                         .WithMany()
                         .HasForeignKey("GroupId")
@@ -666,15 +658,6 @@ namespace MKITS.SupportSuite.Server.Infrastructure.Data.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("MKITS.SupportSuite.Server.Features.Sessions.SupportSession", b =>
-                {
-                    b.HasOne("MKITS.SupportSuite.Server.Features.Identity.MkitsUser", null)
-                        .WithMany()
-                        .HasForeignKey("OwnerUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
