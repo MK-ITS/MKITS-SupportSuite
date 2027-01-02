@@ -66,6 +66,7 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
 
     private long _bytesRelayed;
     private volatile PeerConnection? _agent;
+    private volatile string? _controllerViewerId;
     private volatile ImmutableDictionary<string, ViewerPeer> _grantedViewers = ImmutableDictionary<string, ViewerPeer>.Empty;
 
     public Guid Id { get; } = id;
@@ -140,9 +141,13 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
 
     /// <summary>
     /// Viewer allowed to send input: the first granted one with the Control permission, until another one takes it
-    /// (<c>TakeControl</c>) or it leaves.
+    /// (<c>TakeControl</c>) or it leaves. Read by the data plane without <see cref="Gate"/>.
     /// </summary>
-    public string? ControllerViewerId { get; set; }
+    public string? ControllerViewerId
+    {
+        get => _controllerViewerId;
+        set => _controllerViewerId = value;
+    }
 
     /// <summary>What the viewers were told last about who is there and who has control.</summary>
     public string AnnouncedParticipants { get; set; } = string.Empty;
@@ -163,7 +168,7 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
             ControllerViewerId = null;
         }
 
-        ControllerViewerId ??= _grantedViewers.Values
+        _controllerViewerId ??= _grantedViewers.Values
             .Where(v => v.Permissions.HasFlag(DevicePermissions.Control))
             .Select(v => v.Connection.Id)
             .FirstOrDefault();

@@ -676,7 +676,9 @@ public sealed partial class SessionHub : IDisposable
 
             live.ControllerViewerId = from.Id;
             AnnounceParticipantsLocked(live);
-            await AuditAsync(live, AuditEventTypes.SessionControlTaken, AuditActorType.User, viewer.UserId.ToString(), from, cancellationToken).ConfigureAwait(false);
+
+            // Not canceled with the connection: it happened, also if the viewer is gone right after it.
+            await AuditAsync(live, AuditEventTypes.SessionControlTaken, AuditActorType.User, viewer.UserId.ToString(), from, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
