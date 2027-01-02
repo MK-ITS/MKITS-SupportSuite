@@ -20,7 +20,7 @@
   <data name="NewCode_Button" xml:space="preserve"><value>Neuen Code eingeben</value></data>
   <data name="Retry_Button" xml:space="preserve"><value>Erneut versuchen</value></data>
   <data name="NewCode_Prompt" xml:space="preserve"><value>Neuer Sitzungscode von Ihrem Supporter (Eingabetaste zum Beenden):</value></data>
-  <data name="Error_CERTIFICATE_INVALID" xml:space="preserve"><value>Die Verbindung ist nicht sicher: Das Zertifikat des Support-Servers konnte nicht geprüft werden. Bitte prüfen Sie, ob Datum und Uhrzeit dieses Computers stimmen, und versuchen Sie es erneut. Stimmen sie, sagen Sie es Ihrem Supporter.</value></data>
+  <data name="Error_CERTIFICATE_INVALID" xml:space="preserve"><value>Die Verbindung ist nicht sicher: Das Zertifikat des Support-Servers konnte nicht geprüft werden. Meist liegt das an einem falschen Datum oder einer falschen Uhrzeit: Dieser Computer ist auf {0} eingestellt. Ist das falsch, korrigieren Sie es und versuchen Sie es erneut. Stimmt es, sagen Sie es Ihrem Supporter.</value></data>
   <data name="Error_SERVER_UNREACHABLE" xml:space="preserve"><value>Der Support-Server ist nicht erreichbar. Bitte prüfen Sie die Internetverbindung und versuchen Sie es erneut.</value></data>
   <data name="Error_SESSION_ENDED" xml:space="preserve"><value>Diese Sitzung ist bereits beendet. Brauchen Sie weiter Hilfe, fragen Sie Ihren Supporter nach einem neuen Code – Sie können ihn gleich hier eingeben.</value></data>
   <data name="Error_AUTH_FAILED" xml:space="preserve"><value>Die Verbindung war unterbrochen, und die Sitzung konnte nicht fortgesetzt werden (zum Beispiel, weil der Support-Server neu gestartet wurde). Fragen Sie Ihren Supporter nach einem neuen Code – Sie können ihn gleich hier eingeben.</value></data>

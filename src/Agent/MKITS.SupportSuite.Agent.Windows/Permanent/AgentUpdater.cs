@@ -6,6 +6,7 @@ using System.ServiceProcess;
 using MKITS.SupportSuite.Agent.Core.Devices;
 using MKITS.SupportSuite.Agent.Core.Updates;
 using MKITS.SupportSuite.Common;
+using MKITS.SupportSuite.Common.Timing;
 using MKITS.SupportSuite.Common.Transport;
 
 namespace MKITS.SupportSuite.Agent.Windows.Permanent;
@@ -134,8 +135,9 @@ internal static class AgentUpdater
     /// <summary>Waits until the new build reports its first connection to the server (it writes the marker).</summary>
     private static bool WaitForConnection()
     {
-        var deadline = DateTime.UtcNow + UpdateHealth.ConnectTimeout;
-        while (DateTime.UtcNow < deadline)
+        // Not the computer's clock: corrected during these minutes, it would undo a good update.
+        var deadline = TimeProvider.System.GetSteadyTime() + UpdateHealth.ConnectTimeout;
+        while (TimeProvider.System.GetSteadyTime() < deadline)
         {
             if (UpdateHealth.HasConnected(AgentPaths.UpdateConnectedMarker, ProductInfo.BuildNumber))
             {

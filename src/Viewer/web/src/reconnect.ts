@@ -32,7 +32,7 @@ export class Reconnector {
     if (this.stopped || this.timer !== null) {
       return;
     }
-    this.since ??= Date.now();
+    this.since ??= performance.now();
     if (this.giveUpIfTooLate()) {
       return;
     }
@@ -73,7 +73,7 @@ export class Reconnector {
   }
 
   private giveUpIfTooLate(): boolean {
-    if (this.since !== null && Date.now() - this.since >= RECONNECT_GIVE_UP_MS) {
+    if (this.since !== null && performance.now() - this.since >= RECONNECT_GIVE_UP_MS) {
       this.stop();
       this.gaveUp();
       return true;

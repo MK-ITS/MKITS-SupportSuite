@@ -25,6 +25,7 @@ Passwörtern.
 - [ ] Fünf falsche Passwörter von einer Adresse → die Adresse wird gesperrt (*IP-Sperren*); die E-Mail kommt an, wenn
   SMTP eingerichtet ist; Entsperren funktioniert.
 - [ ] Sprache (Deutsch/Englisch) unter *Mein Konto* umstellen.
+- [ ] Ein falscher Code aus der Authenticator-App: Die Meldung zeigt die Uhrzeit des Servers, und sie stimmt.
 - [ ] *Audit-Log*: *Integrität prüfen* meldet kein Problem; *Als CSV exportieren* öffnet sich in einer Tabellenkalkulation.
 
 ## 2. Adhoc-Sitzung – Windows 10/11

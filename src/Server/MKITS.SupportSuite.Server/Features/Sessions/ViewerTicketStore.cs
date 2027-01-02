@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using MKITS.SupportSuite.Common.Timing;
 using MKITS.SupportSuite.Server.Features.Devices;
 
 namespace MKITS.SupportSuite.Server.Features.Sessions;
@@ -34,10 +35,10 @@ public sealed class ViewerTicketStore(TimeProvider timeProvider)
     /// <summary>Creates a ticket (256 random bits, base64url).</summary>
     public string Issue(Guid sessionId, Guid userId, TimeSpan lifetime, DevicePermissions permissions = DevicePermissions.All)
     {
-        var now = timeProvider.GetUtcNow();
+        var now = timeProvider.GetSteadyTime();
         if (_tickets.Count >= MaxTickets)
         {
-            Purge(now);
+            Purge();
         }
 
         if (_tickets.Count >= MaxTickets)
@@ -89,12 +90,13 @@ public sealed class ViewerTicketStore(TimeProvider timeProvider)
             return null;
         }
 
-        return entry.ExpiresAt > timeProvider.GetUtcNow() ? entry.Grant : null;
+        return entry.ExpiresAt > timeProvider.GetSteadyTime() ? entry.Grant : null;
     }
 
     /// <summary>Removes expired tickets.</summary>
-    public void Purge(DateTimeOffset now)
+    public void Purge()
     {
+        var now = timeProvider.GetSteadyTime();
         foreach (var (key, entry) in _tickets)
         {
             if (entry.ExpiresAt <= now)

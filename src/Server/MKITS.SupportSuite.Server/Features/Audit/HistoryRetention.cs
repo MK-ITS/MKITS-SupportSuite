@@ -4,6 +4,7 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MKITS.SupportSuite.Common.Timing;
 using MKITS.SupportSuite.Server.Features.Notifications;
 using MKITS.SupportSuite.Server.Features.Sessions;
 using MKITS.SupportSuite.Server.Infrastructure.Data;
@@ -51,7 +52,8 @@ public sealed partial class HistoryRetention(
     IOptionsMonitor<HistoryOptions> options,
     TimeProvider timeProvider,
     ILogger<HistoryRetention> logger,
-    IAdminNotificationOutbox? notifications = null) : BackgroundService
+    IAdminNotificationOutbox? notifications = null,
+    RetentionGuard? guard = null) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
 
@@ -70,14 +72,15 @@ public sealed partial class HistoryRetention(
     {
         var days = options.CurrentValue.RetentionDays;
         var now = timeProvider.GetUtcNow();
-        var auditDue = _lastAuditPass is not { } last || now - last >= AuditInterval;
+        var steadyNow = timeProvider.GetSteadyTime();
+        var auditDue = _lastAuditPass is not { } last || steadyNow - last >= AuditInterval;
         var mayPurgeAudit = auditDue && await CheckIntegrityAsync(now, cancellationToken).ConfigureAwait(false);
         if (auditDue)
         {
-            _lastAuditPass = now;
+            _lastAuditPass = steadyNow;
         }
 
-        if (days == 0)
+        if (days == 0 || (guard is not null && !await guard.MayDeleteAsync(cancellationToken).ConfigureAwait(false)))
         {
             return (0, 0, 0);
         }

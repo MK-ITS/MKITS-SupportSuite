@@ -6,6 +6,7 @@ using MKITS.SupportSuite.Agent.Core.Features;
 using MKITS.SupportSuite.Agent.Windows.Platform.Capture;
 using MKITS.SupportSuite.Agent.Windows.Platform.MediaFoundation;
 using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Timing;
 
 namespace MKITS.SupportSuite.Agent.Windows.Platform;
 
@@ -102,7 +103,7 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
     private List<MonitorDescriptor> CapturableMonitors()
     {
         var displays = AttachedDisplays();
-        var now = _time.GetUtcNow();
+        var now = _time.GetSteadyTime();
         if (_disposed || _failingSince is not { } since || now - since < FailingAfter)
         {
             return displays.Select(d => d.Monitor).ToList();
@@ -269,7 +270,7 @@ public sealed class DesktopScreenSource : IScreenSource, IDisposable
         }
         else if (_failingSince is null)
         {
-            _failingSince = _time.GetUtcNow();
+            _failingSince = _time.GetSteadyTime();
             _nextProbe = default;
         }
 

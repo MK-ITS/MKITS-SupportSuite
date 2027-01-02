@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Resources;
+using MKITS.SupportSuite.Agent.Core.Sessions;
 
 namespace MKITS.SupportSuite.Agent.Windows.UI;
 
@@ -26,7 +27,9 @@ internal static class UiText
             : Format("File_Failed", fileName);
 
     /// <summary>Message for a protocol error code (docs/protocol.md §7).</summary>
-    public static string ForError(string? code) =>
+    public static string ForError(string? code, TimeProvider? timeProvider = null) =>
         code is null ? Get("Status_Ended")
+        : code == ConnectionErrors.CertificateInvalid // most often a wrong clock: show it
+            ? Format("Error_" + code, (timeProvider ?? TimeProvider.System).GetLocalNow().ToString("f", CultureInfo.CurrentCulture))
         : Resources.GetString("Error_" + code, CultureInfo.CurrentUICulture) ?? Format("Error_Generic", code);
 }

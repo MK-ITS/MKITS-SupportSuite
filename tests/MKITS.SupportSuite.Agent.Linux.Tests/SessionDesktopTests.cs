@@ -249,6 +249,10 @@ public sealed class SessionDesktopTests : IDisposable
 
         public override DateTimeOffset GetUtcNow() => _now;
 
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _now.Ticks;
+
         public void Advance(TimeSpan by) => _now += by;
     }
 }

@@ -412,7 +412,7 @@ public sealed class SessionServiceTests : IDisposable
         Assert.Null(_tickets.Redeem("not-a-ticket", out var unknown));
         Assert.False(unknown);
 
-        _tickets.Purge(_time.GetUtcNow());
+        _tickets.Purge();
         Assert.Equal(0, _tickets.Count); // used and expired tickets are cleaned up
     }
 
@@ -452,6 +452,20 @@ public sealed class SessionServiceTests : IDisposable
         _time.Advance(_options.ViewerTicketLifetime);
 
         Assert.Null(_tickets.Redeem(ticket));
+    }
+
+    [Fact]
+    public void ViewerTicket_ServerClockIsCorrected_LastsAsLongAsBefore()
+    {
+        var ticket = _tickets.Issue(Guid.NewGuid(), _supporter, TimeSpan.FromMinutes(1));
+        var second = _tickets.Issue(Guid.NewGuid(), _supporter, TimeSpan.FromMinutes(1));
+
+        _time.SetClock(TimeSpan.FromHours(1));
+        Assert.NotNull(_tickets.Redeem(ticket));
+
+        _time.SetClock(TimeSpan.FromHours(-5));
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Null(_tickets.Redeem(second));
     }
 
     [Fact]

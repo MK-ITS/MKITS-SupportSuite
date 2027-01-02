@@ -50,7 +50,7 @@
   <data name="TwoFactorLogin_Title" xml:space="preserve"><value>Zwei-Faktor-Anmeldung</value></data>
   <data name="TwoFactorLogin_Intro" xml:space="preserve"><value>Geben Sie den 6-stelligen Code aus Ihrer Authenticator-App ein.</value></data>
   <data name="TwoFactorLogin_Submit" xml:space="preserve"><value>Bestätigen</value></data>
-  <data name="TwoFactorLogin_Error_Invalid" xml:space="preserve"><value>Ungültiger Code.</value></data>
+  <data name="TwoFactorLogin_Error_Invalid" xml:space="preserve"><value>Der Code ist ungültig oder abgelaufen. Codes hängen von der Uhrzeit ab: Die Uhr dieses Servers zeigt {0}. Zeigt Ihr Telefon etwas anderes, stellen Sie dort die automatische Uhrzeit ein und versuchen Sie es erneut. Geht die Uhr des Servers falsch, melden Sie sich mit einem Wiederherstellungscode an.</value></data>
   <data name="TwoFactorLogin_UseRecoveryCode" xml:space="preserve"><value>Stattdessen einen Wiederherstellungscode verwenden</value></data>
   <data name="RecoveryLogin_Title" xml:space="preserve"><value>Anmeldung mit Wiederherstellungscode</value></data>
   <data name="RecoveryLogin_Intro" xml:space="preserve"><value>Jeder Wiederherstellungscode kann nur einmal verwendet werden.</value></data>
@@ -69,7 +69,7 @@
   <data name="TwoFactor_Step1" xml:space="preserve"><value>1. Scannen Sie den QR-Code mit einer Authenticator-App (z. B. Microsoft Authenticator, Aegis, 2FAS) oder geben Sie den Schlüssel manuell ein:</value></data>
   <data name="TwoFactor_Step2" xml:space="preserve"><value>2. Geben Sie den 6-stelligen Code aus der App ein:</value></data>
   <data name="TwoFactor_Verify" xml:space="preserve"><value>Aktivieren</value></data>
-  <data name="TwoFactor_Error_Invalid" xml:space="preserve"><value>Der Code ist ungültig. Prüfen Sie die Uhrzeit Ihres Telefons und versuchen Sie es erneut.</value></data>
+  <data name="TwoFactor_Error_Invalid" xml:space="preserve"><value>Der Code ist ungültig. Codes hängen von der Uhrzeit ab: Die Uhr dieses Servers zeigt {0}. Zeigt Ihr Telefon etwas anderes, korrigieren Sie dort die Uhrzeit und versuchen Sie es erneut.</value></data>
   <data name="TwoFactor_QrAlt" xml:space="preserve"><value>QR-Code für die Authenticator-App</value></data>
   <data name="TwoFactor_RecoveryCodes_Title" xml:space="preserve"><value>Wiederherstellungscodes</value></data>
   <data name="TwoFactor_RecoveryCodes_Intro" xml:space="preserve"><value>Bewahren Sie diese Codes sicher auf. Jeder Code kann einmal verwendet werden, falls Sie keinen Zugriff auf Ihre Authenticator-App haben. Sie werden nur jetzt angezeigt.</value></data>
@@ -558,6 +558,14 @@ Sitzungsaufzeichnungen wurden angehalten, damit die Datenbank Platz für Anmeldu
   <data name="Mail_AdminRecovered_Body" xml:space="preserve"><value>Das Administratorkonto „{0}“ wurde über die Kommandozeile des Servers wiederhergestellt (recover-admin): Das Passwort wurde ersetzt, die Zwei-Faktor-Authentifizierung entfernt und andere Anmeldungen des Kontos beendet.
 
 Waren das weder Sie noch eine Kollegin oder ein Kollege, hat jemand Zugriff auf Ihren Server – prüfen Sie sofort das Audit-Log (user.recovered) und den Server selbst.</value></data>
+  <data name="Mail_ClockJumped_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Das Datum des Servers ist vorgesprungen</value></data>
+  <data name="Mail_ClockJumped_Body" xml:space="preserve"><value>Das Datum des Servers ist von {0} auf {1} gesprungen.
+
+Stimmt das – war der Server zum Beispiel zwischendurch ausgeschaltet –, müssen Sie nichts tun. Ist das Datum falsch, korrigieren Sie es innerhalb eines Tages (Zeitsynchronisierung des Hosts: timedatectl): Danach werden Aufzeichnungen und Verlauf, die nach diesem Datum zu alt sind, endgültig gelöscht.</value></data>
+  <data name="Mail_ClockWrong_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Die Uhr des Servers geht falsch</value></data>
+  <data name="Mail_ClockWrong_Body" xml:space="preserve"><value>Die Uhr des Servers zeigt {0}, es ist aber {1}.
+
+Mit einer falschen Uhr werden Codes aus Authenticator-Apps abgelehnt, und Sitzungscodes, IP-Sperren und Aufbewahrungsfristen enden zur falschen Zeit. Prüfen Sie die Zeitsynchronisierung auf dem Host: timedatectl sollte „System clock synchronized: yes“ melden. Der Container benutzt die Uhr des Hosts. Zum Anmelden funktionieren Wiederherstellungscodes weiterhin. Diese Nachricht kommt einmal am Tag, bis die Uhr stimmt.</value></data>
   <data name="Mail_CertificateExpiring_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Das TLS-Zertifikat von {0} läuft bald ab</value></data>
   <data name="Mail_CertificateExpiring_Body" xml:space="preserve"><value>Das TLS-Zertifikat von {0} läuft am {1} ab (noch {2} Tage). Danach können sich Agents, Viewer und Anmeldungen nicht mehr verbinden.
 

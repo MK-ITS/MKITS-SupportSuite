@@ -7,6 +7,7 @@ using Google.Protobuf;
 using MKITS.SupportSuite.Agent.Core.Sessions;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Timing;
 using WireMonitor = MKITS.SupportSuite.Common.Protocol.V0.Monitor;
 
 namespace MKITS.SupportSuite.Agent.Core.Features;
@@ -203,7 +204,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
         switch (payload.BodyCase)
         {
             case SessionPayload.BodyOneofCase.FrameAck:
-                viewer.Acknowledge(payload.FrameAck.FrameSequence, _timeProvider.GetUtcNow());
+                viewer.Acknowledge(payload.FrameAck.FrameSequence, _timeProvider.GetSteadyTime());
                 break;
             case SessionPayload.BodyOneofCase.SelectMonitor:
                 if (_source.GetMonitors().Any(m => m.Id == payload.SelectMonitor.MonitorId))
@@ -312,7 +313,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var now = _timeProvider.GetUtcNow();
+        var now = _timeProvider.GetSteadyTime();
         await CheckMonitorsAsync(context, now, cancellationToken).ConfigureAwait(false);
         var captured = new Dictionary<(uint Monitor, int Quality), EncodedFrame?>();
 
@@ -382,7 +383,7 @@ public sealed class ScreenStreamer : ISessionChannelHandler, IRecordingStillSour
                 Width = (uint)frame.Width,
                 Height = (uint)frame.Height,
                 Data = ByteString.CopyFrom(frame.Data),
-                FrameSequence = viewer.NextSequence(_timeProvider.GetUtcNow(), refined),
+                FrameSequence = viewer.NextSequence(_timeProvider.GetSteadyTime(), refined),
             };
 
             // A 4K JPEG or a busy keyframe does not fit into one relay message: send it in parts.

@@ -26,6 +26,8 @@ Owner's decision (2026-12-24): built in, **on by default**.
   built from the official repository address, never copied from the answer.
 - Sent: a request with the server's version in the User-Agent (and thereby its IP address) – no user, device or session
   data. Errors are logged and retried the next day; they never affect the server.
+- Amended 2027-01-02: the answer's `Date` header is compared with the server's clock; a difference of more than a minute is
+  logged and e-mailed to the Admins every day until it is gone (authenticator codes are refused then).
 - `Mkits:Updates:CheckForServerUpdates=false` turns it off (e.g. without internet access).
 
 ## Consequences

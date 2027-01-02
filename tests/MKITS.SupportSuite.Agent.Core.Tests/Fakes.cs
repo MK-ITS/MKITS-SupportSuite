@@ -190,10 +190,23 @@ public sealed class FakeClipboard : IClipboard
 public sealed class ManualTime(DateTimeOffset start) : TimeProvider
 {
     private DateTimeOffset _now = start;
+    private TimeSpan _steady = TimeSpan.FromDays(1000);
 
     public override DateTimeOffset GetUtcNow() => _now;
 
-    public void Advance(TimeSpan delta) => _now += delta;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    public override long GetTimestamp() => _steady.Ticks;
+
+    /// <summary>Time passes.</summary>
+    public void Advance(TimeSpan delta)
+    {
+        _now += delta;
+        _steady += delta;
+    }
+
+    /// <summary>Only the computer's clock is set: no time passes.</summary>
+    public void SetClock(TimeSpan by) => _now += by;
 
     /// <summary>
     /// Timers never fire: the test drives every tick itself. With the base implementation they were real timers, and

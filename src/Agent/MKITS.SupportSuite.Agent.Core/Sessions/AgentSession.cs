@@ -9,6 +9,7 @@ using MKITS.SupportSuite.Agent.Core.Recording;
 using MKITS.SupportSuite.Common;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Timing;
 using MKITS.SupportSuite.Common.Transport;
 
 namespace MKITS.SupportSuite.Agent.Core.Sessions;
@@ -290,11 +291,11 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
             return ErrorCodes.AuthFailed; // lost before the session was assigned – a resume can never succeed
         }
 
-        var deadline = _timeProvider.GetUtcNow() + _options.ReconnectWindow;
+        var deadline = _timeProvider.GetSteadyTime() + _options.ReconnectWindow;
         var delay = TimeSpan.FromSeconds(1);
         string? lastError = ErrorCodes.Internal;
 
-        while (_timeProvider.GetUtcNow() < deadline && !cancellationToken.IsCancellationRequested)
+        while (_timeProvider.GetSteadyTime() < deadline && !cancellationToken.IsCancellationRequested)
         {
             lastError = await ConnectAndAuthenticateAsync(resume: true, cancellationToken).ConfigureAwait(false);
             if (lastError is null)

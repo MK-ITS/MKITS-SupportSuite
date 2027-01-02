@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using MKITS.SupportSuite.Common.Timing;
+
 namespace MKITS.SupportSuite.Server.Features.Identity;
 
 /// <summary>
@@ -15,9 +17,9 @@ public sealed class StepUpState(TimeProvider timeProvider)
 
     private DateTimeOffset? _confirmedAt;
 
-    public bool IsFresh => _confirmedAt is { } at && timeProvider.GetUtcNow() - at < Validity;
+    public bool IsFresh => _confirmedAt is { } at && timeProvider.GetSteadyTime() - at < Validity;
 
-    public void MarkConfirmed() => _confirmedAt = timeProvider.GetUtcNow();
+    public void MarkConfirmed() => _confirmedAt = timeProvider.GetSteadyTime();
 
     /// <summary>Forgets the confirmation (the account or address is no longer allowed to act).</summary>
     public void Clear() => _confirmedAt = null;

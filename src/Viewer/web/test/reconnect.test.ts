@@ -31,6 +31,17 @@ describe("Reconnector", () => {
     expect(connected).toEqual(["t1"]);
   });
 
+  it("does not give up early when the computer's clock is set forward", async () => {
+    const { reconnector, connected, gaveUp } = setup([{ ticket: "t1" }]);
+
+    reconnector.lost();
+    vi.setSystemTime(Date.now() + 2 * RECONNECT_GIVE_UP_MS);
+    await vi.advanceTimersByTimeAsync(RECONNECT_DELAYS_MS[0]!);
+
+    expect(gaveUp()).toBe(0);
+    expect(connected).toEqual(["t1"]);
+  });
+
   it("connects with a fresh ticket after the first wait", async () => {
     const { reconnector, connected, fetchTicket } = setup([{ ticket: "t1" }]);
 

@@ -387,6 +387,27 @@ public sealed class RelayTests : IAsyncLifetime, IDisposable
         Assert.Null(await agent.ReceiveAsync());
     }
 
+    [Theory]
+    [InlineData(60)]
+    [InlineData(-60)]
+    public async Task ServerClockIsCorrected_ConnectionsStay_AndASilentOneIsStillNoticed(int minutes)
+    {
+        var (agent, viewer, _) = await StartActiveSessionAsync();
+        await using var agentHandle = agent;
+        await using var viewerHandle = viewer;
+
+        _time.SetClock(TimeSpan.FromMinutes(minutes));
+        await Hub.TickAsync(CancellationToken.None);
+        await viewer.SendAsync(new Frame { Ping = new Ping { TimestampMs = 1 } });
+        await viewer.ExpectEventuallyAsync(Frame.BodyOneofCase.Pong);
+        await agent.SendAsync(new Frame { Ping = new Ping { TimestampMs = 1 } });
+        await agent.ExpectEventuallyAsync(Frame.BodyOneofCase.Pong);
+
+        _time.Advance(SessionHub.HeartbeatTimeout + TimeSpan.FromSeconds(1));
+        await Hub.TickAsync(CancellationToken.None);
+        Assert.Null(await agent.ReceiveAsync());
+    }
+
     [Fact]
     public async Task NotAWebSocket_Returns400()
     {

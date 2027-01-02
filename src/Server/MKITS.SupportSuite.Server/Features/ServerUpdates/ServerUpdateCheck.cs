@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -20,6 +21,10 @@ namespace MKITS.SupportSuite.Server.Features.ServerUpdates;
 /// reminder (by default every 90 days). The answer comes from the internet,
 /// so only a plausible version is taken from it and the link in the e-mail is built here, not copied.
 /// Network errors are logged and retried the next day.
+/// <para>
+/// The answer also says what time it is: if this server's clock is off by more than <see cref="ClockTolerance"/>, the
+/// Admins get an e-mail, every day until it is right. Authenticator codes are refused then, and nobody gets in.
+/// </para>
 /// </summary>
 public sealed partial class ServerUpdateCheck(
     IHttpClientFactory httpClients,
@@ -37,6 +42,9 @@ public sealed partial class ServerUpdateCheck(
 
     /// <summary>The first check waits a little after the start, so a restart loop does not hammer the feed.</summary>
     internal static readonly TimeSpan FirstDelay = TimeSpan.FromMinutes(10);
+
+    /// <summary>Authenticator codes are accepted for about a minute before and after; the answer itself takes a moment.</summary>
+    internal static readonly TimeSpan ClockTolerance = TimeSpan.FromSeconds(60);
 
     private const int MaxResponseBytes = 256 * 1024;
     private const string VersionKey = "version";
@@ -79,6 +87,10 @@ public sealed partial class ServerUpdateCheck(
             {
                 await CheckAsync(stoppingToken).ConfigureAwait(false);
             }
+            catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.SecureConnectionError)
+            {
+                LogNotSecure(logger, ex, TimeText(timeProvider.GetUtcNow())); // far off, a clock makes every certificate invalid
+            }
             catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 // Offline, blocked by a firewall, rate limited, a timeout: next day. Never stops the server.
@@ -95,6 +107,7 @@ public sealed partial class ServerUpdateCheck(
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue(ProductInfo.Name, _current!.ToString())); // GitHub requires one
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        CompareClock(response);
         if (!response.IsSuccessStatusCode)
         {
             LogFeedRefused(logger, (int)response.StatusCode);
@@ -122,6 +135,27 @@ public sealed partial class ServerUpdateCheck(
 
         return ReleaseVersion.Parse(tag.GetString());
     }
+
+    private void CompareClock(HttpResponseMessage response)
+    {
+        if (response.Headers.Date is not { } date)
+        {
+            return;
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var real = date + (response.Headers.Age ?? TimeSpan.Zero); // an answer from a cache
+        if ((now - real).Duration() <= ClockTolerance)
+        {
+            return;
+        }
+
+        var (serverTime, realTime) = (TimeText(now), TimeText(real));
+        LogClockWrong(logger, serverTime, realTime);
+        notifications?.Enqueue(AdminNotification.ClockWrong(serverTime, realTime));
+    }
+
+    private static string TimeText(DateTimeOffset time) => time.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture);
 
     private static async Task CopyLimitedAsync(Stream source, Stream target, CancellationToken cancellationToken)
     {
@@ -152,6 +186,12 @@ public sealed partial class ServerUpdateCheck(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "A newer server release is available: {Latest} (running {Current})")]
     private static partial void LogUpdateAvailable(ILogger logger, string latest, string current);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "This server's clock is wrong: it says {ServerTime}, but it is {RealTime}. Authenticator codes are refused until it is corrected (time synchronization of the host)")]
+    private static partial void LogClockWrong(ILogger logger, string serverTime, string realTime);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Checking for a newer server release failed: the certificate could not be verified. Check this server's date and time ({Now}), or whether a proxy intercepts the connection")]
+    private static partial void LogNotSecure(ILogger logger, Exception exception, string now);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The release feed answered with HTTP {Status}; trying again tomorrow")]
     private static partial void LogFeedRefused(ILogger logger, int status);

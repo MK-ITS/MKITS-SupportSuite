@@ -7,6 +7,7 @@
 @inject IpBanService IpBans
 @inject SignInManager<MkitsUser> SignInManager
 @inject IAuditLog AuditLog
+@inject TimeProvider Clock
 @inject IOptions<MkitsOptions> MkitsOptions
 
 <PageTitle>@L["TwoFactor_Title"]</PageTitle>
@@ -113,7 +114,7 @@
         var valid = await UserManager.VerifyTwoFactorTokenAsync(_user, UserManager.Options.Tokens.AuthenticatorTokenProvider, code);
         if (!valid)
         {
-            _error = L["TwoFactor_Error_Invalid"];
+            _error = L["TwoFactor_Error_Invalid", ServerTime.Text(Clock)];
             return;
         }
 
@@ -140,7 +141,7 @@
         if (await UserManager.IsLockedOutAsync(_user))
         {
             // Refused without checking or counting: further attempts must not extend the lockout.
-            _error = L["TwoFactor_Error_Invalid"];
+            _error = L["TwoFactor_Error_Invalid", ServerTime.Text(Clock)];
             Regenerate = new();
             return;
         }
@@ -155,7 +156,7 @@
             await UserManager.AccessFailedAsync(_user);
             await IpBans.RecordFailureAsync(HttpContext.Connection.RemoteIpAddress, FailureKinds.TwoFactor);
             await AuditAsync("recovery_codes_refused");
-            _error = L["TwoFactor_Error_Invalid"];
+            _error = L["TwoFactor_Error_Invalid", ServerTime.Text(Clock)];
             Regenerate = new();
             return;
         }
