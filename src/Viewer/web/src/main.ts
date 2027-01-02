@@ -13,6 +13,7 @@ import { Fullscreen } from "./fullscreen";
 import { formatSize, formatText, MAX_TYPED_TEXT, typeableText } from "./text";
 import { UnreadTitle } from "./unread";
 import { VideoFrameAssembler } from "./frames";
+import type { OtherViewer, ParticipantsView } from "./participants";
 import { Reconnector, type TicketResult } from "./reconnect";
 import { RemoteTerminals } from "./terminal";
 import "@xterm/xterm/css/xterm.css";
@@ -75,7 +76,33 @@ function start(): void {
   let noScreen = false;
   /** The customer's Windows ignores input for the clicked window (a program with administrator rights). */
   let inputBlocked = false;
-  const activeStatus = () => t(noScreen ? "Viewer_NoScreen" : inputBlocked ? "Viewer_InputBlocked" : "Viewer_Status_ACTIVE");
+  /** Who else is in the session and who has mouse and keyboard; null with a server that does not say so (before 0.10). */
+  let participants: ParticipantsView | null = null;
+  const nameOf = (viewer: OtherViewer) => (viewer.sameUser ? t("Viewer_OwnOtherWindow") : viewer.name);
+  const activeStatus = (): string => {
+    if (noScreen) {
+      return t("Viewer_NoScreen");
+    }
+    if (participants && !participants.hasControl) {
+      if (participants.controller && participants.canTakeControl) {
+        return formatText(t("Viewer_Watching"), nameOf(participants.controller));
+      }
+      return t(participants.canTakeControl ? "Viewer_Status_ACTIVE" : "Viewer_ViewOnly");
+    }
+    return t(inputBlocked ? "Viewer_InputBlocked" : "Viewer_Status_ACTIVE");
+  };
+  const takeControl = element<HTMLButtonElement>("viewer-control");
+  const others = element<HTMLElement>("viewer-others");
+  const showParticipants = () => {
+    takeControl.hidden = !participants?.canTakeControl;
+    others.hidden = !participants || participants.others.length === 0;
+    others.textContent = participants ? formatText(t("Viewer_Others"), participants.others.map(nameOf).join(", ")) : "";
+    // Buttons for what this supporter may not do on this device: the server drops it, and they did nothing at all.
+    for (const button of root.querySelectorAll<HTMLButtonElement>("button[data-needs]")) {
+      const needs = (button.dataset.needs ?? "").split(" ");
+      button.hidden = participants !== null && !needs.every((p) => participants?.permissions.includes(p));
+    }
+  };
 
   // Set when the server explained why it closed (consent denied, session ended …): then no reconnect.
   // Every error the viewer can get is final for this page: the server refused (consent denied, session ended,
@@ -100,6 +127,16 @@ function start(): void {
         // Start streaming once the keys exist (H.264 if the browser can decode it, else JPEG).
         void display.startStreaming();
       },
+      participants: (view) => {
+        participants = view;
+        showParticipants();
+        if (root.dataset.status === "ACTIVE") {
+          setStatus(activeStatus());
+        }
+        if (view.takenOverBy) {
+          addChat("ℹ", formatText(t("Viewer_ControlTaken"), nameOf(view.takenOverBy)));
+        }
+      },
       payload: (payload) => onPayload(payload),
       // The agent reconnected (new keys) or the connection closed: transfers in progress are lost – say so.
       keysReset: () => files.reset(),
@@ -112,6 +149,8 @@ function start(): void {
         files.reset();
         terminals.lost();
         code.hidden = true; // belongs to the old keys; the next connection has its own
+        participants = null; // announced anew
+        showParticipants();
         if (root.dataset.status === "ENDED" || refused) {
           reconnector?.stop();
           root.dataset.status = "CLOSED";
@@ -140,6 +179,11 @@ function start(): void {
       e.preventDefault();
       e.returnValue = ""; // older browsers ask only with a return value
     }
+  });
+
+  takeControl.addEventListener("click", () => {
+    session.takeControl();
+    backToScreen();
   });
 
   const terminals = new RemoteTerminals(element<HTMLElement>("viewer-terminals"), (payload) => void session.send(payload), (key) => t(key));

@@ -112,10 +112,15 @@ public sealed class TestPeer : IAsyncDisposable
         }
     }
 
-    /// <summary>Next frame, which must be of the given type.</summary>
+    /// <summary>Next frame, which must be of the given type. The list of participants may come at any time.</summary>
     public async Task<Frame> ExpectAsync(Frame.BodyOneofCase expected)
     {
         var frame = await ReceiveAsync();
+        while (frame?.BodyCase == Frame.BodyOneofCase.SessionParticipants && expected != Frame.BodyOneofCase.SessionParticipants)
+        {
+            frame = await ReceiveAsync();
+        }
+
         Assert.NotNull(frame);
         Assert.True(frame.BodyCase == expected, $"expected {expected}, got {frame.BodyCase}: {frame}");
         return frame;

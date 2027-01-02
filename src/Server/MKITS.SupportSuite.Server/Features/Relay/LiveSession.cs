@@ -2,8 +2,10 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Collections.Immutable;
+using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Server.Features.Devices;
 using MKITS.SupportSuite.Server.Features.Sessions;
+using SessionStatus = MKITS.SupportSuite.Server.Features.Sessions.SessionStatus;
 
 namespace MKITS.SupportSuite.Server.Features.Relay;
 
@@ -66,6 +68,8 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
 
     private long _bytesRelayed;
     private volatile PeerConnection? _agent;
+    private readonly Lock _inputOrder = new();
+    private volatile string? _controllerViewerId;
     private volatile ImmutableDictionary<string, ViewerPeer> _grantedViewers = ImmutableDictionary<string, ViewerPeer>.Empty;
 
     public Guid Id { get; } = id;
@@ -138,8 +142,37 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
     /// <summary>Snapshot of viewers allowed on the data plane.</summary>
     public ImmutableDictionary<string, ViewerPeer> GrantedViewers => _grantedViewers;
 
-    /// <summary>Viewer allowed to send input (first granted viewer with the Control permission; explicit hand-over follows with the viewer UI).</summary>
-    public string? ControllerViewerId { get; set; }
+    /// <summary>
+    /// Viewer allowed to send input: the first granted one with the Control permission, until another one takes it
+    /// (<c>TakeControl</c>) or it leaves. Changed under <see cref="Gate"/>, read by the data plane
+    /// (<see cref="SendInput"/>).
+    /// </summary>
+    public string? ControllerViewerId
+    {
+        get => _controllerViewerId;
+        set
+        {
+            lock (_inputOrder)
+            {
+                _controllerViewerId = value;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Passes input to the agent if <paramref name="viewerId"/> has the control, as one step: once somebody else has it,
+    /// nothing of the one before can follow, which the agent would take for another change.
+    /// </summary>
+    public bool SendInput(string viewerId, PeerConnection agent, Frame frame)
+    {
+        lock (_inputOrder)
+        {
+            return _controllerViewerId == viewerId && agent.Send(frame); // only queued, does not block
+        }
+    }
+
+    /// <summary>What the viewers were told last about who is there and who has control.</summary>
+    public string AnnouncedParticipants { get; set; } = string.Empty;
 
     /// <summary><c>true</c> once the session was Active at least once (audit <c>session.started</c> only once).</summary>
     public bool WasStarted { get; set; }

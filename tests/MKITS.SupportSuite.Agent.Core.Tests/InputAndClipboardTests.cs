@@ -53,6 +53,21 @@ public sealed class InputAndClipboardTests
     }
 
     [Fact]
+    public async Task ControlChangesHands_WhatTheOtherSupporterHolds_IsReleased()
+    {
+        var injector = new RecordingInjector();
+        var input = new InputHandler(injector, new FakeScreenSource());
+        await Send(input, new SessionPayload { KeyEvent = new KeyEvent { Code = "ShiftLeft", Down = true } });
+        await Send(input, new SessionPayload { PointerEvent = new PointerEvent { MonitorId = 1, Buttons = 1 } });
+        injector.Calls.Clear();
+
+        // The relay drops everything else from the first one, also the releases.
+        await input.HandleAsync(_context, "v2", new SessionPayload { KeyEvent = new KeyEvent { Code = "KeyA", Down = true } }, CancellationToken.None);
+
+        Assert.Equal(["key ShiftLeft up", "Left up", "key KeyA down"], injector.Calls);
+    }
+
+    [Fact]
     public async Task WindowIgnoresInput_ViewerIsToldOnceAndWhenItChanges()
     {
         var injector = new RecordingInjector { Refused = true };

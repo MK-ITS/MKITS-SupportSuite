@@ -85,6 +85,13 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_ClipboardTooLarge" xml:space="preserve"><value>The clipboard is too large to send.</value></data>
   <data name="Viewer_NotConnected" xml:space="preserve"><value>Not connected to the customer’s computer yet – try again once the connection is up.</value></data>
   <data name="Viewer_NoScreen" xml:space="preserve"><value>Connected, but the customer’s computer offers no picture right now. Perhaps a Windows security prompt (UAC) or the lock screen is open, or the customer still has to share the screen.</value></data>
+  <data name="Viewer_Watching" xml:space="preserve"><value>You are watching – mouse and keyboard are with: {0}</value></data>
+  <data name="Viewer_ViewOnly" xml:space="preserve"><value>Connected – view only: you have no permission to use mouse and keyboard</value></data>
+  <data name="Viewer_Others" xml:space="preserve"><value>Also in the session: {0}</value></data>
+  <data name="Viewer_OwnOtherWindow" xml:space="preserve"><value>another window of yours</value></data>
+  <data name="Viewer_ControlTaken" xml:space="preserve"><value>Mouse and keyboard were taken over by: {0}.</value></data>
+  <data name="Viewer_TakeControl" xml:space="preserve"><value>Take over mouse and keyboard</value></data>
+  <data name="Viewer_TakeControlHint" xml:space="preserve"><value>Only one supporter at a time can use mouse and keyboard. The other one is told that you have them now.</value></data>
   <data name="Viewer_InputBlocked" xml:space="preserve"><value>Windows ignores your clicks and keys in this window: its program runs with administrator rights. Ask the customer to choose “Restart with administrator rights”.</value></data>
   <data name="Viewer_ClipboardEmpty" xml:space="preserve"><value>Your clipboard holds no text – copy some text first.</value></data>
   <data name="Viewer_ClipboardType" xml:space="preserve"><value>Type clipboard</value></data>

@@ -275,6 +275,7 @@ dl.settings dd { margin: 0; }
 }
 .viewer-toolbar button, .viewer-toolbar select { margin-top: 0; }
 #viewer-status { font-weight: 600; margin-right: auto; }
+#viewer-others { color: var(--muted); max-width: 24rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .security-code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; padding: 0.15rem 0.5rem; border-radius: var(--radius); background: var(--info-bg); color: var(--info-text); }
 button.danger { background: var(--danger-text); color: #fff; border-color: var(--danger-text); }
 .viewer-main { flex: 1; display: flex; min-height: 0; }

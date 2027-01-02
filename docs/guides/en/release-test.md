@@ -54,6 +54,8 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
 - [ ] After an elevated session `sc query type= service state= all | findstr MKITSSupport-` shows nothing; then start
   another elevated session, restart the computer from the *Admin terminal* (`shutdown /r /t 0`) and check again after
   the reboot – the temporary service has removed itself.
+- [ ] Join the session as a second supporter (an Admin), once with each viewer: both see each other's name and who has mouse
+  and keyboard; *Take over mouse and keyboard* works in both directions, also while the other one holds a key.
 - [ ] Turn off the customer's network for about 20 seconds: the session continues without asking again.
 - [ ] Ending works from both sides; the session list shows the session as ended.
 - [ ] Start the client with a code that has expired (or was used already): it offers *Enter a new code*; a new code

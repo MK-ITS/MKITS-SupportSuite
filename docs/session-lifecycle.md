@@ -57,6 +57,7 @@ Authenticated Users can also act as customers – they use the same portal flow.
 | created | `session.created` (supporter, kind, device) |
 | code redeemed / agent connected | `session.agent_connected` (IP, machine info) |
 | viewer joined / left | `session.viewer_joined` / `session.viewer_left` |
+| mouse and keyboard taken over | `session.control_taken` |
 | consent granted / denied / timeout | `session.consent` (result) |
 | active | `session.started` (recording yes/no) |
 | suspended / resumed | `session.suspended` / `session.resumed` |
@@ -68,7 +69,7 @@ comes back. Within the grace period (at most 5 minutes) it does so without a new
 
 ## 4. Multiple supporters
 
-A session may have several viewers. The creator is the **owner**; further supporters can be invited by the owner or join permanent devices they are authorized for. Each additional viewer triggers a new consent request when the policy is *ask*, and its own key exchange. Only one viewer controls input at a time (*control token*, requested/handed over explicitly); others watch.
+A session may have several viewers. The creator is the **owner**. Admins can join ad-hoc sessions; permanent devices can be joined by everyone with a permission on the group. Each additional viewer triggers a new consent request when the policy is *ask*, and its own key exchange. Only one viewer controls input at a time (*control token*); others watch and see who it is. Each of them with the permission *control* can take it over with one click; the one before is told. The newest window of the same supporter gets it by itself.
 
 ## 5. Ad-hoc client delivery
 

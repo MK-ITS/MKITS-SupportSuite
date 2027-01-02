@@ -24,7 +24,10 @@ Firefox or Safari). Sign in at your server's address, e.g. `https://support.exam
 6. When you are done, click **End session** and, to confirm, **Really end?** within five seconds (the same in the
    session list). The customer can also end it at any time; the client then closes and leaves nothing installed.
 
-Several supporters can join the same session; the customer sees everybody who is connected.
+Several supporters can work in the same session: Admins can join any session, and a managed device everybody with a
+permission for it. The customer sees everybody who is connected. Only one of you can use mouse and keyboard at a time. The
+bar at the top says who it is and who else is there; **Take over mouse and keyboard** gives them to you, and your colleague
+is told. If you open the session in a second window, the new window has them.
 
 ## 2. Working in the viewer
 

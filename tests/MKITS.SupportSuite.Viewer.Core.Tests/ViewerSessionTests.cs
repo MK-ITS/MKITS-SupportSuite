@@ -212,6 +212,10 @@ public sealed class ViewerSessionTests
         {
         }
 
+        public void OnParticipantsChanged(ParticipantsView participants)
+        {
+        }
+
         public void OnError(string code)
         {
         }

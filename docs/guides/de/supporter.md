@@ -26,7 +26,10 @@ Sie brauchen ein Benutzerkonto auf dem Server Ihrer Organisation (legt Ihr Admin
    **Wirklich beenden?** (ebenso in der Sitzungsliste). Auch der Kunde kann jederzeit beenden; das Programm schließt
    sich dann und hinterlässt keine Installation.
 
-Mehrere Supporter können derselben Sitzung beitreten; der Kunde sieht alle, die verbunden sind.
+Mehrere Supporter können in derselben Sitzung arbeiten: Admins können jeder Sitzung beitreten, bei einem verwalteten Gerät
+alle mit einer Berechtigung dafür. Der Kunde sieht alle, die verbunden sind. Maus und Tastatur kann immer nur einer von
+Ihnen benutzen. Die obere Leiste zeigt, wer das ist und wer noch dabei ist; mit **Maus und Tastatur übernehmen** bekommen
+Sie beides, und Ihr Kollege erfährt es. Öffnen Sie die Sitzung in einem zweiten Fenster, hat das neue Fenster beides.
 
 ## 2. Arbeiten im Viewer
 
