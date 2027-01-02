@@ -24,4 +24,19 @@ test("changing users needs a fresh second-factor confirmation", async ({ page })
   await dialog.locator("button[type=submit]").click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText("User created.")).toBeVisible();
+
+  // The confirmation covers the next changes as well: rename the user, then delete the account.
+  const row = page.locator("tr", { hasText: "stepup-e2e" });
+  await row.getByRole("button", { name: "Edit" }).click();
+  await page.locator("#edit-displayname").fill("Renamed in E2E");
+  await submitFormOf(page, "edit-displayname");
+  await expect(row).toContainText("Renamed in E2E");
+  await expect(page.locator("#edit-displayname")).toHaveCount(0);
+
+  await row.getByRole("button", { name: "Delete" }).click();
+  await expect(row).toBeVisible(); // asks first
+  await row.getByRole("button", { name: "Really delete?" }).click();
+  await expect(row).toHaveCount(0);
+  await page.goto("/admin/audit");
+  await expect(page.getByText("stepup-e2e (deleted)").first()).toBeVisible();
 });

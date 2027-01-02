@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using MKITS.SupportSuite.Common.Protocol.V0;
 using MKITS.SupportSuite.Server.Features.Devices;
+using MKITS.SupportSuite.Server.Features.Identity;
 using MKITS.SupportSuite.Server.Features.Sessions;
 using SessionStatus = MKITS.SupportSuite.Server.Features.Sessions.SessionStatus;
 
@@ -32,6 +33,9 @@ public sealed class ViewerPeer(PeerConnection connection, Guid userId, string di
     public string DisplayName { get; } = displayName;
 
     public DevicePermissions Permissions { get; } = permissions;
+
+    /// <summary>The login this supporter came with; the connection ends with it.</summary>
+    public LoginReference? Login { get; init; }
 
     public ViewerConsent Consent { get; set; } = ViewerConsent.NotAsked;
 

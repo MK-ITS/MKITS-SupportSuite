@@ -41,6 +41,15 @@ public sealed class UserAccessReader(
             IsAdmin: isAdmin && user.TwoFactorEnabled);
     }
 
+    /// <summary>The login to bind a viewer to; <c>null</c> for a login without a security stamp (never valid).</summary>
+    public LoginReference? LoginOf(ClaimsPrincipal principal)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+        return principal.FindFirstValue(identity.Value.ClaimsIdentity.SecurityStampClaimType) is { } stamp
+            ? new LoginReference(stamp, principal.FindFirstValue(RevokedLogins.ClaimType))
+            : null;
+    }
+
     /// <summary>
     /// The user of a login that is still valid: not logged out (in another tab) and not disabled, and the security stamp is unchanged (it changes with the
     /// password, the role, the two-factor set-up and when the user is disabled).

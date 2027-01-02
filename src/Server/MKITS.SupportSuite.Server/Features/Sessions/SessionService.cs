@@ -60,7 +60,7 @@ public sealed record SessionSummary(
     SessionKind Kind,
     SessionStatus Status,
     Guid OwnerUserId,
-    string OwnerDisplayName,
+    string? OwnerDisplayName,
     string? CustomerLabel,
     string? AgentMachineName,
     DateTimeOffset CreatedAt,
@@ -294,6 +294,27 @@ public sealed class SessionService(
     }
 
     /// <summary>
+    /// Revokes the codes a supporter gave out and nobody has used yet: after the supporter was disabled or deleted, a
+    /// customer would connect and wait for nobody.
+    /// </summary>
+    public async Task RevokeUnusedCodesAsync(Guid ownerUserId, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        List<Guid> waiting;
+        await using (var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false))
+        {
+            waiting = await db.Sessions
+                .Where(s => s.OwnerUserId == ownerUserId && s.Kind == SessionKind.AdHoc && s.Status == SessionStatus.WaitingForAgent)
+                .Select(s => s.Id)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (var sessionId in waiting)
+        {
+            await EndAsync(sessionId, actorUserId, actorIsAdmin: true, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// Ends a session (revoking an unused code is the same operation). Only the owner or an Admin may do this.
     /// Returns <c>false</c> if the session does not exist, is already ended or the actor is not allowed.
     /// </summary>
@@ -436,7 +457,13 @@ public sealed class SessionService(
     /// Issues a one-time ticket that lets the browser or desktop viewer join the session over the WebSocket.
     /// Returns <c>null</c> if the user may not join.
     /// </summary>
-    public async Task<string?> IssueViewerTicketAsync(Guid sessionId, Guid userId, bool userIsAdmin, CancellationToken cancellationToken = default)
+    /// <param name="sessionId">The session to join.</param>
+    /// <param name="userId">The supporter.</param>
+    /// <param name="userIsAdmin">Whether the supporter is an Admin (may join every session).</param>
+    /// <param name="login">The login the ticket is for: it is worth nothing once that login ended. Without one it ends with the user's current logins.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    public async Task<string?> IssueViewerTicketAsync(
+        Guid sessionId, Guid userId, bool userIsAdmin, LoginReference? login = null, CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var session = await db.Sessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sessionId, cancellationToken).ConfigureAwait(false);
@@ -447,9 +474,33 @@ public sealed class SessionService(
         }
 
         var permissions = await PermissionsAsync(session, userId, userIsAdmin, cancellationToken).ConfigureAwait(false);
-        return permissions == DevicePermissions.None
-            ? null
-            : viewerTickets.Issue(sessionId, userId, options.CurrentValue.ViewerTicketLifetime, permissions);
+        if (permissions == DevicePermissions.None)
+        {
+            return null;
+        }
+
+        if (login is null)
+        {
+            var stamp = await db.Users.Where(u => u.Id == userId).Select(u => u.SecurityStamp).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            login = stamp is null ? null : new LoginReference(stamp, null);
+        }
+
+        return viewerTickets.Issue(sessionId, userId, options.CurrentValue.ViewerTicketLifetime, permissions, login);
+    }
+
+    /// <summary>
+    /// Whether the user's logins of that time are still valid: the security stamp is the same. Logging out a single login
+    /// is not stored here (<see cref="RevokedLogins"/>).
+    /// </summary>
+    public async Task<bool> IsLoginCurrentAsync(Guid userId, LoginReference? login, CancellationToken cancellationToken = default)
+    {
+        if (login is null)
+        {
+            return false;
+        }
+
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await db.Users.AnyAsync(u => u.Id == userId && !u.IsDisabled && u.SecurityStamp == login.SecurityStamp, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -495,10 +546,13 @@ public sealed class SessionService(
             ? query.Where(s => s.Status != SessionStatus.Ended || s.EndedAt > since)
             : query.Where(s => s.Status != SessionStatus.Ended);
 
-        var rows = await query
-            .OrderByDescending(s => s.CreatedAt)
-            .Take(Math.Clamp(maxCount, 1, 500))
-            .Join(db.Users, s => s.OwnerUserId, u => u.Id, (s, u) => new { Session = s, u.DisplayName })
+        var newest = query.OrderByDescending(s => s.CreatedAt).Take(Math.Clamp(maxCount, 1, 500));
+        var rows = await (
+            from session in newest
+            join u in db.Users on session.OwnerUserId equals u.Id into owners
+            from user in owners.DefaultIfEmpty() // deleted meanwhile
+            orderby session.CreatedAt descending
+            select new { Session = session, DisplayName = (string?)user.DisplayName })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         return rows.Select(r => new SessionSummary(

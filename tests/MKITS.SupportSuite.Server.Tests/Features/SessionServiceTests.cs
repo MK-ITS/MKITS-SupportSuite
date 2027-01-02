@@ -387,8 +387,30 @@ public sealed class SessionServiceTests : IDisposable
         var ticket = await _service.IssueViewerTicketAsync(created.SessionId, _supporter, userIsAdmin: false);
 
         Assert.NotNull(ticket);
-        Assert.Equal(new ViewerTicketGrant(created.SessionId, _supporter), _tickets.Redeem(ticket));
+        var grant = Assert.IsType<ViewerTicketGrant>(_tickets.Redeem(ticket));
+        Assert.Equal(new ViewerTicketGrant(created.SessionId, _supporter, Login: grant.Login), grant);
+        Assert.True(await _service.IsLoginCurrentAsync(_supporter, grant.Login)); // bound to the logins of now
+        Assert.False(await _service.IsLoginCurrentAsync(_otherSupporter, grant.Login));
+        Assert.False(await _service.IsLoginCurrentAsync(_supporter, null));
         Assert.Null(_tickets.Redeem(ticket));
+    }
+
+    [Fact]
+    public async Task List_OwnerDeleted_KeepsTheSession()
+    {
+        var older = (await _service.CreateAdHocAsync(_otherSupporter, "older")).Session!;
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var newer = (await _service.CreateAdHocAsync(_supporter, "newer")).Session!;
+        await using (var db = _database.CreateDbContext())
+        {
+            await db.Users.Where(u => u.Id == _otherSupporter).ExecuteDeleteAsync();
+        }
+
+        var all = await _service.ListAsync(null, includeEnded: true);
+
+        Assert.Equal([newer.SessionId, older.SessionId], all.Select(s => s.Id));
+        Assert.Equal("Alice Supporter", all[0].OwnerDisplayName);
+        Assert.Null(all[1].OwnerDisplayName);
     }
 
     [Fact]

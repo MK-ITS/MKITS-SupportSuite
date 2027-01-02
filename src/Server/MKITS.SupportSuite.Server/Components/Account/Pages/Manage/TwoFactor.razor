@@ -6,6 +6,7 @@
 @inject UserManager<MkitsUser> UserManager
 @inject IpBanService IpBans
 @inject SignInManager<MkitsUser> SignInManager
+@inject AccessChanges AccessChanges
 @inject IAuditLog AuditLog
 @inject TimeProvider Clock
 @inject IOptions<MkitsOptions> MkitsOptions
@@ -123,6 +124,7 @@
         _recoveryCodesLeft = _recoveryCodes?.Count ?? 0;
         _enabled = true;
 
+        AccessChanges.Notify(); // logins without the second factor end, and with them their viewers
         await SignInManager.RefreshSignInAsync(_user);
         await AuditAsync("enabled");
     }

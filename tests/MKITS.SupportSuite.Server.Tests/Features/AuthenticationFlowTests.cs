@@ -367,6 +367,13 @@ public sealed class AuthenticationFlowTests
         using var noTicket = await client.GetAsync(new Uri($"/sessions/{Guid.NewGuid()}/ticket", UriKind.Relative));
         Assert.Equal(HttpStatusCode.NotFound, noTicket.StatusCode);
 
+        // 7c. A login that just ended (password reset) gets no ticket, although its cookie is only checked once a minute.
+        var stamp = await db.Users.Where(u => u.Id == adminId).Select(u => u.SecurityStamp).SingleAsync();
+        await db.Users.Where(u => u.Id == adminId).ExecuteUpdateAsync(update => update.SetProperty(u => u.SecurityStamp, "changed"));
+        using var endedLogin = await client.GetAsync(new Uri($"/sessions/{created.SessionId}/ticket", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.NotFound, endedLogin.StatusCode);
+        await db.Users.Where(u => u.Id == adminId).ExecuteUpdateAsync(update => update.SetProperty(u => u.SecurityStamp, stamp));
+
         // 8. The desktop viewer download for supporters (operator-provided file in /data/agents).
         var viewerDirectory = Path.Combine(factory.DataDirectory, "agents", "windows-x64");
         Directory.CreateDirectory(viewerDirectory);

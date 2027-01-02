@@ -93,7 +93,7 @@
             Id = Guid.CreateVersion7(),
             UserName = Input.UserName!.Trim(),
             Email = Input.Email!.Trim(),
-            DisplayName = Input.DisplayName!.Trim(),
+            DisplayName = UserAdministration.CleanDisplayName(Input.DisplayName) ?? Input.UserName!.Trim(),
             UiCulture = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName,
             CreatedAt = TimeProvider.GetUtcNow(),
         };

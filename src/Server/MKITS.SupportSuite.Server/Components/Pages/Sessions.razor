@@ -102,7 +102,7 @@ else
                         <td>@session.AgentMachineName</td>
                         @if (_showAll)
                         {
-                            <td>@session.OwnerDisplayName</td>
+                            <td>@(session.OwnerDisplayName ?? L["Sessions_DeletedUser"].Value)</td>
                         }
                         <td>
                             @if (session.Status != SessionStatus.Ended && (session.OwnerUserId == UserId || IsAdmin))

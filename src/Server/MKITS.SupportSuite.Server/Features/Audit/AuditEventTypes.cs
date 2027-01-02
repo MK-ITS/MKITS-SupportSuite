@@ -32,6 +32,7 @@ public static class AuditEventTypes
     public const string UserCreated = "user.created";
     public const string UserChanged = "user.changed";
     public const string UserDisabled = "user.disabled";
+    public const string UserDeleted = "user.deleted";
 
     /// <summary>An Admin account was recovered from the server's command line (ADR-0038).</summary>
     public const string UserRecovered = "user.recovered";

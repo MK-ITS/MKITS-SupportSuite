@@ -77,6 +77,25 @@ public sealed class AuditLogReaderTests : IDisposable
     }
 
     [Fact]
+    public async Task DeletedUser_KeepsTheName_FromTheEntryOfTheDeletion()
+    {
+        var id = Guid.CreateVersion7().ToString();
+        await SeedAsync();
+        await _auditLog.WriteAsync(new AuditEntry(AuditEventTypes.RecordingViewed, AuditActorType.User, ActorId: id));
+        await _auditLog.WriteAsync(new AuditEntry(
+            AuditEventTypes.UserDeleted, AuditActorType.User, TargetType: "user", TargetId: id,
+            Details: new Dictionary<string, string?> { [UserAdministration.UserNameDetail] = "jörg" }));
+
+        var names = await _reader.NamesAsync(name => name + " (gone)");
+        var found = await _reader.QueryAsync(new AuditQuery(Text: "JÖRG"));
+
+        Assert.Equal("jörg (gone)", names[id]);
+        Assert.Equal(2, found.TotalCount);
+        Assert.Equal(AuditEventTypes.UserDeleted, found.Items[0].EventType);
+        Assert.Equal(AuditEventTypes.RecordingViewed, found.Items[1].EventType);
+    }
+
+    [Fact]
     public void Areas_CoverEveryEventType()
     {
         var used = typeof(AuditEventTypes).GetFields(BindingFlags.Public | BindingFlags.Static)

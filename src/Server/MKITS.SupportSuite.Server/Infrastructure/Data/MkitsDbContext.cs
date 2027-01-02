@@ -100,7 +100,8 @@ public sealed class MkitsDbContext(DbContextOptions<MkitsDbContext> options)
             session.Property(s => s.AgentMachineName).HasMaxLength(100);
             session.Property(s => s.AgentIp).HasMaxLength(64);
             session.Property(s => s.EndReason).HasMaxLength(50);
-            session.HasOne<MkitsUser>().WithMany().HasForeignKey(s => s.OwnerUserId).OnDelete(DeleteBehavior.Restrict);
+
+            // No foreign key: sessions stay in the history after their owner was deleted, like the ids in the audit log.
             session.HasIndex(s => s.CodeHash);
             session.HasIndex(s => new { s.Status, s.CodeExpiresAt });
             session.HasIndex(s => new { s.OwnerUserId, s.CreatedAt });
@@ -146,7 +147,6 @@ public sealed class MkitsDbContext(DbContextOptions<MkitsDbContext> options)
             token.Property(t => t.TokenHash).HasMaxLength(32).IsRequired();
             token.Property(t => t.Label).HasMaxLength(100);
             token.HasOne<DeviceGroup>().WithMany().HasForeignKey(t => t.GroupId).OnDelete(DeleteBehavior.Cascade);
-            token.HasOne<MkitsUser>().WithMany().HasForeignKey(t => t.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
             token.HasIndex(t => t.TokenHash).IsUnique();
             token.HasIndex(t => t.GroupId);
         });

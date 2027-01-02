@@ -33,6 +33,9 @@ public static class ErrorCodes
     /// <summary>An Admin withdrew the supporter's access (disabled, role or group permission changed) during the session.</summary>
     public const string AccessRevoked = "ACCESS_REVOKED";
 
+    /// <summary>The login a viewer was opened with ended: logged out, or the password or second factor was changed.</summary>
+    public const string LoginEnded = "LOGIN_ENDED";
+
     /// <summary>The session must be recorded (ADR-0031), but the agent cannot record.</summary>
     public const string RecordingUnsupported = "RECORDING_UNSUPPORTED";
 }
