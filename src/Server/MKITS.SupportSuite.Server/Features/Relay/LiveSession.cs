@@ -55,7 +55,11 @@ public sealed record DepartedViewer(ViewerPeer Viewer, DateTimeOffset LeftAt, bo
 /// </summary>
 public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, SessionStatus status, DateTimeOffset now)
 {
-    private const int MaxDeparted = 20;
+    /// <summary>
+    /// Far longer than a viewer tries to come back: one that is too late is recognized, and not taken for somebody who
+    /// guesses tokens (IP bans).
+    /// </summary>
+    private static readonly TimeSpan DepartedRetention = TimeSpan.FromMinutes(15);
 
     private long _bytesRelayed;
     private volatile PeerConnection? _agent;
@@ -157,16 +161,12 @@ public sealed class LiveSession(Guid id, SessionKind kind, Guid ownerUserId, Ses
     }
 
     /// <summary>
-    /// Remembers a supporter whose connection ended (the last few). Before <see cref="RefreshGrantedViewers"/>, which
+    /// Remembers a supporter whose connection ended. Before <see cref="RefreshGrantedViewers"/>, which
     /// passes the control on.
     /// </summary>
     public void AddDeparted(ViewerPeer viewer, DateTimeOffset now)
     {
-        if (Departed.Count >= MaxDeparted)
-        {
-            Departed.RemoveAt(0);
-        }
-
+        Departed.RemoveAll(d => now - d.LeftAt > DepartedRetention);
         Departed.Add(new DepartedViewer(viewer, now, ControllerViewerId == viewer.Connection.Id));
     }
 

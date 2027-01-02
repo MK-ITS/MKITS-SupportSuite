@@ -184,7 +184,11 @@ public sealed class ViewerResumeTests : IAsyncLifetime, IDisposable
 
         _time.Advance(new SessionOptions().SuspendGracePeriod + TimeSpan.FromSeconds(1));
 
-        await ExpectRefusedAsync("/ws/viewer", PeerRole.Viewer, oldAuth.ResumeToken);
+        // Any number of times: the token was genuine, so it does not count for the IP bans.
+        for (var i = 0; i < 6; i++)
+        {
+            await ExpectRefusedAsync("/ws/viewer", PeerRole.Viewer, oldAuth.ResumeToken);
+        }
     }
 
     [Fact]
