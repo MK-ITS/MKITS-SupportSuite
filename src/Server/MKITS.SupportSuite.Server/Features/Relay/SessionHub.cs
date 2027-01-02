@@ -1200,14 +1200,14 @@ public sealed partial class SessionHub : IDisposable
         {
             // Viewers may only talk once the customer agreed, only on channels they have the permission for,
             // and input only from the controlling viewer.
-            if (!live.GrantedViewers.TryGetValue(from.Id, out var sender) || !sender.Permissions.HasFlag(required)
-                || (data.Channel == (uint)Channel.Input && live.ControllerViewerId != from.Id))
+            if (!live.GrantedViewers.TryGetValue(from.Id, out var sender) || !sender.Permissions.HasFlag(required) || live.Agent is not { } agent)
             {
                 return;
             }
 
             data.ViewerId = from.Id; // never trust the sender's claim
-            if (live.Agent is { } agent && agent.Send(new Frame { SessionData = data }, droppable))
+            var incoming = new Frame { SessionData = data };
+            if (data.Channel == (uint)Channel.Input ? live.SendInput(from.Id, agent, incoming) : agent.Send(incoming, droppable))
             {
                 live.AddRelayedBytes(data.Ciphertext.Length);
             }
