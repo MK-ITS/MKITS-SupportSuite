@@ -3,10 +3,10 @@
 
 using System.Collections.Concurrent;
 using Google.Protobuf;
-using MKITS.SupportSuite.Common.Timing;
 using Microsoft.Extensions.Options;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Timing;
 using MKITS.SupportSuite.Server.Features.Audit;
 using MKITS.SupportSuite.Server.Features.Devices;
 using MKITS.SupportSuite.Server.Features.Identity;

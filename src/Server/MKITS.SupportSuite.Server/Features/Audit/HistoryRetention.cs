@@ -2,9 +2,9 @@
 // Copyright (C) MK-ITSolutions and contributors
 
 using System.Globalization;
-using MKITS.SupportSuite.Common.Timing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using MKITS.SupportSuite.Common.Timing;
 using MKITS.SupportSuite.Server.Features.Notifications;
 using MKITS.SupportSuite.Server.Features.Sessions;
 using MKITS.SupportSuite.Server.Infrastructure.Data;

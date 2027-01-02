@@ -3,7 +3,6 @@
 
 using System.Collections.Concurrent;
 using Google.Protobuf;
-using MKITS.SupportSuite.Common.Timing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using MKITS.SupportSuite.Agent.Core.Features;
@@ -12,6 +11,7 @@ using MKITS.SupportSuite.Agent.Core.Recording;
 using MKITS.SupportSuite.Common.Crypto;
 using MKITS.SupportSuite.Common.Protocol;
 using MKITS.SupportSuite.Common.Protocol.V0;
+using MKITS.SupportSuite.Common.Timing;
 using MKITS.SupportSuite.Common.Transport;
 
 namespace MKITS.SupportSuite.Agent.Core.Sessions;
