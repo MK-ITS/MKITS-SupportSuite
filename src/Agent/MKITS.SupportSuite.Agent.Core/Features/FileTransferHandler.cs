@@ -16,8 +16,11 @@ public interface IFileTransferUi
     /// <summary>Folder for received files (e.g. the user's Downloads folder).</summary>
     string DownloadDirectory { get; }
 
-    /// <summary>Asks the end user whether to accept an incoming file. <paramref name="fileName"/> is already sanitized.</summary>
-    Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken);
+    /// <summary>
+    /// Asks the end user whether to accept an incoming file. <paramref name="supporter"/> is the server's name for who
+    /// sends it (<c>null</c>: unknown); <paramref name="fileName"/> is already sanitized.
+    /// </summary>
+    Task<bool> ConfirmIncomingAsync(string? supporter, string fileName, long size, CancellationToken cancellationToken);
 
     /// <summary>A file was received completely and verified.</summary>
     void OnFileReceived(string path);
@@ -45,6 +48,10 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
 
     /// <summary>The viewer said no, left or did not answer: nothing more to explain.</summary>
     private const string Declined = "";
+
+    /// <summary><c>FileCancel.reason</c> for an offer nobody is asked about: too many files at once (of all supporters).</summary>
+    internal const string BusyReason = "busy";
+    private const int MaxSupporterLength = 100;
     private const Common.Protocol.ViewerPermissions FilesPermission = Common.Protocol.ViewerPermissions.Files;
 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
@@ -193,8 +200,9 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
 
     /// <summary>
     /// Sends a local file chosen by the end user to one viewer, or to every ready viewer when <paramref name="viewerId"/>
-    /// is <c>null</c>. Each viewer decides on its own; the content is sent only to viewers that accepted.
-    /// Returns <c>true</c> if at least one viewer received the file completely.
+    /// is <c>null</c>. Each viewer decides on its own; the content is sent only to viewers that accepted, to each as soon
+    /// as it did: a supporter who is away must not hold up the others. What went wrong is reported only if no viewer got
+    /// the file – the supporters see their own side of it. Returns <c>true</c> if at least one viewer received the file completely.
     /// </summary>
     public async Task<bool> SendFileAsync(ISessionContext context, string? viewerId, string path, CancellationToken cancellationToken)
     {
@@ -231,31 +239,19 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
                 await context.SendAsync(target, offer, cancellationToken).ConfigureAwait(false);
             }
 
-            var sent = false;
-            foreach (var (target, decision) in decisions)
+            var failures = await Task.WhenAll(decisions.Select(d =>
+                SendOnceAcceptedAsync(context, d.Key, d.Value.Task, transferId, path, info.Length, cancellationToken))).ConfigureAwait(false);
+            if (failures.Any(f => f is null))
             {
-                string? refusal;
-                try
-                {
-                    refusal = await decision.Task.WaitAsync(DecisionTimeout, _timeProvider, cancellationToken).ConfigureAwait(false);
-                }
-                catch (TimeoutException)
-                {
-                    refusal = Declined;
-                }
-
-                if (refusal is not null && refusal != Declined)
-                {
-                    ui.OnTransferFailed(info.Name, refusal);
-                }
-
-                if (refusal is null && await StreamFileAsync(context, target, transferId, path, info.Length, cancellationToken).ConfigureAwait(false))
-                {
-                    sent = true;
-                }
+                return true;
             }
 
-            return sent;
+            foreach (var reason in failures.Where(f => f != Declined).Distinct())
+            {
+                ui.OnTransferFailed(SanitizeFileName(info.Name), reason!);
+            }
+
+            return false;
         }
         finally
         {
@@ -266,6 +262,23 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         }
     }
 
+    /// <summary><c>null</c> if the viewer accepted and got the file, otherwise <see cref="Declined"/> or what went wrong.</summary>
+    private async Task<string?> SendOnceAcceptedAsync(
+        ISessionContext context, string viewerId, Task<string?> decision, string transferId, string path, long size, CancellationToken cancellationToken)
+    {
+        string? refusal;
+        try
+        {
+            refusal = await decision.WaitAsync(DecisionTimeout, _timeProvider, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            refusal = Declined;
+        }
+
+        return refusal ?? await StreamFileAsync(context, viewerId, transferId, path, size, cancellationToken).ConfigureAwait(false);
+    }
+
     private TaskCompletionSource<string?> RegisterDecision(string viewerId, string transferId)
     {
         var decision = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -273,11 +286,10 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         return decision;
     }
 
-    /// <summary>Streams the file to one viewer; <c>false</c> if the viewer cancelled or left, or the file could not be read.</summary>
-    private async Task<bool> StreamFileAsync(ISessionContext context, string viewerId, string transferId, string path, long size, CancellationToken cancellationToken)
+    /// <summary>Streams the file to one viewer; <c>null</c>, or why not: the viewer cancelled or left, or the file could not be read.</summary>
+    private async Task<string?> StreamFileAsync(ISessionContext context, string viewerId, string transferId, string path, long size, CancellationToken cancellationToken)
     {
         var key = Key(viewerId, transferId);
-        var name = SanitizeFileName(Path.GetFileName(path));
         using var outgoing = new OutgoingTransfer(_timeProvider, cancellationToken);
         _outgoing[key] = outgoing;
         try
@@ -318,25 +330,23 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
 
             // Sent is not saved: the viewer may still fail the checksum or have nowhere to put the file.
             await outgoing.WaitForSavedAsync().ConfigureAwait(false);
-            return true;
+            return null;
         }
         catch (OperationCanceledException) when (outgoing.Reason is { } reason && !cancellationToken.IsCancellationRequested)
         {
-            ui.OnTransferFailed(name, reason);
             if (reason == OutgoingTransfer.TimeoutReason)
             {
                 // The viewer is still there but stopped acknowledging: tell it, so it drops the partial file.
                 await context.SendAsync(viewerId, new SessionPayload { FileCancel = new FileCancel { TransferId = transferId, Reason = reason } }, cancellationToken).ConfigureAwait(false);
             }
 
-            return false;
+            return reason;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // The local file vanished or became unreadable: tell the viewer, so it does not wait for the rest.
-            ui.OnTransferFailed(name, "io");
             await context.SendAsync(viewerId, new SessionPayload { FileCancel = new FileCancel { TransferId = transferId, Reason = "io" } }, cancellationToken).ConfigureAwait(false);
-            return false;
+            return "io";
         }
         finally
         {
@@ -368,13 +378,20 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         var key = Key(viewerId, offer.TransferId);
         var name = SanitizeFileName(offer.Name);
         var question = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        bool admitted;
+        bool admitted, busy;
         lock (_gate)
         {
             // Open questions count toward the limit too: a viewer cannot queue up dialogs on the customer's screen.
-            admitted = IsValidTransferId(offer.TransferId) && offer.Size <= MaxFileSize
-                && !_incoming.ContainsKey(key) && _incoming.Count + _asking.Count < MaxConcurrentIncoming
-                && _asking.TryAdd(key, question);
+            var valid = IsValidTransferId(offer.TransferId) && offer.Size <= MaxFileSize && !_incoming.ContainsKey(key) && !_asking.ContainsKey(key);
+            busy = valid && _incoming.Count + _asking.Count >= MaxConcurrentIncoming;
+            admitted = valid && !busy && _asking.TryAdd(key, question);
+        }
+
+        if (busy)
+        {
+            // Often the files of other supporters: "declined" would blame the customer, who was never asked.
+            await context.SendAsync(viewerId, new SessionPayload { FileCancel = new FileCancel { TransferId = offer.TransferId, Reason = BusyReason } }, cancellationToken).ConfigureAwait(false);
+            return;
         }
 
         if (!admitted)
@@ -385,7 +402,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
 
         try
         {
-            var (answer, gaveUp) = await AskAsync(name, (long)offer.Size, question, cancellationToken).ConfigureAwait(false);
+            var (answer, gaveUp) = await AskAsync(SupporterName(context, viewerId), name, (long)offer.Size, question, cancellationToken).ConfigureAwait(false);
             if (answer is null)
             {
                 // Nobody waits for the answer any more: no decision, no file. The slot is free before the notice shows.
@@ -449,7 +466,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
     /// arrives (and hold one of the few slots); asking a little shorter leaves room for the network delay. The dialog is closed
     /// then; one that stays open all the same is ignored when it is answered.
     /// </summary>
-    private async Task<(bool? Answer, string? GaveUp)> AskAsync(string name, long size, TaskCompletionSource question, CancellationToken cancellationToken)
+    private async Task<(bool? Answer, string? GaveUp)> AskAsync(string? supporter, string name, long size, TaskCompletionSource question, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         try
@@ -458,7 +475,7 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
             Task<bool> confirm;
             using (CustomerQuestions.Open()) // no supporter input while the customer decides
             {
-                confirm = ui.ConfirmIncomingAsync(name, size, timeout.Token); // canceled below: closes a question that does not matter any more
+                confirm = ui.ConfirmIncomingAsync(supporter, name, size, timeout.Token); // canceled below: closes a question that does not matter any more
                 first = await Task.WhenAny(confirm, question.Task, Task.Delay(QuestionTimeout, _timeProvider, timeout.Token)).ConfigureAwait(false);
             }
 
@@ -587,6 +604,9 @@ public sealed class FileTransferHandler(IFileTransferUi ui, TimeProvider? timePr
         ui.OnTransferFailed(transfer.FileName, reason);
         await context.SendAsync(viewerId, new SessionPayload { FileCancel = new FileCancel { TransferId = transferId, Reason = reason } }, cancellationToken).ConfigureAwait(false);
     }
+
+    private static string? SupporterName(ISessionContext context, string viewerId) =>
+        context.DisplayNameOf(viewerId) is { Length: > 0 } name ? name[..Math.Min(name.Length, MaxSupporterLength)] : null;
 
     private static Task DecideAsync(ISessionContext context, string viewerId, string transferId, bool accepted, CancellationToken cancellationToken) =>
         context.SendAsync(viewerId, new SessionPayload { FileDecision = new FileDecision { TransferId = transferId, Accepted = accepted } }, cancellationToken);

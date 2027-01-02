@@ -38,9 +38,12 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_Chat" xml:space="preserve"><value>Chat</value></data>
   <data name="Viewer_ChatSend" xml:space="preserve"><value>Send</value></data>
   <data name="Viewer_ChatYou" xml:space="preserve"><value>You</value></data>
+  <data name="Viewer_ChatSupporter" xml:space="preserve"><value>{0} (supporter)</value></data>
+  <data name="Viewer_ChatNotShown" xml:space="preserve"><value>Nobody saw your message on the remote computer: no one is logged on there, or the window of the support program is not running.</value></data>
   <data name="Viewer_End" xml:space="preserve"><value>End session</value></data>
   <data name="Viewer_Fullscreen" xml:space="preserve"><value>Full screen</value></data>
   <data name="Viewer_EndConfirm" xml:space="preserve"><value>Really end?</value></data>
+  <data name="Viewer_EndConfirmAll" xml:space="preserve"><value>End for everybody?</value></data>
   <data name="Viewer_EndsSoon" xml:space="preserve"><value>This session ends in {0} min – the longest a session may last on this server. To go on afterwards, start a new session.</value></data>
   <data name="Viewer_Reconnecting" xml:space="preserve"><value>Connection lost – reconnecting …</value></data>
   <data name="Viewer_Reopen" xml:space="preserve"><value>Open again</value></data>
@@ -118,6 +121,8 @@ Only continue if you opened the session yourself in the web interface of this se
   <data name="Viewer_FileReason_timeout" xml:space="preserve"><value>the other side stopped answering</value></data>
   <data name="Viewer_FileReason_connection" xml:space="preserve"><value>the connection was interrupted</value></data>
   <data name="Viewer_FileReason_cancelled" xml:space="preserve"><value>cancelled</value></data>
+  <data name="Viewer_FileReason_busy" xml:space="preserve"><value>other files are being received there at the moment, please try again</value></data>
+  <data name="Viewer_FileReason_no_user" xml:space="preserve"><value>there is nobody to ask (no one is logged on, or the window of the support program is not running)</value></data>
   <data name="Viewer_FileOffering" xml:space="preserve"><value>Offering {0} to the customer …</value></data>
   <data name="Viewer_FileSent" xml:space="preserve"><value>Sent: {0}</value></data>
   <data name="Viewer_FileNotSent" xml:space="preserve"><value>Not sent (declined or failed): {0}</value></data>

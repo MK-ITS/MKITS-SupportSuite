@@ -26,6 +26,7 @@ import tech.mkitsolutions.supportsuite.core.transport.FrameConnection
 import tech.mkitsolutions.supportsuite.core.transport.FrameConnector
 import tech.mkitsolutions.supportsuite.protocol.v0.AdHocCode
 import tech.mkitsolutions.supportsuite.protocol.v0.Authenticate
+import tech.mkitsolutions.supportsuite.protocol.v0.ChatMessage
 import tech.mkitsolutions.supportsuite.protocol.v0.ConsentRequest
 import tech.mkitsolutions.supportsuite.protocol.v0.ConsentResponse
 import tech.mkitsolutions.supportsuite.protocol.v0.EndSession
@@ -430,8 +431,22 @@ class AgentSession(
             return
         }
 
+        if (payload.bodyCase == SessionPayload.BodyCase.CHAT_MESSAGE && payload.chatMessage.text.isNotBlank()) {
+            passChatOn(viewer, payload.chatMessage.text)
+        }
+
         for (handler in handlers) {
             handler.handle(this, viewer.id, payload)
+        }
+    }
+
+    /** Shows a supporter's message to the other supporters too: they saw only the customer's answers. The relay has no key for it. */
+    private suspend fun passChatOn(author: Viewer, text: String) {
+        val message = ChatMessage.newBuilder().setAuthor(author.displayName.take(ChatHandler.MAX_AUTHOR)).setText(text.take(ChatHandler.MAX_TEXT))
+            .setTimestampMs(System.currentTimeMillis()).setFromSupporter(true)
+        val payload = SessionPayload.newBuilder().setChatMessage(message).build()
+        for (other in viewers.values.filter { it !== author }) {
+            send(other.id, payload)
         }
     }
 

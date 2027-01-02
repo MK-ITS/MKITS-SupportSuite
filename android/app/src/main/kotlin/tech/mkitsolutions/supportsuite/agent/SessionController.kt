@@ -16,7 +16,7 @@ import tech.mkitsolutions.supportsuite.core.session.ConsentPrompt
 data class ChatLine(val author: String, val text: String, val fromCustomer: Boolean)
 
 /** A supporter wants to send a file; the customer decides. */
-class FilePrompt(val fileName: String, val size: Long)
+class FilePrompt(val supporter: String?, val fileName: String, val size: Long)
 
 /** Everything the screen shows about the session. */
 data class SessionUiState(

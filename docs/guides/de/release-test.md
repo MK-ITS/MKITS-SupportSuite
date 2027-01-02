@@ -63,7 +63,10 @@ Passwörtern.
   (`shutdown /r /t 0`) und nach dem Neustart erneut prüfen – der temporäre Dienst hat sich selbst entfernt.
 - [ ] Der Sitzung als zweiter Supporter (ein Admin) beitreten, je einmal mit beiden Viewern: Beide sehen den Namen des
   anderen und wer Maus und Tastatur hat; *Maus und Tastatur übernehmen* funktioniert in beide Richtungen, auch während der
-  andere eine Taste hält.
+  andere eine Taste hält. Von beiden aus dem Kunden schreiben: Der andere sieht es auch, mit *(Supporter)*. Den Kunden eine
+  Datei schicken lassen: Wer annimmt, bekommt sie sofort, auch wenn der andere noch nicht geantwortet hat. *Sitzung beenden*
+  fragt *Für alle beenden?*.
+- [ ] Verwaltetes Gerät, an dem niemand angemeldet ist: Auf eine Chatnachricht und eine Datei kommt sofort der Grund.
 - [ ] Das Netz des Kunden für etwa 20 Sekunden abschalten: Die Sitzung läuft ohne erneute Zustimmung weiter.
 - [ ] Beenden funktioniert von beiden Seiten; die Sitzungsliste zeigt die Sitzung als beendet.
 - [ ] Das Programm mit einem abgelaufenen (oder schon benutzten) Code starten: Es bietet *Neuen Code eingeben* an; ein

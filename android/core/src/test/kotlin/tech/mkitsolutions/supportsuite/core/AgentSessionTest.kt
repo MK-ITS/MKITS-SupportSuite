@@ -112,6 +112,28 @@ class AgentSessionTest {
             val plaintext = viewer.decrypt(sent.channel, sent.sequence, sent.ciphertext.toByteArray())
             assertEquals("hello Sam", SessionPayload.parseFrom(plaintext).chatMessage.text)
 
+            // A second supporter sees what the first one writes, under the server's name.
+            server.push(
+                Frame.newBuilder().setViewerJoined(
+                    ViewerJoined.newBuilder().setSessionId(sessionId).setViewerId("v2").setDisplayName("Kim").addPermissions("view"),
+                ).build(),
+            )
+            server.push(Frame.newBuilder().setConsentRequest(ConsentRequest.newBuilder().setSessionId(sessionId).setViewerId("v2").setSupporterDisplayName("Kim")).build())
+            assertTrue(server.next().consentResponse.granted)
+            val secondKey = E2EKeyPair()
+            server.push(
+                Frame.newBuilder().setKeyExchange(
+                    KeyExchange.newBuilder().setSessionId(sessionId).setViewerId("v2").setEphemeralPublicKey(ByteString.copyFrom(secondKey.publicKey)),
+                ).build(),
+            )
+            val secondAgentKey = server.next().keyExchange.ephemeralPublicKey.toByteArray()
+            val second = SessionCrypto.establish(E2ERole.VIEWER, secondKey, sessionId, secondAgentKey, secondKey.publicKey)
+            server.push(data(viewer, SessionPayload.newBuilder().setChatMessage(ChatMessage.newBuilder().setAuthor("MKITS Support").setText("restart it")).build()))
+            val passedOn = server.next().sessionData
+            assertEquals("v2", passedOn.viewerId)
+            val seen = SessionPayload.parseFrom(second.decrypt(passedOn.channel, passedOn.sequence, passedOn.ciphertext.toByteArray())).chatMessage
+            assertEquals(listOf("Sam", "restart it", true), listOf(seen.author, seen.text, seen.fromSupporter))
+
             server.push(Frame.newBuilder().setSessionState(SessionState.newBuilder().setSessionId(sessionId).setStatus(SessionStatus.SESSION_STATUS_ENDED).setEndReason("ended_by_supporter")).build())
             val result = run.await()
             assertEquals("ended_by_supporter", result.endReason)

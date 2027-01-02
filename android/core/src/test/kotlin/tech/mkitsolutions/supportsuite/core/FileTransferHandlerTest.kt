@@ -228,7 +228,8 @@ class FileTransferHandlerTest {
             offer("t$i", "f$i", 10)
         }
 
-        assertEquals(listOf(true, true, true, false), (1..4).map { decision("t$it") })
+        assertEquals(listOf(true, true, true), (1..3).map { decision("t$it") })
+        assertEquals(listOf("t4" to "busy"), cancels().map { it.transferId to it.reason }) // not "declined": nobody was asked
     }
 
     @Test
@@ -347,6 +348,21 @@ class FileTransferHandlerTest {
         assertEquals(setOf("v1"), chunks.map { it.first }.toSet())
         assertEquals(listOf(0L, 65_536L), chunks.map { it.second.fileChunk.offset })
         assertContentEquals(sha256(content), context.sent.single { it.second.hasFileComplete() }.second.fileComplete.sha256.toByteArray())
+    }
+
+    @Test
+    fun sendFile_oneSupporterDoesNotAnswer_theOtherGetsTheFileAtOnce() = runBlocking {
+        context.recipients = listOf("v1", "v2")
+        handler.onViewerReady(context, "v1")
+        val sending = async { handler.sendFile(OutgoingFile("a.txt", 1) { ByteArrayInputStream(byteArrayOf(1)) }) }
+        yield()
+        accept("v2")
+        waitUntil { context.sent.any { it.first == "v2" && it.second.hasFileComplete() } }
+        assertFalse(sending.isCompleted) // v1 may still accept
+
+        handler.onViewerGone("v1")
+        assertTrue(sending.await())
+        assertTrue(ui.failed.isEmpty())
     }
 
     @Test
@@ -507,7 +523,7 @@ class FileTransferHandlerTest {
         val received = CopyOnWriteArrayList<String>()
         val failed = CopyOnWriteArrayList<Pair<String, String>>()
 
-        override suspend fun confirmIncoming(fileName: String, size: Long): Boolean {
+        override suspend fun confirmIncoming(supporter: String?, fileName: String, size: Long): Boolean {
             asked += fileName to size
             if (waitForever) {
                 awaitCancellation()

@@ -303,8 +303,13 @@ function start(): void {
         setStatus(activeStatus());
         break;
       case "chatMessage":
-        addChat(payload.body.value.author, payload.body.value.text);
+        // A colleague's message to the customer, passed on by the agent: otherwise only the answers were seen here.
+        addChat(payload.body.value.fromSupporter ? formatText(t("Viewer_ChatSupporter"), payload.body.value.author) : payload.body.value.author,
+          payload.body.value.text);
         unread.note();
+        break;
+      case "chatNotShown":
+        addChat("⚠", t("Viewer_ChatNotShown"));
         break;
       case "fileOffer":
       case "fileChunk":
@@ -381,7 +386,8 @@ function start(): void {
 
   // The status changes when the server confirms. Without a connection the session ends after the reconnect, which is
   // tried at once – not joined again, as if nobody had clicked.
-  confirmTwice(element<HTMLButtonElement>("viewer-end"), t("Viewer_EndConfirm"), () => {
+  const endConfirmText = () => t(participants?.others.some((o) => !o.sameUser) ? "Viewer_EndConfirmAll" : "Viewer_EndConfirm");
+  confirmTwice(element<HTMLButtonElement>("viewer-end"), endConfirmText, () => {
     session.end();
     reconnector?.nudge();
   });

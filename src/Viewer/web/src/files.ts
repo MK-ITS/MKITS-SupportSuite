@@ -433,7 +433,7 @@ function equal(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 /** Failure reasons with their own text (`Viewer_FileReason_<reason>`); the same codes the agents send in FileCancel. */
-export const FILE_FAILURE_REASONS: readonly string[] = ["io", "disk_full", "checksum", "invalid_chunk", "timeout", "connection", "cancelled"];
+export const FILE_FAILURE_REASONS: readonly string[] = ["io", "disk_full", "checksum", "invalid_chunk", "timeout", "connection", "cancelled", "busy", "no_user"];
 
 /**
  * "File transfer failed: name – why" for the reasons the supporter can act on, just the name for any other. The reason

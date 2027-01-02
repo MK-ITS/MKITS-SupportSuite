@@ -28,9 +28,11 @@ public sealed class SessionRecorderTests : IDisposable
         var recorder = Create();
         recorder.RecordEvent("viewer_joined", "Sam");
         recorder.RecordIncoming("Sam", new SessionPayload { ChatMessage = new ChatMessage { Author = "ignored", Text = "Hello" } });
+        recorder.RecordOutgoing(new SessionPayload { ChatMessage = new ChatMessage { Author = "Sam", Text = "Hello", FromSupporter = true } }); // passed on to a colleague
         recorder.RecordOutgoing(new SessionPayload { ChatMessage = new ChatMessage { Author = "Customer", Text = "Hi" } });
         recorder.RecordIncoming("Sam", new SessionPayload { FileOffer = new FileOffer { Name = "setup.exe", Size = 42 } });
-        recorder.RecordOutgoing(new SessionPayload { FileOffer = new FileOffer { Name = "log.txt", Size = 7 } });
+        recorder.RecordOutgoing(new SessionPayload { FileOffer = new FileOffer { TransferId = "t1", Name = "log.txt", Size = 7 } });
+        recorder.RecordOutgoing(new SessionPayload { FileOffer = new FileOffer { TransferId = "t1", Name = "log.txt", Size = 7 } }); // the second supporter
         recorder.RecordIncoming("Sam", new SessionPayload { ShellOpen = new ShellOpen { Elevated = true } });
         recorder.RecordIncoming("Sam", new SessionPayload { KeyEvent = new KeyEvent() }); // input is never recorded
         await recorder.DisposeAsync();

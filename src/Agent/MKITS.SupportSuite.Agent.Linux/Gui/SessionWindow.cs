@@ -293,8 +293,8 @@ internal sealed class SessionWindow : Window, IAgentUserInterface, IChatPresente
 
     public string DownloadDirectory => MKITS.SupportSuite.Common.Files.DownloadsFolder.Resolve();
 
-    public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken) =>
-        AskAsync(Ui.Get("File_Confirm_Title"), Ui.Format("File_Confirm_Text", fileName, FormatSize(size), DownloadDirectory),
+    public Task<bool> ConfirmIncomingAsync(string? supporter, string fileName, long size, CancellationToken cancellationToken) =>
+        AskAsync(Ui.Get("File_Confirm_Title"), Ui.Format("File_Confirm_Text", fileName, FormatSize(size), DownloadDirectory, supporter ?? Ui.Get("File_Confirm_Supporter")),
             Ui.Get("File_Accept"), Ui.Get("File_Decline"), cancellationToken);
 
     public void OnFileReceived(string path) => ShowMessage(Ui.Get("App_Title"), Ui.Format("File_Received", path), DateTimeOffset.Now);

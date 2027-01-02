@@ -64,7 +64,8 @@ Allow the connection?</value></data>
   <data name="Connect_Invalid" xml:space="preserve"><value>Please enter a valid server address (e.g. support.example.com) and the code from your supporter.</value></data>
   <data name="File_Send" xml:space="preserve"><value>Send file …</value></data>
   <data name="File_Confirm_Title" xml:space="preserve"><value>Receive file?</value></data>
-  <data name="File_Confirm_Text" xml:space="preserve"><value>Your supporter wants to send you the file “{0}” ({1}).
+  <data name="File_Confirm_Supporter" xml:space="preserve"><value>Your supporter</value></data>
+  <data name="File_Confirm_Text" xml:space="preserve"><value>{3} wants to send you the file “{0}” ({1}).
 
 It will be saved in {2}. It is not opened automatically.
 

@@ -51,6 +51,10 @@ public interface IUserSessionConnector
 /// the window still runs in the active session; after a user switch it moves to the new user's session. A window that
 /// does not read for <c>writeTimeout</c> (default <see cref="WriteTimeout"/>) hangs and is replaced in the same way.
 /// </para>
+/// <para>
+/// A chat message waits for a window that is still starting; without one its author is told that nobody there saw it
+/// (<c>ChatNotShown</c>).
+/// </para>
 /// </summary>
 public sealed class UserSessionBridge(
     IUserSessionConnector connector, IAgentUserInterface fallback, IReadOnlyCollection<Channel>? forwardedChannels = null, Func<bool>? desktopInUserSession = null,
@@ -65,6 +69,12 @@ public sealed class UserSessionBridge(
 
     /// <summary>How long the window's process may leave a message unread before it counts as hanging.</summary>
     internal static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary><c>FileCancel.reason</c> for an offer that nobody can be asked about.</summary>
+    internal const string NoUserReason = "no_user";
+
+    /// <summary>Chat messages that wait for the window to start; further ones count as not shown.</summary>
+    internal const int MaxWaitingChat = 50;
 
     private static readonly HashSet<Channel> UserChannels = [Channel.Chat, Channel.Clipboard, Channel.File, Channel.Shell];
     private static readonly HashSet<Channel> DesktopChannels = [Channel.Video, Channel.Display, Channel.Input];
@@ -105,6 +115,13 @@ public sealed class UserSessionBridge(
     /// that very moment was announced twice, and on Wayland the second time reset the monitor and quality they chose.
     /// </summary>
     private readonly HashSet<string> _readyViewers = new(StringComparer.Ordinal);
+
+    /// <summary>Viewers that know that nobody sees their chat messages – told once until a window comes up. Under <see cref="_gate"/>.</summary>
+    private readonly HashSet<string> _toldNotShown = new(StringComparer.Ordinal);
+
+    // Chat messages reach the window one after the other, also those that waited for it. Under _gate.
+    private Task _chatTurn = Task.CompletedTask;
+    private int _waitingChat;
 
     // Last known state, sent to a user-session process that connects late.
     private (string Operator, ConsentPolicy Policy)? _assigned;
@@ -287,6 +304,17 @@ public sealed class UserSessionBridge(
         }
 
         var message = PayloadMessage(viewerId, payload);
+        if (payload.BodyCase == SessionPayload.BodyOneofCase.ChatMessage)
+        {
+            var shown = ShowChatAsync(context, viewerId, message);
+            if (IsConnected)
+            {
+                await shown.ConfigureAwait(false); // not faster than the window reads
+            }
+
+            return;
+        }
+
         _work.Observe(viewerId, payload); // a request that is refused below is taken off again by its refusal
         if (payload.BodyCase is not (SessionPayload.BodyOneofCase.ShellOpen or SessionPayload.BodyOneofCase.FileOffer))
         {
@@ -328,6 +356,7 @@ public sealed class UserSessionBridge(
         lock (_gate)
         {
             _readyViewers.Remove(viewerId);
+            _toldNotShown.Remove(viewerId);
         }
 
         _work.ViewerGone(viewerId);
@@ -397,6 +426,7 @@ public sealed class UserSessionBridge(
             if (current)
             {
                 _connection = connection;
+                _toldNotShown.Clear();
             }
 
             waiting = [.. _readyViewers];
@@ -486,6 +516,74 @@ public sealed class UserSessionBridge(
     });
 
     /// <summary>
+    /// Passes a chat message to the session window, once it is there and after the messages before it. Without a window
+    /// the supporter is told: they used to wait for an answer to a message nobody had seen.
+    /// </summary>
+    private Task ShowChatAsync(ISessionContext context, string viewerId, byte[] message)
+    {
+        var session = Volatile.Read(ref _session);
+        lock (_gate)
+        {
+            if (_waitingChat < MaxWaitingChat)
+            {
+                _waitingChat++;
+                _chatTurn = ShowInTurnAsync(_chatTurn);
+                return _chatTurn;
+            }
+        }
+
+        return TellNotShownAsync(context, viewerId);
+
+        async Task ShowInTurnAsync(Task previous)
+        {
+            await previous.ConfigureAwait(ConfigureAwaitOptions.ForceYielding); // leaves the lock; a turn never fails
+            try
+            {
+                if (Volatile.Read(ref _session) != session)
+                {
+                    return; // the session ended meanwhile: no window for it, and nothing for the window of the next one
+                }
+
+                // Also while connected: the window must know who the supporter is before it shows the message.
+                var connection = await WaitForConnectionAsync(_disposed.Token).ConfigureAwait(false);
+                if (Volatile.Read(ref _session) != session)
+                {
+                    return;
+                }
+
+                if (connection is null || !await TrySendAsync(message).ConfigureAwait(false))
+                {
+                    await TellNotShownAsync(context, viewerId).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+            {
+                // shutting down
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    _waitingChat--;
+                }
+            }
+        }
+    }
+
+    private async Task TellNotShownAsync(ISessionContext context, string viewerId)
+    {
+        lock (_gate)
+        {
+            if (!_toldNotShown.Add(viewerId))
+            {
+                return;
+            }
+        }
+
+        await TellAsync(context, viewerId, new SessionPayload { ChatNotShown = new ChatNotShown() }).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Forwards a shell or file request once the session window is connected (it may still be starting). Without one –
     /// nobody logged on, or it could not start within <see cref="StartTimeout"/> – the request is refused, so the
     /// supporter sees "refused" instead of a terminal that never opens or an offer that waits for minutes.
@@ -507,16 +605,21 @@ public sealed class UserSessionBridge(
         await RefuseAsync(context, viewerId, payload).ConfigureAwait(false);
     }
 
-    /// <summary>Answers a shell or file request the session window cannot take: "could not be started" / declined.</summary>
+    /// <summary>Answers a shell or file request the session window cannot take: "could not be started" / nobody to ask.</summary>
     private async Task RefuseAsync(ISessionContext context, string viewerId, SessionPayload payload)
     {
         var refusal = payload.BodyCase == SessionPayload.BodyOneofCase.ShellOpen
             ? new SessionPayload { ShellExit = new ShellExit { ShellId = payload.ShellOpen.ShellId, ExitCode = -1 } }
-            : new SessionPayload { FileDecision = new FileDecision { TransferId = payload.FileOffer.TransferId, Accepted = false } };
+            : new SessionPayload { FileCancel = new FileCancel { TransferId = payload.FileOffer.TransferId, Reason = NoUserReason } };
         _work.Observe(viewerId, refusal);
+        await TellAsync(context, viewerId, refusal).ConfigureAwait(false);
+    }
+
+    private async Task TellAsync(ISessionContext context, string viewerId, SessionPayload payload)
+    {
         try
         {
-            await context.SendAsync(viewerId, refusal, _disposed.Token).ConfigureAwait(false);
+            await context.SendAsync(viewerId, payload, _disposed.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or IOException)
         {
@@ -570,6 +673,7 @@ public sealed class UserSessionBridge(
             {
                 _context = null;
                 _viewSettings.Clear();
+                _toldNotShown.Clear();
             }
 
             _generation++;
@@ -705,6 +809,11 @@ public sealed class UserSessionBridge(
                 var payload = SessionPayload.Parser.ParseFrom(reader.ReadBytes(Math.Clamp(reader.ReadInt32(), 0, BridgeProtocol.MaxMessageSize)));
                 if (IsForwarded(PayloadChannels.For(payload)) && _context is { } context)
                 {
+                    if (payload.BodyCase == SessionPayload.BodyOneofCase.ChatMessage)
+                    {
+                        payload.ChatMessage.FromSupporter = false; // the user's process speaks for the user only
+                    }
+
                     _work.Observe(viewerId, payload);
                     await context.SendAsync(viewerId.Length == 0 ? null : viewerId, payload, _disposed.Token).ConfigureAwait(false);
                 }

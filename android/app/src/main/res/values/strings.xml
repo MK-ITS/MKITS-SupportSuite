@@ -58,7 +58,8 @@
     <string name="control_off">Remote control is off: supporters can only watch. To allow it, tap “Enable remote control” and switch on “MKITS Support remote control”. If Android says the setting is restricted: App info → ⋮ → Allow restricted settings, then try again.</string>
     <string name="enable_control">Enable remote control</string>
     <string name="file_title">Receive a file?</string>
-    <string name="file_text">The supporter wants to send you “%1$s” (%2$s). It will be saved in Downloads/MKITS Support. Only open files you expect.</string>
+    <string name="file_supporter">Your supporter</string>
+    <string name="file_text">%3$s wants to send you “%1$s” (%2$s). It will be saved in Downloads/MKITS Support. Only open files you expect.</string>
     <string name="file_accept">Accept</string>
     <string name="file_decline">Decline</string>
     <string name="file_received">File saved: %1$s</string>

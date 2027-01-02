@@ -204,10 +204,10 @@ internal sealed class MainForm : Form, IAgentUserInterface, IChatPresenter, ICli
 
     public string DownloadDirectory => MKITS.SupportSuite.Common.Files.DownloadsFolder.Resolve();
 
-    public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken) => QuestionForm.AskAsync(
+    public Task<bool> ConfirmIncomingAsync(string? supporter, string fileName, long size, CancellationToken cancellationToken) => QuestionForm.AskAsync(
         OnUi,
         () => new QuestionForm(
-            UiText.Get("File_Confirm_Title"), UiText.Format("File_Confirm_Text", fileName, FormatSize(size), DownloadDirectory),
+            UiText.Get("File_Confirm_Title"), UiText.Format("File_Confirm_Text", fileName, FormatSize(size), DownloadDirectory, supporter ?? UiText.Get("File_Confirm_Supporter")),
             UiText.Get("File_Accept"), UiText.Get("File_Decline")),
         this,
         cancellationToken);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Threading.Channels;
 using Google.Protobuf;
@@ -44,6 +45,9 @@ internal sealed class SessionRecorder : IAsyncDisposable
     private byte[]? _lastStillHash;
     private long _lastStillAt;
     private bool _headerSent;
+
+    /// <summary>Files of the customer that are already recorded.</summary>
+    private readonly ConcurrentDictionary<string, byte> _offered = new(StringComparer.Ordinal);
 
     /// <param name="sessionId">The session's wire id.</param>
     /// <param name="key">The server's recording key from <c>SessionAssigned</c>.</param>
@@ -130,10 +134,13 @@ internal sealed class SessionRecorder : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(payload);
         switch (payload.BodyCase)
         {
+            case SessionPayload.BodyOneofCase.ChatMessage when payload.ChatMessage.FromSupporter:
+                break; // a supporter's message passed on to the others: recorded when it arrived
             case SessionPayload.BodyOneofCase.ChatMessage:
                 Record(new RecordingEntry { Chat = new RecordedChat { Author = payload.ChatMessage.Author, Text = payload.ChatMessage.Text } });
                 break;
-            case SessionPayload.BodyOneofCase.FileOffer:
+            // One file is offered to each supporter: one entry.
+            case SessionPayload.BodyOneofCase.FileOffer when _offered.TryAdd(payload.FileOffer.TransferId, 0):
                 Record(new RecordingEntry { File = new RecordedFile { Name = payload.FileOffer.Name, Size = payload.FileOffer.Size } });
                 break;
             default:

@@ -520,6 +520,6 @@ describe("fileFailureText", () => {
   });
 
   it("covers every reason the agents send", () => {
-    expect([...FILE_FAILURE_REASONS].sort()).toEqual(["cancelled", "checksum", "connection", "disk_full", "invalid_chunk", "io", "timeout"]);
+    expect([...FILE_FAILURE_REASONS].sort()).toEqual(["busy", "cancelled", "checksum", "connection", "disk_full", "invalid_chunk", "io", "no_user", "timeout"]);
   });
 });

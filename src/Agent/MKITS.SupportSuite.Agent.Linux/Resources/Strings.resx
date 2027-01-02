@@ -58,7 +58,8 @@ You can end the session at any time.</value></data>
   <data name="Consent_Deny" xml:space="preserve"><value>Deny</value></data>
   <data name="File_Send" xml:space="preserve"><value>Send file …</value></data>
   <data name="File_Confirm_Title" xml:space="preserve"><value>Accept file?</value></data>
-  <data name="File_Confirm_Text" xml:space="preserve"><value>The supporter sends “{0}” ({1}). It will be saved in {2}.</value></data>
+  <data name="File_Confirm_Supporter" xml:space="preserve"><value>Your supporter</value></data>
+  <data name="File_Confirm_Text" xml:space="preserve"><value>{3} wants to send you “{0}” ({1}). It will be saved in {2}.</value></data>
   <data name="File_Accept" xml:space="preserve"><value>Accept</value></data>
   <data name="File_Decline" xml:space="preserve"><value>Decline</value></data>
   <data name="File_Received" xml:space="preserve"><value>File saved: {0}</value></data>

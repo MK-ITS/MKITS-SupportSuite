@@ -30,6 +30,9 @@ Mehrere Supporter können in derselben Sitzung arbeiten: Admins können jeder Si
 alle mit einer Berechtigung dafür. Der Kunde sieht alle, die verbunden sind. Maus und Tastatur kann immer nur einer von
 Ihnen benutzen. Die obere Leiste zeigt, wer das ist und wer noch dabei ist; mit **Maus und Tastatur übernehmen** bekommen
 Sie beides, und Ihr Kollege erfährt es. Öffnen Sie die Sitzung in einem zweiten Fenster, hat das neue Fenster beides.
+Sie alle sehen den ganzen Chat ab Ihrem Beitritt, auch was ein Kollege dem Kunden schreibt – gekennzeichnet mit
+*(Supporter)*. Eine Datei, die der Kunde schickt, wird jedem von Ihnen angeboten. **Sitzung beenden** beendet sie für alle,
+der Knopf fragt dann *Für alle beenden?*; um nur selbst zu gehen, schließen Sie das Fenster.
 
 ## 2. Arbeiten im Viewer
 
@@ -101,8 +104,9 @@ Niemand angemeldet? (Unter Windows gilt das auch, solange jemand per Remotedeskt
 physische Konsole, keine RDP-Sitzungen – eine Anmeldung dort würde die RDP-Verbindung dieses Benutzers beenden.) Unter Windows sehen Sie den Anmeldebildschirm und können sich anmelden; unter Linux den
 Anmeldebildschirm, wenn er unter X11 läuft. Admin-Terminals funktionieren auch ohne angemeldeten Benutzer (unter
 Linux alle Terminals). Chat, Zwischenablage, Dateiübertragung und unter Windows normale Terminals brauchen einen
-angemeldeten Benutzer: Bis sich jemand anmeldet, meldet ein Terminal „konnte nicht gestartet werden“ und eine
-gesendete Datei wird sofort abgelehnt. Sobald sich jemand anmeldet, funktioniert das nach etwa 10 Sekunden, und der
+angemeldeten Benutzer: Bis sich jemand anmeldet, meldet ein Terminal „konnte nicht gestartet werden“, eine
+gesendete Datei wird sofort zurückgewiesen, und der Chat meldet, dass Ihre Nachricht dort niemand gesehen hat (andere
+Supporter in der Sitzung sehen sie). Sobald sich jemand anmeldet, funktioniert das nach etwa 10 Sekunden, und der
 Benutzer sieht, dass Sie verbunden sind (außer bei der Richtlinie *Still*). Dasselbe gilt nach einem Benutzerwechsel:
 Das Sitzungsfenster wechselt zu dem, der jetzt am Bildschirm sitzt; Terminals und Übertragungen des vorherigen
 Benutzers enden.

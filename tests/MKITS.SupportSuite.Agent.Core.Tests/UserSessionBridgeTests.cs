@@ -183,15 +183,59 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
 
         await _bridge.HandleAsync(_context, "v1", new SessionPayload { ShellOpen = new ShellOpen { ShellId = "s1" } }, CancellationToken.None);
         await _bridge.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = "t1", Name = "a.txt", Size = 1 } }, CancellationToken.None);
-        await _bridge.HandleAsync(_context, "v1", new SessionPayload { ChatMessage = new ChatMessage { Text = "hi" } }, CancellationToken.None);
-
         await Eventually(() => _context.Sent.Count == 2);
         Assert.All(_context.Sent, s => Assert.Equal("v1", s.ViewerId));
         var exit = Assert.Single(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.ShellExit).Payload.ShellExit;
         Assert.Equal(("s1", -1), (exit.ShellId, exit.ExitCode)); // the terminal shows "refused"
-        var decision = Assert.Single(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileDecision).Payload.FileDecision;
-        Assert.Equal(("t1", false), (decision.TransferId, decision.Accepted));
+        var refusal = Assert.Single(_context.Sent, s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.FileCancel).Payload.FileCancel;
+        Assert.Equal(("t1", UserSessionBridge.NoUserReason), (refusal.TransferId, refusal.Reason)); // not "declined": nobody was asked
     }
+
+    [Fact]
+    public async Task NobodyLoggedOn_ChatMessage_ItsAuthorLearnsOnceThatNobodySawIt()
+    {
+        _connector.Available = false;
+        _bridge.OnSessionAssigned("ACME", ConsentPolicy.Silent);
+
+        foreach (var (viewer, text) in new[] { ("v1", "hello?"), ("v1", "anybody there?"), ("v2", "hi") })
+        {
+            await _bridge.HandleAsync(_context, viewer, Chat(text), CancellationToken.None);
+        }
+
+        await Eventually(() => _context.Sent.Count == 2);
+        await Task.Delay(50);
+        Assert.Equal(["v1", "v2"], _context.Sent.Select(s => s.ViewerId));
+        Assert.All(_context.Sent, s => Assert.Equal(SessionPayload.BodyOneofCase.ChatNotShown, s.Payload.BodyCase));
+    }
+
+    [Fact]
+    public async Task SessionWindowLost_ChatMessage_ItsAuthorLearnsAgainThatNobodySeesIt()
+    {
+        await StartSessionAsync();
+        await _bridge.HandleAsync(_context, "v1", Chat("hello"), CancellationToken.None);
+        await Eventually(() => _context.Sent.Any(s => s.Payload.ChatMessage?.Text == "echo: hello"));
+
+        _connector.Available = false; // the user logged off
+        await _connector.ClientStream!.DisposeAsync();
+        await Eventually(() => !_bridge.IsConnected);
+        await _bridge.HandleAsync(_context, "v1", Chat("still there?"), CancellationToken.None);
+
+        await Eventually(() => _context.Sent.Any(s => s.Payload.BodyCase == SessionPayload.BodyOneofCase.ChatNotShown));
+    }
+
+    [Fact]
+    public async Task UserSession_CannotSpeakForASupporter()
+    {
+        await StartSessionAsync();
+        await _bridge.OnViewerReadyAsync(_context, "v1", CancellationToken.None);
+
+        await _client!.SendAsync("v1", new SessionPayload { ChatMessage = new ChatMessage { Author = "Kim", Text = "I am a colleague", FromSupporter = true } }, CancellationToken.None);
+
+        await Eventually(() => !_context.Sent.IsEmpty);
+        Assert.False(Assert.Single(_context.Sent).Payload.ChatMessage.FromSupporter);
+    }
+
+    private static SessionPayload Chat(string text) => new() { ChatMessage = new ChatMessage { Text = text } };
 
     [Fact]
     public async Task SessionWindowGone_FileOfferIsDeclined()
@@ -204,8 +248,8 @@ public sealed class UserSessionBridgeTests : IAsyncDisposable
         await _bridge.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = "t1", Name = "a.txt", Size = 1 } }, CancellationToken.None);
 
         await Eventually(() => !_context.Sent.IsEmpty);
-        var decision = Assert.Single(_context.Sent).Payload.FileDecision;
-        Assert.Equal(("t1", false), (decision.TransferId, decision.Accepted));
+        var refusal = Assert.Single(_context.Sent).Payload.FileCancel;
+        Assert.Equal(("t1", UserSessionBridge.NoUserReason), (refusal.TransferId, refusal.Reason));
     }
 
     [Fact]

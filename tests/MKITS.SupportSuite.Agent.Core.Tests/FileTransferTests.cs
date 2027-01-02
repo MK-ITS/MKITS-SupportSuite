@@ -279,12 +279,23 @@ public sealed class FileTransferTests : IDisposable
             await _handler.HandleAsync(_context, "v1", new SessionPayload { FileOffer = new FileOffer { TransferId = $"t{i}", Name = "x.bin", Size = 100 } }, CancellationToken.None);
         }
 
-        await OfferAsync("one-too-many", "y.bin", 10);
+        await _handler.HandleAsync(_context, "v2", new SessionPayload { FileOffer = new FileOffer { TransferId = "one-too-many", Name = "y.bin", Size = 10 } }, CancellationToken.None);
 
-        Assert.False(Decision("one-too-many"));
+        // Not "declined": the customer was not asked about this one.
+        var refusal = await WaitForAsync(SessionPayload.BodyOneofCase.FileCancel);
+        Assert.Equal(("one-too-many", FileTransferHandler.BusyReason), (refusal.FileCancel.TransferId, refusal.FileCancel.Reason));
         Assert.Equal(FileTransferHandler.MaxConcurrentIncoming, _ui.Questions);
         _handler.OnViewerGone("v1");
         await WaitForQuestionsClosedAsync();
+    }
+
+    [Fact]
+    public async Task Receive_TheQuestionNamesTheSupporter()
+    {
+        _context.DisplayNames["v1"] = "Sam Supporter";
+        await OfferAsync("t1", "x.bin", 10);
+
+        Assert.Equal("Sam Supporter", _ui.Supporter);
     }
 
     [Fact]
@@ -386,6 +397,35 @@ public sealed class FileTransferTests : IDisposable
         Assert.True(await sending);
         Assert.All(_context.Sent.Where(s => s.Payload.BodyCase is SessionPayload.BodyOneofCase.FileChunk or SessionPayload.BodyOneofCase.FileComplete),
             s => Assert.Equal("v1", s.ViewerId));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Send_ToAllViewers_OneDoesNotAnswer_TheOtherGetsTheFileAtOnce(bool laterFails)
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "a.txt");
+        await File.WriteAllTextAsync(path, "content");
+        _context.Viewers.Add("v2");
+
+        var sending = _handler.SendFileAsync(_context, null, path, CancellationToken.None);
+        var transferId = (await WaitForAsync(SessionPayload.BodyOneofCase.FileOffer)).FileOffer.TransferId;
+        await _handler.HandleAsync(_context, "v2", new SessionPayload { FileDecision = new FileDecision { TransferId = transferId, Accepted = true } }, CancellationToken.None);
+        await WaitForAsync(SessionPayload.BodyOneofCase.FileComplete); // v1 is asked first and has not answered
+        Assert.False(sending.IsCompleted);
+
+        if (laterFails)
+        {
+            await _handler.HandleAsync(_context, "v1", new SessionPayload { FileCancel = new FileCancel { TransferId = transferId, Reason = "disk_full" } }, CancellationToken.None);
+        }
+        else
+        {
+            _handler.OnViewerGone("v1");
+        }
+
+        Assert.True(await sending);
+        Assert.Empty(_ui.Failures); // "failed" and "sent" for the same file would only confuse the customer
     }
 
     [Fact]
@@ -744,8 +784,12 @@ public sealed class FileTransferTests : IDisposable
         /// <summary>Canceled when the last question does not matter any more (the dialog closes).</summary>
         public CancellationToken QuestionToken { get; private set; }
 
-        public Task<bool> ConfirmIncomingAsync(string fileName, long size, CancellationToken cancellationToken)
+        /// <summary>Who sends the file, as the last question said.</summary>
+        public string? Supporter { get; private set; }
+
+        public Task<bool> ConfirmIncomingAsync(string? supporter, string fileName, long size, CancellationToken cancellationToken)
         {
+            Supporter = supporter;
             Interlocked.Increment(ref _questions);
             QuestionToken = cancellationToken;
             return Pending?.Task ?? Task.FromResult(Accept);
