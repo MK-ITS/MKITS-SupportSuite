@@ -513,3 +513,48 @@ jobs:
           docker exec mkits-smoke test -s /app/agents/linux-arm64/mkits-agent_arm64.deb
           docker logs mkits-smoke
           docker rm -f mkits-smoke
+
+      - name: Backup and restore with the released scripts
+        run: |
+          set -x
+          dir="$RUNNER_TEMP/mkits"; backups="$RUNNER_TEMP/backups"; mkdir "$dir" "$backups"
+          cp deploy/docker/docker-compose.yml "$dir/"
+          sed 's|^MKITS_IMAGE=.*|MKITS_IMAGE=mkits-server:ci|' deploy/docker/.env.example > "$dir/.env"
+          healthy() {
+            for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8080/health && echo && return 0; sleep 1; done
+            docker logs mkits-server; return 1
+          }
+          on_volume() { docker run --rm -v mkits_mkits-data:/data alpine sh -c "$1"; }
+          (cd "$dir" && docker compose up -d)
+          healthy
+          on_volume 'echo before > /data/branding/marker'
+          sudo MKITS_DIR="$dir" deploy/docker/mkits-backup.sh "$backups"
+          healthy
+          archive="$(sudo find "$backups" -name 'mkits-data-*.tar.gz')"
+          sudo find "$backups" -name 'mkits-config-*.tar.gz' | grep -q .
+          test "$(sudo stat -c %a "$archive")" = 600 # it holds all keys
+          on_volume 'echo after > /data/branding/marker; echo x > /data/branding/new'
+
+          # A damaged archive changes nothing and does not even stop the server.
+          sudo head -c 2000 "$archive" | sudo tee "$backups/damaged.tar.gz" > /dev/null
+          if sudo MKITS_DIR="$dir" deploy/docker/mkits-restore.sh --yes "$backups/damaged.tar.gz"; then exit 1; fi
+          healthy
+          on_volume 'grep -qx after /data/branding/marker'
+
+          sudo MKITS_DIR="$dir" deploy/docker/mkits-restore.sh --yes "$archive"
+          healthy
+          on_volume 'grep -qx before /data/branding/marker && test ! -e /data/branding/new && test "$(stat -c %u /data/mkits.db)" = 1654'
+          sudo find "$backups" -name 'mkits-before-restore-*.tar.gz' | grep -q .
+
+          # On a new machine: no container and no volume yet.
+          (cd "$dir" && docker compose down --volumes)
+          sudo MKITS_DIR="$dir" deploy/docker/mkits-restore.sh --yes "$archive"
+          healthy
+          on_volume 'grep -qx before /data/branding/marker'
+
+          # A database of a newer server is refused, and the log says why.
+          (cd "$dir" && docker compose stop)
+          docker run --rm -v mkits_mkits-data:/data alpine sh -c "apk add -q sqlite && sqlite3 /data/mkits.db \"INSERT INTO __EFMigrationsHistory VALUES ('99990101000000_Newer', '99.0.0')\""
+          (cd "$dir" && timeout 60 docker compose run --rm --no-deps server) > newer.log 2>&1 && exit 1
+          grep -q 'used by a newer server' newer.log
+          (cd "$dir" && docker compose down --volumes)

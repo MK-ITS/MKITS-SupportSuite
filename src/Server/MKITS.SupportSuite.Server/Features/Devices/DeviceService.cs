@@ -66,6 +66,9 @@ public sealed partial class DeviceService(
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
+    /// <summary>Installed agents that were refused because their device does not exist here.</summary>
+    public UnknownDevices Unknown { get; } = new(timeProvider);
+
     /// <summary>How long an enrollment repeated with the same key returns the device it already created.</summary>
     internal static readonly TimeSpan EnrollmentRepeat = TimeSpan.FromDays(1);
 
@@ -484,6 +487,8 @@ public sealed partial class DeviceService(
         {
             // Not counted for the IP ban service: a removed device keeps retrying and would otherwise ban the
             // customer's whole network. Signatures cannot be guessed, so the count adds no protection here.
+            Unknown.Add(new UnknownDevice(
+                deviceId, Clean(info?.MachineName, MaxNameLength), Clean(info?.Platform, 20), Clean(info?.AgentVersion, 50), UnknownDevices.AddressText(address)));
             return null;
         }
 

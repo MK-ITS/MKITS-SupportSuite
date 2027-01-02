@@ -441,6 +441,20 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
         Assert.True(Hub.IsDeviceOnline(deviceId));
     }
 
+    [Fact]
+    public async Task DeviceTheServerDoesNotKnow_IsRefused_AndListedForTheAdmins()
+    {
+        var deviceId = await EnrollAsync(await CreateGroupAsync(DeviceConsentPolicy.Silent));
+        await Devices.RemoveAsync(_supporterId, deviceId); // like a restored backup from before the enrollment
+
+        var (peer, first) = await ConnectDeviceAsync(deviceId);
+        await using var peerHandle = peer;
+
+        Assert.Equal(ErrorCodes.AuthFailed, first?.Error?.Code);
+        var unknown = Assert.Single(Devices.Unknown.List());
+        Assert.Equal((deviceId, "SERVER-01"), (unknown.DeviceId, unknown.Name));
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private async Task<Guid> CreateGroupAsync(DeviceConsentPolicy policy) =>
@@ -479,7 +493,7 @@ public sealed class DeviceRelayTests : IAsyncLifetime, IDisposable
         var signature = (key ?? _deviceKey).SignData(ack.Nonce.ToByteArray(), HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
         await peer.SendAsync(new Frame
         {
-            Authenticate = new Authenticate { DeviceSignature = new DeviceSignature { DeviceId = deviceId.ToString(), Signature = ByteString.CopyFrom(signature) } },
+            Authenticate = new Authenticate { DeviceSignature = new DeviceSignature { DeviceId = deviceId.ToString(), Signature = ByteString.CopyFrom(signature), MachineName = "SERVER-01" } },
         });
         return (peer, await peer.ReceiveAsync());
     }

@@ -26,6 +26,9 @@ Passwörtern.
   SMTP eingerichtet ist; Entsperren funktioniert.
 - [ ] Sprache (Deutsch/Englisch) unter *Mein Konto* umstellen.
 - [ ] Ein falscher Code aus der Authenticator-App: Die Meldung zeigt die Uhrzeit des Servers, und sie stimmt.
+- [ ] `mkits-backup.sh`, dann etwas ändern (Benutzer, Gerät), dann `mkits-restore.sh` mit diesem Archiv: Die Änderung ist
+  rückgängig, Geräte verbinden sich wieder, Anmeldung und Wiedergabe einer Aufzeichnung funktionieren. Ein nach der
+  Sicherung registriertes Gerät steht unter *Geräte* → *Unbekannte Computer*, und `--install … --reenroll` holt es zurück.
 - [ ] *Audit-Log*: *Integrität prüfen* meldet kein Problem; *Als CSV exportieren* öffnet sich in einer Tabellenkalkulation.
 
 ## 2. Adhoc-Sitzung – Windows 10/11

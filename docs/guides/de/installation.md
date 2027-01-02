@@ -201,7 +201,8 @@ Sicherung (kurze Unterbrechung, konsistent) mit dem Skript aus dem Repository. E
 ```bash
 cd /opt/mkits
 sudo curl -fsSLO https://github.com/MK-ITS/MKITS-SupportSuite/releases/latest/download/mkits-backup.sh
-sudo chmod 700 mkits-backup.sh
+sudo curl -fsSLO https://github.com/MK-ITS/MKITS-SupportSuite/releases/latest/download/mkits-restore.sh
+sudo chmod 700 mkits-backup.sh mkits-restore.sh
 sudo ./mkits-backup.sh /var/backups/mkits        # Probelauf
 # täglich um 03:17:
 echo '17 3 * * * root /opt/mkits/mkits-backup.sh /var/backups/mkits >> /var/log/mkits-backup.log 2>&1' | sudo tee /etc/cron.d/mkits-backup
@@ -209,19 +210,36 @@ echo '17 3 * * * root /opt/mkits/mkits-backup.sh /var/backups/mkits >> /var/log/
 
 Jedes Archiv ist so groß wie das Volume (Aufzeichnungen lassen sich kaum komprimieren); 7 Archive brauchen also etwa das 7-Fache. Legen Sie den Sicherungsordner auf **eine andere Platte** oder kopieren Sie die Archive vom Server weg: Auf derselben Platte belegen sie den Platz, den der Server braucht, und unterhalb von `Mkits__Storage__MinFreeMegabytes` hält der Server Aufzeichnungen an (Administrationshandbuch § 9). Eine Sicherung auf der Platte des Servers übersteht zudem deren Ausfall nicht.
 
-Wiederherstellung – in dieselbe oder eine neuere Server-Version (Datenbankmigrationen laufen nur vorwärts):
+Neben jedem Archiv sichert das Skript Ihre Einstellungen (`.env` und `docker-compose.yml`) als `mkits-config-….tar.gz`; sie liegen nicht im Volume.
+
+**Wiederherstellung** – in dieselbe oder eine neuere Server-Version (Datenbankmigrationen laufen nur vorwärts; ein älterer Server lehnt eine neuere Datenbank ab und nennt das in seinem Log):
 
 ```bash
 cd /opt/mkits
-sudo docker compose down
-sudo docker volume rm mkits_mkits-data
-sudo docker volume create mkits_mkits-data
-sudo docker run --rm -v mkits_mkits-data:/data -v /var/backups:/backup alpine \
-     sh -c "tar xzf /backup/mkits/mkits-data-JJJJ-MM-TT_HHMMSS.tar.gz -C /data && chown -R 1654:1654 /data"
-sudo docker compose up -d
+sudo ./mkits-restore.sh /var/backups/mkits/mkits-data-JJJJ-MM-TT_HHMMSS.tar.gz
 ```
 
-(`1654` ist der Nicht-Root-Benutzer `app` der offiziellen .NET-Images.) Sicherungen verschlüsselt und außer Haus aufbewahren – sie enthalten Schlüsselmaterial.
+Das Skript liest das ganze Archiv, bevor es etwas ändert, fragt nach (Antwort: `restore`), sichert die aktuellen Daten als `mkits-before-restore-….tar.gz` im selben Ordner (`SAFETY_COPY=no` überspringt das, z. B. wenn sie nicht mehr lesbar sind), ersetzt die Daten und startet den Server. Scheitert es mittendrin, bleibt der Server angehalten, und das Skript sagt, was zu tun ist. Löschen Sie das Archiv `mkits-before-restore`, sobald alles läuft – es enthält personenbezogene Daten.
+
+Auf einem **neuen Rechner** richten Sie zuerst Docker und nginx ein (Abschnitte 2, 3 und 5), entpacken dann Ihre Einstellungen, statt neue anzulegen, und stellen wieder her. Der DNS-Name muss auf den neuen Rechner zeigen; die Agents verbinden sich von selbst:
+
+```bash
+sudo mkdir -p /opt/mkits && cd /opt/mkits
+sudo tar xzf /pfad/zu/mkits-config-JJJJ-MM-TT_HHMMSS.tar.gz
+# mkits-restore.sh wie oben herunterladen, dann:
+sudo ./mkits-restore.sh /pfad/zu/mkits-data-JJJJ-MM-TT_HHMMSS.tar.gz
+```
+
+**Nach einer Wiederherstellung** ist alles seit der Sicherung rückgängig gemacht:
+
+- **Seitdem entzogene Zugänge gelten wieder.** Prüfen Sie *Benutzer* (entfernte oder gesperrte Konten, Rollen, geänderte Passwörter), die Berechtigungen der Gerätegruppen und die Registrierungs-Token.
+- **Seitdem registrierte Geräte fehlen**, ihre Agents werden abgewiesen. Sie versuchen es alle fünf Minuten; *Geräte* zeigt sie unter *Unbekannte Computer*. Führen Sie dort den Installationsbefehl mit `--reenroll` und einem neuen Token erneut aus.
+- Seitdem entfernte Geräte stehen wieder in der Liste; ihre Agents gibt es meist nicht mehr. Entfernen Sie sie erneut.
+- Aufzeichnungen, Sitzungen und Audit-Einträge seit der Sicherung sind verloren. Ist die Sicherung älter als eine Woche, hält der Server das für einen Sprung seiner Uhr: Er löscht einen Tag lang nichts und verschickt eine E-Mail (Administrationshandbuch § 10, `Mkits__History__RetentionDays`).
+
+Der Server liest seine Datenbank einmal am Tag durch und benachrichtigt die Admins per E-Mail, wenn sie beschädigt ist. Halten Sie dann sofort die tägliche Sicherung an, sonst ersetzt sie das letzte gute Archiv, und spielen Sie das neueste aus der Zeit vor dem Schaden ein.
+
+Sicherungen verschlüsselt und außer Haus aufbewahren – sie enthalten Schlüsselmaterial und mit den Einstellungen auch das Passwort Ihres Mailservers.
 
 ## 11. Deinstallation
 
@@ -238,6 +256,7 @@ sudo systemctl reload nginx
 |---|---|
 | `502 Bad Gateway` | Container läuft nicht: `sudo docker compose ps`, `sudo docker compose logs server` |
 | Container startet ständig neu | Konfigurationsfehler – das Log nennt die ungültige Einstellung (`OptionsValidationException`) |
+| … und das Log meldet *The database was used by a newer server* | das Image ist älter als die Datenbank, z. B. nach der Rückkehr zu einer früheren Version: das neuere Image wieder starten oder die Sicherung von vor dem Update einspielen (Abschnitt 10) |
 | `/health` meldet `Unhealthy` | Datenvolume nicht beschreibbar – Volume und Besitzer (`1654`) prüfen |
 | der einzige Admin ist ausgesperrt (Passwort oder Authenticator verloren) | `sudo docker compose exec server dotnet MKITS.SupportSuite.Server.dll recover-admin <Benutzername>` (Administrationshandbuch § 4) |
 | `/health` meldet `Degraded` | Datenvolume fast voll, Aufzeichnungen angehalten – Platz schaffen (`sudo docker system df -v`, alte Aufzeichnungen löschen) oder das Volume vergrößern (Administrationshandbuch § 9) |

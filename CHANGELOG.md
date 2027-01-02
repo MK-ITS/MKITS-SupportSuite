@@ -34,7 +34,21 @@ First release: self-hosted server with browser and desktop viewer, Windows and L
   password, removes two-factor authentication, unlocks the account, audits `user.recovered` and e-mails all Admins
   (ADR-0038).
 - `deploy/docker/mkits-backup.sh`: consistent daily backup of the data volume with rotation (`KEEP`), a free-space
-  check and a check that the volume really holds the database; the server is always started again.
+  check and a check that the volume really holds the database; the server is always started again. The settings (`.env`,
+  `docker-compose.yml`) are saved next to it; they are not in the volume. Only root can read the archives (security review
+  F36).
+- `deploy/docker/mkits-restore.sh` puts a backup back: it reads the whole archive before it changes anything, saves the
+  current data first, and leaves the server stopped if it fails half-way. Before, six commands had to be typed by hand,
+  the first of which deleted all data. The guide says what to check afterwards (access revoked since the backup is
+  valid again).
+- *Devices* lists unknown computers: agents that are refused because their device is not on this server – enrolled after
+  the backup that was restored, or removed while the agent stayed installed. Nothing showed them before.
+- A server refuses a database that a newer version has used, and its log says what to do. Before, it started and failed
+  later in some other way.
+- The database is read through once a day; if it is damaged, the Admins get an e-mail before the rotation has replaced the
+  last good backup.
+- Recording files that are not in the database (left by a crash, or the database was restored without them) are deleted
+  after the retention period. Nobody could see or delete them.
 - The TLS certificate of the public address is checked daily; the Admins get an e-mail 14 days before it expires
   (`Mkits__CertificateCheck__WarnDays`) – Let's Encrypt no longer sends reminders.
 - Free space on the data volume is watched: below `Mkits__Storage__MinFreeMegabytes` (default 2048) recordings stop,

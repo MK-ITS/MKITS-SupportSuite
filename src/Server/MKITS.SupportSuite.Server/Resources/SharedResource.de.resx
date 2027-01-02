@@ -517,6 +517,9 @@ Sie können die Sperre unter Administration → IP-Sperren aufheben.</value></da
   <data name="Devices_ShowPending" xml:space="preserve"><value>Anzeigen</value></data>
   <data name="Devices_FilterStatus_All" xml:space="preserve"><value>Alle</value></data>
   <data name="Devices_FilterCount" xml:space="preserve"><value>{0} von {1}</value></data>
+  <data name="Devices_Unknown" xml:space="preserve"><value>Unbekannte Computer ({0})</value></data>
+  <data name="Devices_Unknown_Intro" xml:space="preserve"><value>Installierte Agents, die sich in der letzten Stunde verbinden wollten und abgewiesen wurden, weil dieser Server kein Gerät für sie hat: Das Gerät wurde hier entfernt, der Agent blieb aber installiert, oder es wurde erst nach der Sicherung registriert, die eingespielt wurde. Um einen Computer zurückzuholen, erstellen Sie unten ein Registrierungs-Token und führen dort den Installationsbefehl mit --reenroll am Ende aus. Um die Versuche zu beenden, deinstallieren Sie dort den Agent. Die Namen stammen von den Computern selbst und sind nicht geprüft.</value></data>
+  <data name="Devices_Column_Address" xml:space="preserve"><value>Adresse</value></data>
   <data name="Devices_NoMatch" xml:space="preserve"><value>Kein Gerät passt zur Suche.</value></data>
   <data name="AccessLost_Text" xml:space="preserve"><value>Ihre Anmeldung oder Ihre Berechtigungen haben sich geändert, oder Sie haben sich in einem anderen Tab abgemeldet. Bitte laden Sie die Seite neu.</value></data>
   <data name="Devices_Action_Rename" xml:space="preserve"><value>Umbenennen</value></data>
@@ -561,11 +564,19 @@ Waren das weder Sie noch eine Kollegin oder ein Kollege, hat jemand Zugriff auf 
   <data name="Mail_ClockJumped_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Das Datum des Servers ist vorgesprungen</value></data>
   <data name="Mail_ClockJumped_Body" xml:space="preserve"><value>Das Datum des Servers ist von {0} auf {1} gesprungen.
 
-Stimmt das – war der Server zum Beispiel zwischendurch ausgeschaltet –, müssen Sie nichts tun. Ist das Datum falsch, korrigieren Sie es innerhalb eines Tages (Zeitsynchronisierung des Hosts: timedatectl): Danach werden Aufzeichnungen und Verlauf, die nach diesem Datum zu alt sind, endgültig gelöscht.</value></data>
+Stimmt das – war der Server zum Beispiel zwischendurch ausgeschaltet, oder haben Sie eine ältere Sicherung eingespielt –, müssen Sie nichts tun. Ist das Datum falsch, korrigieren Sie es innerhalb eines Tages (Zeitsynchronisierung des Hosts: timedatectl): Danach werden Aufzeichnungen und Verlauf, die nach diesem Datum zu alt sind, endgültig gelöscht.</value></data>
   <data name="Mail_ClockWrong_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Die Uhr des Servers geht falsch</value></data>
   <data name="Mail_ClockWrong_Body" xml:space="preserve"><value>Die Uhr des Servers zeigt {0}, es ist aber {1}.
 
 Mit einer falschen Uhr werden Codes aus Authenticator-Apps abgelehnt, und Sitzungscodes, IP-Sperren und Aufbewahrungsfristen enden zur falschen Zeit. Prüfen Sie die Zeitsynchronisierung auf dem Host: timedatectl sollte „System clock synchronized: yes“ melden. Der Container benutzt die Uhr des Hosts. Zum Anmelden funktionieren Wiederherstellungscodes weiterhin. Diese Nachricht kommt einmal am Tag, bis die Uhr stimmt.</value></data>
+  <data name="Mail_DatabaseDamaged_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Die Datenbank ist beschädigt</value></data>
+  <data name="Mail_DatabaseDamaged_Body" xml:space="preserve"><value>Die tägliche Prüfung hat einen Schaden in der Datenbank des Servers gefunden: {0}
+
+Meist ist die Festplatte defekt, oder der Strom fiel beim Schreiben aus. Der Server läuft vorerst weiter, es können aber jederzeit Daten verloren gehen. Bitte bald erledigen:
+
+1. Behalten Sie Ihre älteren Sicherungen: Halten Sie die tägliche Sicherung an (/etc/cron.d/mkits-backup), bevor sie die letzte gute ersetzt.
+2. Prüfen Sie die Festplatte des Servers (sudo dmesg, sudo smartctl -a).
+3. Spielen Sie mit mkits-restore.sh die neueste Sicherung aus der Zeit vor dem Schaden ein (Installationshandbuch, Abschnitt 10). Kommt diese Nachricht am nächsten Tag wieder, war auch diese Sicherung schon beschädigt: Nehmen Sie eine ältere.</value></data>
   <data name="Mail_CertificateExpiring_Subject" xml:space="preserve"><value>MKITS-SupportSuite: Das TLS-Zertifikat von {0} läuft bald ab</value></data>
   <data name="Mail_CertificateExpiring_Body" xml:space="preserve"><value>Das TLS-Zertifikat von {0} läuft am {1} ab (noch {2} Tage). Danach können sich Agents, Viewer und Anmeldungen nicht mehr verbinden.
 

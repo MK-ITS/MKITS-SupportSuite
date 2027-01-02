@@ -213,7 +213,7 @@ public sealed partial class RelayConnectionHandler(
         var changes = devices.Changes;
         var facts = await devices.AuthenticateAsync(
             deviceId, nonce, signature.Signature.ToByteArray(),
-            new DeviceInfo(null, hello.Platform, null, null, hello.ProductVersion),
+            new DeviceInfo(signature.MachineName, hello.Platform, null, null, hello.ProductVersion),
             peer.RemoteAddress, cancellationToken).ConfigureAwait(false);
         if (facts is null)
         {

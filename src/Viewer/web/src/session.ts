@@ -16,7 +16,7 @@ type FrameBody = NonNullable<MessageInitShape<typeof FrameSchema>["body"]>;
 
 /** Protocol major/minor this viewer speaks (src/Common/.../ProtocolVersion.cs). */
 export const PROTOCOL_MAJOR = 0;
-export const PROTOCOL_MINOR = 11;
+export const PROTOCOL_MINOR = 12;
 /** Without any frame for this long the connection counts as lost (three missed server pings). */
 export const IDLE_TIMEOUT_MS = 90_000;
 const WATCHDOG_INTERVAL_MS = 5_000;

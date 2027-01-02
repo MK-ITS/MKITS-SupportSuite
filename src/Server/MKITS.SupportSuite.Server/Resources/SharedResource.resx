@@ -517,6 +517,9 @@ You can lift the ban under Administration → IP bans.</value></data>
   <data name="Devices_ShowPending" xml:space="preserve"><value>Show them</value></data>
   <data name="Devices_FilterStatus_All" xml:space="preserve"><value>All</value></data>
   <data name="Devices_FilterCount" xml:space="preserve"><value>{0} of {1}</value></data>
+  <data name="Devices_Unknown" xml:space="preserve"><value>Unknown computers ({0})</value></data>
+  <data name="Devices_Unknown_Intro" xml:space="preserve"><value>Installed agents that tried to connect within the last hour and were refused, because this server has no device for them: the device was removed here while the agent stayed installed, or it was enrolled after the backup that was restored. To bring a computer back, create an enrollment token below and run the install command there with --reenroll at the end. To end the attempts, uninstall the agent there. The names come from the computers themselves and are not verified.</value></data>
+  <data name="Devices_Column_Address" xml:space="preserve"><value>Address</value></data>
   <data name="Devices_NoMatch" xml:space="preserve"><value>No device matches the search.</value></data>
   <data name="AccessLost_Text" xml:space="preserve"><value>Your login or your permissions have changed, or you logged out in another tab. Please reload the page.</value></data>
   <data name="Devices_Action_Rename" xml:space="preserve"><value>Rename</value></data>
@@ -561,11 +564,19 @@ If this was not you or a colleague, someone has access to your server – check 
   <data name="Mail_ClockJumped_Subject" xml:space="preserve"><value>MKITS-SupportSuite: the server's date jumped ahead</value></data>
   <data name="Mail_ClockJumped_Body" xml:space="preserve"><value>The server's date jumped from {0} to {1}.
 
-If that is right – the server was switched off in between, for example – you need not do anything. If the date is wrong, correct it within a day (time synchronization of the host: timedatectl): after that, recordings and history that are too old by this date are deleted for good.</value></data>
+If that is right – the server was switched off in between, for example, or you restored an older backup – you need not do anything. If the date is wrong, correct it within a day (time synchronization of the host: timedatectl): after that, recordings and history that are too old by this date are deleted for good.</value></data>
   <data name="Mail_ClockWrong_Subject" xml:space="preserve"><value>MKITS-SupportSuite: the server's clock is wrong</value></data>
   <data name="Mail_ClockWrong_Body" xml:space="preserve"><value>The server's clock says {0}, but it is {1}.
 
 With a wrong clock, codes from authenticator apps are refused, and session codes, IP bans and retention periods end at the wrong time. Check the time synchronization on the host: timedatectl should say "System clock synchronized: yes". The container uses the host's clock. Recovery codes still work for logging in. This message comes once a day until the clock is right.</value></data>
+  <data name="Mail_DatabaseDamaged_Subject" xml:space="preserve"><value>MKITS-SupportSuite: the database is damaged</value></data>
+  <data name="Mail_DatabaseDamaged_Body" xml:space="preserve"><value>The daily check found damage in the server's database: {0}
+
+Usually the disk is failing, or the server lost power while writing. The server goes on for now, but data can be lost at any time. Do this soon:
+
+1. Keep your older backups: stop the daily backup (/etc/cron.d/mkits-backup) before it replaces the last good one.
+2. Check the disk of the server (sudo dmesg, sudo smartctl -a).
+3. Restore the newest backup from before the damage with mkits-restore.sh (installation guide, section 10). If this message comes again on the next day, that backup was damaged already: take an older one.</value></data>
   <data name="Mail_CertificateExpiring_Subject" xml:space="preserve"><value>MKITS-SupportSuite: the TLS certificate of {0} expires soon</value></data>
   <data name="Mail_CertificateExpiring_Body" xml:space="preserve"><value>The TLS certificate of {0} expires on {1} ({2} days left). When it has expired, agents, viewers and logins can no longer connect.
 

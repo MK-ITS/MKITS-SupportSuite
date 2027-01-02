@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) MK-ITSolutions and contributors
 
-using System.Diagnostics;
 using MKITS.SupportSuite.Server.Tests.TestSupport;
 
 namespace MKITS.SupportSuite.Server.Tests.Deploy;
@@ -42,8 +41,46 @@ public sealed class BackupScriptTests : IDisposable
         var archives = Directory.GetFiles(_backups, "mkits-data-*").Select(Path.GetFileName).Order(StringComparer.Ordinal).ToList();
         Assert.Equal(2, archives.Count);
         Assert.Equal("mkits-data-2026-01-03_000000.tar.gz", archives[0]);
+        ShellScript.AssertForOwnerOnly(Path.Combine(_backups, archives[1]!)); // it holds all keys
         Assert.True(File.Exists(Path.Combine(_backups, "notes.txt")));
         Assert.Equal(StopAndStart, await ComposeCallsAsync());
+    }
+
+    [LinuxFact]
+    public async Task Backup_SavesTheSettingsToo_AndRotatesThemWithTheirArchive()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_root, "compose", ".env"), "MKITS_IMAGE=x");
+        await File.WriteAllTextAsync(Path.Combine(_root, "compose", "docker-compose.yml"), "services:");
+        foreach (var kind in new[] { "data", "config" })
+        {
+            await File.WriteAllTextAsync(Path.Combine(_backups, $"mkits-{kind}-2026-01-01_000000.tar.gz"), "old");
+        }
+
+        var (exitCode, output) = await RunAsync(keep: "1");
+
+        Assert.True(exitCode == 0, output);
+        var names = Directory.GetFiles(_backups).Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(2, names.Count);
+        Assert.StartsWith("mkits-config-", names[0], StringComparison.Ordinal);
+        Assert.Equal(names[0].Replace("config", "data", StringComparison.Ordinal), names[1]);
+        Assert.DoesNotContain("2026-01-01", names[0], StringComparison.Ordinal);
+    }
+
+    [LinuxFact]
+    public async Task Backup_ThatCannotSaveTheSettings_KeepsTheLastGoodOnes()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_root, "compose", ".env"), "MKITS_IMAGE=x"); // no docker-compose.yml: tar fails
+        foreach (var kind in new[] { "data", "config" })
+        {
+            await File.WriteAllTextAsync(Path.Combine(_backups, $"mkits-{kind}-2026-01-01_000000.tar.gz"), "old");
+        }
+
+        var (exitCode, output) = await RunAsync(keep: "1");
+
+        Assert.Equal(0, exitCode);
+        Assert.Contains("could not be saved", output, StringComparison.Ordinal);
+        Assert.Equal("mkits-config-2026-01-01_000000.tar.gz", Path.GetFileName(Assert.Single(Directory.GetFiles(_backups, "mkits-config-*"))));
+        Assert.Single(Directory.GetFiles(_backups, "mkits-data-*"));
     }
 
     [LinuxFact]
@@ -120,27 +157,15 @@ public sealed class BackupScriptTests : IDisposable
         Assert.Empty(await ComposeCallsAsync()); // the server was never stopped
     }
 
-    private static string Script()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "MKITS.SupportSuite.slnx")))
-        {
-            directory = directory.Parent;
-        }
-
-        return Path.Combine(directory?.FullName ?? throw new InvalidOperationException("repository root not found"), "deploy", "docker", "mkits-backup.sh");
-    }
-
     private async Task<string[]> ComposeCallsAsync()
     {
         var log = Path.Combine(_root, "docker.log");
         return File.Exists(log) ? [.. (await File.ReadAllLinesAsync(log)).Where(l => l.StartsWith("compose", StringComparison.Ordinal))] : [];
     }
 
-    private async Task<(int ExitCode, string Errors)> RunAsync(string keep = "7", string? fake = null)
+    private Task<(int ExitCode, string Output)> RunAsync(string keep = "7", string? fake = null)
     {
-        var docker = Path.Combine(_root, "docker");
-        await File.WriteAllTextAsync(docker, string.Join('\n',
+        var docker = string.Join('\n',
             "#!/bin/sh",
             $"echo \"$*\" >> '{_root}/docker.log'",
             "case \"$1 $2\" in",
@@ -153,42 +178,17 @@ public sealed class BackupScriptTests : IDisposable
             "  *'tar czf'*) [ -n \"${FAKE_TAR_FAIL:-}\" ] && exit 1",
             "    [ -n \"${FAKE_TERMINATED:-}\" ] && kill -TERM \"$PPID\"",
             "    name=$(echo \"$*\" | sed 's/.*tar czf \\/backup\\/\\([^ ]*\\) .*/\\1/')",
-            $"    [ -n \"${{FAKE_UNDELETABLE:-}}\" ] && mkdir '{_backups}/'\"$name\" && exit 1",
+            $"    [ -n \"${{FAKE_UNDELETABLE:-}}\" ] && rm -f '{_backups}/'\"$name\" && mkdir '{_backups}/'\"$name\" && exit 1",
             $"    echo data > '{_backups}/'\"$name\"; exit 0 ;;",
             "esac",
             "exit 9",
-            string.Empty));
-        if (!OperatingSystem.IsWindows()) // always true here: the tests are [LinuxFact]; this tells the platform analyzer
-        {
-            File.SetUnixFileMode(docker, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); // written again by the next run
-        }
-
-        var start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
-        start.ArgumentList.Add(Script());
-        start.ArgumentList.Add(_backups);
-        start.Environment["MKITS_DOCKER"] = docker;
-        start.Environment["MKITS_DIR"] = Path.Combine(_root, "compose");
-        start.Environment["KEEP"] = keep;
+            string.Empty);
+        var environment = new Dictionary<string, string> { ["KEEP"] = keep };
         if (fake is not null)
         {
-            start.Environment[fake] = "1";
+            environment[fake] = "1";
         }
 
-        // A script just written can fail with ETXTBSY while another test forks a process that briefly holds it open.
-        for (var attempt = 1; ; attempt++)
-        {
-            using var process = Process.Start(start)!;
-            var errors = process.StandardError.ReadToEndAsync();
-            _ = await process.StandardOutput.ReadToEndAsync();
-            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
-            var text = await errors;
-            if (attempt < 5 && process.ExitCode == 126 && text.Contains("busy", StringComparison.OrdinalIgnoreCase))
-            {
-                await Task.Delay(100);
-                continue;
-            }
-
-            return (process.ExitCode, text);
-        }
+        return ShellScript.RunAsync("mkits-backup.sh", [_backups], docker, _root, environment);
     }
 }

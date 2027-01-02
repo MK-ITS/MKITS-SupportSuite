@@ -133,6 +133,32 @@
                 </table>
             }
 
+            @{ var unknown = DeviceService.Unknown.List(); }
+            @if (unknown.Count > 0)
+            {
+                <h2>@L["Devices_Unknown", unknown.Count]</h2>
+                <p>@L["Devices_Unknown_Intro"]</p>
+                <table class="table" data-testid="unknown-devices">
+                    <thead>
+                        <tr>
+                            <th>@L["Devices_Column_Name"]</th>
+                            <th>@L["Devices_Column_System"]</th>
+                            <th>@L["Devices_Column_Address"]</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var device in unknown)
+                        {
+                            <tr @key="device.DeviceId">
+                                <td>@(device.Name ?? "?")<br /><small>@device.DeviceId</small></td>
+                                <td>@device.Platform<br /><small>@L["Devices_AgentVersion", device.AgentVersion ?? "?"]</small></td>
+                                <td>@device.Address</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+
             <h2>@L["Groups_Title"]</h2>
             @if (_groups.Count == 0)
             {
