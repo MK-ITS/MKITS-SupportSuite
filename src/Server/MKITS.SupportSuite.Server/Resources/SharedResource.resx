@@ -110,7 +110,7 @@
   <data name="Users_DeleteHint" xml:space="preserve"><value>Deletes the account with its permissions for good and removes the user from running sessions. Unused session codes become invalid. Sessions, recordings and the audit log stay until their retention period ends. If the user may come back, disable the account instead.</value></data>
   <data name="Users_Edit" xml:space="preserve"><value>Edit user {0}</value></data>
   <data name="Admin_Error_Self" xml:space="preserve"><value>You cannot do this to your own account.</value></data>
-  <data name="Admin_Error_LastAdmin" xml:space="preserve"><value>The last active administrator cannot be disabled or demoted.</value></data>
+  <data name="Admin_Error_LastAdmin" xml:space="preserve"><value>This is the last active admin: the account cannot be disabled, deleted or made a user.</value></data>
   <data name="Admin_Error_NotFound" xml:space="preserve"><value>User not found.</value></data>
   <data name="Admin_Error_InvalidRole" xml:space="preserve"><value>Invalid role.</value></data>
   <data name="Identity_DefaultError" xml:space="preserve"><value>An unknown error occurred.</value></data>
