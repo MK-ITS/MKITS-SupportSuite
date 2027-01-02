@@ -32,8 +32,11 @@ public sealed class SessionOptions
     /// <summary>How long the customer has to answer a consent request.</summary>
     public TimeSpan ConsentTimeout { get; set; } = TimeSpan.FromMinutes(2);
 
-    /// <summary>Reconnect window after a peer lost its connection.</summary>
-    public TimeSpan SuspendGracePeriod { get; set; } = TimeSpan.FromSeconds(60);
+    /// <summary>
+    /// Reconnect window after a peer lost its connection: long enough for a router or an installed computer to restart.
+    /// Supporters who come back within it (at most 5 minutes) are not asked about again.
+    /// </summary>
+    public TimeSpan SuspendGracePeriod { get; set; } = TimeSpan.FromMinutes(3);
 
     /// <summary>Hard upper limit of a session.</summary>
     public TimeSpan MaxDuration { get; set; } = TimeSpan.FromHours(8);

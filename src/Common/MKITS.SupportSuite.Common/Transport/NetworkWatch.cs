@@ -3,12 +3,12 @@
 
 using System.Net.NetworkInformation;
 
-namespace MKITS.SupportSuite.Agent.Core.Devices;
+namespace MKITS.SupportSuite.Common.Transport;
 
 /// <summary>
-/// Calls back when the computer's network addresses change (Windows: the system's notification, Linux: netlink), so a
-/// reconnecting <see cref="DeviceAgent"/> can try at once (<see cref="DeviceAgent.NetworkChanged"/>). Where the
-/// notification is not available, nothing is watched: the agent then simply waits out its retry delay as before.
+/// Calls back when the computer's network addresses change (Windows: the system's notification, Linux: netlink): a
+/// connection made before is often dead now (<see cref="FrameSocket.CheckNow"/>), and one that waits for its next attempt
+/// can try at once. Where the notification is not available, nothing is watched: timeouts and delays apply as before.
 /// </summary>
 public static class NetworkWatch
 {

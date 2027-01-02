@@ -41,8 +41,8 @@ public sealed class AgentSessionOptions
     /// <summary>Where the agent core logs (7.2); <c>null</c> logs nothing.</summary>
     public Microsoft.Extensions.Logging.ILoggerFactory? LoggerFactory { get; init; }
 
-    /// <summary>How long the agent tries to resume after a connection loss (server grace period is 60 s).</summary>
-    public TimeSpan ReconnectWindow { get; init; } = TimeSpan.FromSeconds(55);
+    /// <summary>How long the agent tries to resume after a connection loss (the server waits 3 minutes by default).</summary>
+    public TimeSpan ReconnectWindow { get; init; } = TimeSpan.FromSeconds(175);
 
     /// <summary>Builds options from the client's file name target (ADR-0019). Always uses TLS.</summary>
     public static AgentSessionOptions FromTarget(AdHocClientTarget target, MachineInfo machine, string platform)

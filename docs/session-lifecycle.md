@@ -45,9 +45,9 @@ Authenticated Users can also act as customers – they use the same portal flow.
  │                   ┌──────────────────┐  EndSession by any side         │
  │                   │      Active      ├─────────────────────────────────┤
  │                   └──┬───────────▲───┘                                 │
- │       peer connection│lost       │reconnected within 60 s              │
+ │       peer connection│lost       │reconnected within 3 min             │
  │                      ▼           │                                     │
- │                   ┌──────────────┴───┐  grace period (60 s) expired    │
+ │                   ┌──────────────┴───┐  grace period (3 min) expired   │
  │                   │    Suspended     ├─────────────────────────────────┘
  │                   └──────────────────┘
 ```
@@ -61,6 +61,10 @@ Authenticated Users can also act as customers – they use the same portal flow.
 | active | `session.started` (recording yes/no) |
 | suspended / resumed | `session.suspended` / `session.resumed` |
 | ended | `session.ended` (reason, duration, bytes relayed) |
+
+A supporter's viewer that loses its connection does not suspend the session: it is *WaitingForViewer* until the viewer
+comes back. Within the grace period (at most 5 minutes) it does so without a new ticket and without another consent
+(docs/protocol.md §3).
 
 ## 4. Multiple supporters
 

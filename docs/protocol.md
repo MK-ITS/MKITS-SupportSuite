@@ -1,6 +1,6 @@
 # Wire protocol
 
-> Status: **implemented on the server (Phase 5, permanent devices Phase 10)**, protocol version **0.8**. Normative schema: [`proto/mkits/v0/`](../proto/mkits/v0/).
+> Status: **implemented on the server (Phase 5, permanent devices Phase 10)**, protocol version **0.9**. Normative schema: [`proto/mkits/v0/`](../proto/mkits/v0/).
 > Versioning rules: [`ProtocolVersion`](../src/Common/MKITS.SupportSuite.Common/Protocol/ProtocolVersion.cs). Serialization decision: ADR-0017. Encryption: ADR-0018.
 
 ## 1. Transport
@@ -16,11 +16,13 @@
   never send a `SessionPayload` above 1 MiB − 16 KiB (room for encryption and envelope): video frames are split into
   parts (§5), anything else that large is not sent (a viewer tells the supporter, e.g. for the clipboard).
 - Heartbeat: server sends `Ping` every **30 s**; a peer that does not answer within **90 s** is disconnected. WebSocket-level pings are additionally enabled for proxies.
-  Clients (agents, viewers) in turn treat **90 s** without any frame from the server as a lost connection and
-  reconnect (agents) or report it (viewers) – a dead NAT mapping or a network switch often leaves a TCP connection
-  that fails silently for many minutes.
+  Clients (agents, viewers) in turn treat **90 s** without a byte from the server as a lost connection – a dead NAT
+  mapping or a network switch often leaves a TCP connection that fails silently for many minutes. While a session is
+  open they do not wait that long: after **15 s** of silence they send a `Ping` themselves, and give the connection up
+  if nothing arrives within another 15 s (browser: 20 s). The same after a change of the computer's network addresses,
+  also for idle devices. Clients send a `Ping` only after `AuthResult`.
 - Reconnect: agents retry after 1 s, doubling up to 1 min (permanent devices; ad-hoc sessions up to 10 s within the
-  resume window). Every wait – also the approval poll and the wait after `NOT_AUTHORIZED`, `AUTH_FAILED` or
+  resume window); viewers after 1, 2, 5, 10 and then every 15 s, for three minutes. Every wait – also the approval poll and the wait after `NOT_AUTHORIZED`, `AUTH_FAILED` or
   `SUPERSEDED` – is a random time in its second half (`d/2` to `d`), so agents that lost the server together (a restart
   or update) do not all come back in the same second and hit the connection limit together.
 
@@ -55,9 +57,17 @@ peer                                   server
 | `DeviceSignature` | permanent agent | device id, ECDSA P-256 signature over `HelloAck.nonce` |
 | `Enrollment` | new permanent agent | enrollment token, device public key, machine info |
 | `ViewerTicket` | viewer | one-time ticket (60 s) issued by the server to an authorized supporter's web session – in the viewer page for the browser, in a `mkits-viewer://open?server=…&session=…&ticket=…[&devicekey=…][&name=…][&endsin=…][&label=…]` link (`GET /sessions/{id}/app`) for the desktop viewer (ADR-0032) |
-| `Resume` | agent after a connection loss | `session_id` + the one-time `AuthResult.resume_token` of its previous connection (while the session is *Suspended*, or while the server still holds the old connection – that one is then dropped) |
+| `Resume` | ad-hoc agent or viewer after a connection loss | `session_id` + the one-time `AuthResult.resume_token` of its previous connection (agents: while the session is *Suspended*; viewers: within the same time, 5 minutes at most; both also while the server still holds the old connection – that one is then dropped) |
 
-`AuthResult.resume_token` (agents only) is replaced on every successful (re)connect; the server stores only its hash.
+`AuthResult.resume_token` (ad-hoc agents and, since 0.9, viewers) is replaced on every successful (re)connect; the server
+stores only its hash. The token before stays valid until the peer sent its first message on the new connection: if the
+`AuthResult` got lost on a bad line, the peer could otherwise never come back.
+
+**A viewer that comes back** gets a new id, but keeps its permissions, the consent and – if the server had not noticed the
+loss yet – control of mouse and keyboard. The server checks the user's access again, as for a ticket. It sends the agent
+`ViewerLeft` for the old id and `ViewerJoined{previous_viewer_ids}` for the new one. Only agents that announce
+`viewer.resume` carry the consent over; for others the customer is asked again. A refused resume (`AUTH_FAILED`) is not
+final: a new ticket may work. Only a token nobody ever had counts for the IP bans.
 
 **Permanent devices** (Phase 10):
 
@@ -95,7 +105,7 @@ Handshake timeouts: `Hello` within 10 s after the upgrade, `Authenticate` within
 **Routing rules (enforced by the relay):**
 
 - Viewers can send `SessionData` and `KeyExchange` only after the customer granted consent for them; earlier frames are dropped.
-- Ad-hoc agents check this themselves: they answer a `KeyExchange` only for a viewer the customer allowed in the agent's own consent dialog (kept across a resume of the same session, dropped when the viewer leaves). Permanent agents follow the group's consent policy, which only the server knows.
+- Ad-hoc agents check this themselves: they answer a `KeyExchange` only for a viewer the customer allowed in the agent's own consent dialog (kept across a resume of the same session). When the viewer leaves, the consent is kept for 10 minutes, and only for a `ViewerJoined` that names the old id in `previous_viewer_ids`, has the same display name and no additional permission. Permanent agents follow the group's consent policy, which only the server knows.
 - The relay overwrites `viewer_id` on frames from viewers with the sender's real id (no spoofing).
 - `SessionData` from the agent with an empty `viewer_id` goes to all granted viewers, otherwise to that viewer only.
 - Channel `INPUT` is accepted only from the controlling viewer (the first granted viewer; explicit hand-over follows with the viewer UI).
@@ -195,5 +205,5 @@ P-256 is chosen over X25519 because it is available in WebCrypto in all supporte
 - Unknown fields are ignored (Protobuf default) – allows adding fields in minor versions.
 - Unknown message types and channels are ignored and logged at debug level.
 - Version history: **0.1** initial schema; **0.2** adds `Authenticate.resume`, `AuthResult.resume_token`, `ConsentRequest.viewer_id`, `ConsentResponse.viewer_id`; **0.3** adds `ViewerJoined.permissions` and implements enrollment, device signatures and presence on the server; **0.4** adds `SessionAssigned.recording_key`, `Frame.recording_data` (`RecordingData`, `RecordingHeader`) and `recording.proto` (ADR-0031; capability `recording.v0`); **0.5** adds `VideoFrame.part` and `VideoFrame.part_count` (large frames in parts); **0.6** adds `FileAck` (flow control for files); **0.7** adds `ShellAck` (flow control for terminal output); **0.8** adds `FileAck.saved` (a file counts as sent only once
-the receiver stored it).
+the receiver stored it); **0.9** adds `ViewerJoined.previous_viewer_ids` and resume tokens for viewers (capability `viewer.resume` of the agents).
 - Peers announce optional features in `Hello.capabilities` (e.g. `video.h264`, `video.jpeg`, `shell.conpty`, `clipboard.files`); features are only used if both sides announce them.

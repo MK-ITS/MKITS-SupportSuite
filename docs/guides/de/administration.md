@@ -226,7 +226,7 @@ Umgebungsvariablen (`Abschnitt__Schlüssel`) haben Vorrang vor Einstellungen aus
 | `Mkits__Sessions__MaxActiveCodes` | `50` | ✅ | serverweite Grenze offener Codes (bei 8 Stellen höchstens 1000) |
 | `Mkits__Sessions__MaxActiveCodesPerUser` | `10` | ✅ | offene Codes je Supporter |
 | `Mkits__Sessions__ConsentTimeout` | `00:02:00` | ✅ | Zeit für die Zustimmung am Gerät |
-| `Mkits__Sessions__SuspendGracePeriod` | `00:01:00` | ✅ | Wiederverbindungsfenster nach Verbindungsabbruch |
+| `Mkits__Sessions__SuspendGracePeriod` | `00:03:00` | ✅ | wie lange eine Sitzung nach einem Verbindungsabbruch auf den Computer des Kunden wartet, und wie lange (höchstens 5 Minuten) ein Supporter zurückkommt, ohne dass der Kunde erneut gefragt wird |
 | `Mkits__Sessions__MaxDuration` | `08:00:00` | ✅ | maximale Sitzungsdauer |
 | `Mkits__Security__RequireTwoFactorForUsers` | `false` | ✅ | 2FA auch für User: ohne sie werden sie nach der Anmeldung zur Einrichtung geleitet und können keine Sitzung, Geräteliste und keinen Viewer öffnen |
 | `Mkits__Smtp__Host`, `__Port` (587), `__Security` (StartTls), `__UserName`, `__Password`, `__From` | – | ✅ | E-Mail (Abschnitt 8); leerer Host = deaktiviert |

@@ -117,7 +117,7 @@ function start(): void {
           root.dataset.status = "CLOSED";
           return;
         }
-        // Lost without an explanation (network switch, sleeping laptop): try again with a fresh ticket.
+        // Lost without an explanation (network switch, sleeping laptop): try again.
         root.dataset.status = "RECONNECTING";
         setStatus(t("Viewer_Reconnecting"));
         reconnector?.lost();
@@ -495,8 +495,12 @@ function start(): void {
   setStatus(t("Viewer_Connecting"));
   const deviceKey = root.dataset.deviceKey ? Uint8Array.from(atob(root.dataset.deviceKey), (c) => c.charCodeAt(0)) : undefined;
   const sessionId = root.dataset.sessionId ?? "";
-  // The page's ticket is used up after the first connection: a reconnect asks the server for a fresh one.
+  // The page's ticket is used up after the first connection. A reconnect uses the server's resume token, so the customer
+  // is not asked again; if that is not accepted any more, the next attempt gets a fresh ticket.
   const fetchTicket = async (): Promise<TicketResult> => {
+    if (session.canResume) {
+      return { ticket: "" };
+    }
     const response = await fetch(new URL("ticket", window.location.href), {
       credentials: "same-origin",
       cache: "no-store",

@@ -7,7 +7,7 @@ The supporter's side of a session in the browser. TypeScript, no framework; prot
 |---|---|
 | `src/crypto.ts` | ECDH P-256 → HKDF-SHA256 → AES-256-GCM, replay protection, security code – byte-compatible with `Common/Crypto/SessionCrypto.cs` |
 | `src/session.ts` | `ViewerSession`: WebSocket handshake with the one-time ticket, key exchange on every `ACTIVE`, encrypted send/receive in order |
-| `src/reconnect.ts` | `Reconnector`: fresh ticket and new connection after a loss, growing waits, at once when the browser is back online |
+| `src/reconnect.ts` | `Reconnector`: new connection after a loss (resume token, otherwise a fresh ticket), growing waits, at once when the browser is back online |
 | `src/display.ts` | canvas rendering (JPEG, H.264 via `video.ts`), codec announcement, quality presets (`qualityFor`, one frame a second while the tab is hidden), frame acks, pointer/keyboard → input payloads (letterbox-aware) |
 | `src/video.ts` | WebCodecs H.264: codec string from the SPS, decoder lifecycle, gap/decoder-error handling with keyframe requests (ADR-0027) |
 | `src/frames.ts`, `src/jpeg.ts` | reassembling video frames from parts; JPEG size check before decoding |

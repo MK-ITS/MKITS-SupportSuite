@@ -106,6 +106,10 @@ Checked without findings:
   could not read the ticket anyway.
 - ***Open again*:** opens only `https://<server of the accepted link>/sessions/<GUID>/app`; all checks happen in the
   browser's signed-in session. The desktop app still holds no credentials.
+- **Resume tokens of viewers** (protocol 0.9): 256 random bits, kept in the viewer's memory only, hashed on the server, valid
+  for at most 5 minutes after the loss. The server checks the account, the permissions and the display name again. The
+  customer's agent carries the consent over only for an id it allowed, the same name and no additional permission. A
+  compromised server gains nothing: it could always have continued under the allowed id itself.
 - **Flow control** (`FileAck`, `ShellAck`): acknowledgments are matched per viewer and transfer/shell and only move
   forward; a viewer that lies can only stall or flood its own transfer, and the relay's limits still apply.
 - **Video parts:** receivers accept at most 32 parts of 768 KiB per frame (24 MiB) and drop anything out of order or

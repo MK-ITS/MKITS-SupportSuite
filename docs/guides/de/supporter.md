@@ -76,7 +76,8 @@ Weboberfläche übergibt der App einen Einmal-Link.
   per Ziehen auf das Fenster) und Zwischenablage. Terminals und die *1:1*-Ansicht gibt es vorerst nur im
   Browser-Viewer; Alt+Tab und die Windows-Taste bleiben dort bei Ihrem eigenen Computer – nutzen Sie die Schaltflächen.
 - Empfangene Dateien landen nach Ihrer Zustimmung in Ihrem Ordner *Downloads*.
-- Bricht die Verbindung ab, klicken Sie auf **Erneut öffnen**: Ihr Browser öffnet die Sitzung in der Weboberfläche, die
+- Bricht die Verbindung ab, verbindet sich die App bis zu drei Minuten lang selbst neu. Danach klicken Sie auf **Erneut
+  öffnen**: Ihr Browser öffnet die Sitzung in der Weboberfläche, die
   die App mit einem neuen Einmal-Link startet (jeder Link gilt einmal), und das alte Fenster schließt sich. Das hilft
   auch, wenn die App meldet, der Link sei nicht mehr gültig: Ein Link gilt eine Minute, und die Frage des Browsers, ob
   er die App öffnen soll, oder der erste Start können länger dauern.
@@ -118,7 +119,7 @@ Benutzers enden.
 | Der Code des Kunden ist „nicht gültig“ oder „abgelaufen“ | Neuen Code erstellen – Codes gelten einmal und 10 Minuten (`Mkits__Sessions__CodeLifetime`). Läuft das Programm beim Kunden schon, klickt er dort *Neuen Code eingeben* (Linux-Terminal: gibt ihn an der Eingabeaufforderung ein); ein neuer Download ist nicht nötig. |
 | Das Programm des Kunden meldet, die Verbindung sei nicht sicher (Zertifikat nicht prüfbar) | Datum und Uhrzeit beim Kunden sind falsch (alter Computer, leere Uhrbatterie), oder ein Firmen-Proxy oder eine Sicherheitssoftware greift in die Verbindung ein – Uhr stellen bzw. von der IT des Kunden den Support-Server von der Prüfung ausnehmen lassen. |
 | Der Viewer bleibt bei „Verbinde …“ | Der Kunde hat das Programm noch nicht gestartet oder noch nicht zugestimmt; nachfragen. Nach einer Netzunterbrechung die Seite neu laden. |
-| „Verbindung unterbrochen – neuer Verbindungsversuch …“ | Ihre Verbindung ist abgerissen (WLAN-Wechsel, Laptop im Ruhezustand). Der Browser-Viewer verbindet sich bis zu drei Minuten lang selbst neu; bei Ad-hoc-Sitzungen wird der Kunde erneut um Zustimmung gebeten. Offene Terminals sind beendet und müssen neu geöffnet werden. |
+| „Verbindung unterbrochen – neuer Verbindungsversuch …“ | Ihre Verbindung ist abgerissen (WLAN-Wechsel, Laptop im Ruhezustand). Der Viewer verbindet sich bis zu drei Minuten lang selbst neu; der Kunde wird dabei normalerweise nicht erneut gefragt. Offene Terminals sind beendet und müssen neu geöffnet werden. |
 | „Verbunden, aber der Computer des Kunden liefert gerade kein Bild …“ | Unter Windows ohne Administratorrechte ist eine Sicherheitsabfrage (UAC) oder der Sperrbildschirm offen: Das Bild kommt wieder, sobald der Kunde sie beantwortet hat; um diese Bildschirme selbst zu sehen und zu bedienen, lassen Sie ihn vorher *Mit Administratorrechten neu starten* wählen. Unter Linux mit Wayland hat der Kunde noch keinen Bildschirm ausgewählt oder die Freigabe beendet; oder die Bildschirmübertragung ist abgestürzt; oder niemand ist angemeldet. Der Chat funktioniert weiter: Fragen Sie den Kunden. Hat der Kunde abgelehnt oder die Freigabe beendet, fragt erst eine neue Sitzung wieder; nach einem Absturz genügt es, die Seite neu zu laden. |
 | „Windows ignoriert Ihre Klicks und Tasten in diesem Fenster …“ | Das Fenster gehört zu einem Programm mit Administratorrechten (Task-Manager, ein Installationsprogramm); Windows lässt es nur von Programmen mit denselben Rechten bedienen. Bitten Sie den Kunden, *Mit Administratorrechten neu starten* zu wählen oder diesen Schritt selbst zu machen. |
 | Das Bild ruckelt | *Geringe Bandbreite* wählen; andere Tabs mit Video schließen. |

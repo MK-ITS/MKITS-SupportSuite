@@ -90,6 +90,56 @@ public sealed class SessionEngineConsentTests
         Assert.Equal(Frame.BodyOneofCase.KeyExchange, answer?.BodyCase);
     }
 
+    [Theory]
+    [InlineData("Sam", "view", 1, true)]
+    [InlineData("Sam", "view", 11, false)] // minutes: nobody comes back that late
+    [InlineData("Eve", "view", 1, false)] // not the name the customer said yes to
+    [InlineData("Sam", "shell", 1, false)] // more than was asked for
+    public async Task AdHoc_SupporterComesBack_TheConsentHolds_ForWhatTheCustomerAllowed(string name, string permission, int minutes, bool holds)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var client = new TcpClient();
+        var connecting = client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+        using var accepted = await listener.AcceptTcpClientAsync();
+        await connecting;
+        using var agentWebSocket = WebSocket.CreateFromStream(client.GetStream(), new WebSocketCreationOptions { IsServer = false });
+        using var serverWebSocket = WebSocket.CreateFromStream(accepted.GetStream(), new WebSocketCreationOptions { IsServer = true });
+        await using var agentSocket = new FrameSocket(agentWebSocket);
+        await using var server = new FrameSocket(serverWebSocket);
+        using var timeout = new CancellationTokenSource(Timeout);
+
+        var time = new ManualTime(DateTimeOffset.UnixEpoch);
+        using var engine = new SessionEngine(new GrantingUi(), [], "support.example.test", requireConsent: true, timeProvider: time);
+        engine.Attach(agentSocket);
+        await engine.HandleAsync(new Frame { SessionAssigned = new SessionAssigned { SessionId = SessionId, OperatorName = "Sam" } }, timeout.Token);
+        await engine.HandleAsync(Joined("v1"), timeout.Token);
+        var request = new ConsentRequest { SessionId = SessionId, ViewerId = "v1", SupporterDisplayName = "Sam", RequestedPermissions = { "view" } };
+        await engine.HandleAsync(new Frame { ConsentRequest = request }, timeout.Token);
+        Assert.True((await server.ReceiveAsync(timeout.Token))?.ConsentResponse.Granted);
+
+        await engine.HandleAsync(new Frame { ViewerLeft = new ViewerLeft { SessionId = SessionId, ViewerId = "v1" } }, timeout.Token);
+        time.Advance(TimeSpan.FromMinutes(minutes));
+        var back = new ViewerJoined { SessionId = SessionId, ViewerId = "v2", DisplayName = name, Permissions = { permission }, PreviousViewerIds = { "v0", "v1" } };
+        await engine.HandleAsync(new Frame { ViewerJoined = back }, timeout.Token);
+        using (var key = new E2EKeyPair())
+        {
+            await engine.HandleAsync(KeyExchangeFrom("v2", key), timeout.Token);
+        }
+
+        Assert.Equal(holds ? ["v2"] : [], engine.ReadyViewerIds);
+
+        // Used up: the same claim for somebody else does not work.
+        var claim = new ViewerJoined { SessionId = SessionId, ViewerId = "v3", DisplayName = "Sam", Permissions = { "view" }, PreviousViewerIds = { "v1" } };
+        await engine.HandleAsync(new Frame { ViewerJoined = claim }, timeout.Token);
+        using (var key = new E2EKeyPair())
+        {
+            await engine.HandleAsync(KeyExchangeFrom("v3", key), timeout.Token);
+        }
+
+        Assert.DoesNotContain("v3", engine.ReadyViewerIds);
+    }
+
     private static Frame Joined(string viewerId) =>
         new() { ViewerJoined = new ViewerJoined { SessionId = SessionId, ViewerId = viewerId, DisplayName = "Sam", Permissions = { "view" } } };
 

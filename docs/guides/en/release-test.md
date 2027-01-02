@@ -64,9 +64,13 @@ log of the installed agent if one was involved (Windows: `%ProgramData%\MKITS-Su
 - [ ] Restart Windows during a session: the client does not hold up the shutdown.
 - [ ] Desktop viewer: download it on *Sessions*, start it once, then *Desktop viewer* opens the session; the first time
   it asks whether to trust the server.
-- [ ] Connection losses on the supporter's side: turn off the supporter's network for about two minutes – the browser
-  viewer shows *Connection lost – reconnecting …* and connects again by itself (the customer is asked again), open
-  terminals are marked as ended; the desktop viewer offers *Open again*, which opens a new window via the browser.
+- [ ] Connection losses on the supporter's side: turn off the supporter's network for about two minutes – both
+  viewers show *Connection lost – reconnecting …* within 40 seconds and connect again by themselves; the customer is not
+  asked again, mouse and keyboard work, open terminals are marked as ended. After more than three minutes the desktop
+  viewer offers *Open again*, which opens a new window via the browser.
+- [ ] Switch the supporter's computer, then the customer's, from Wi-Fi to a mobile hotspot during a session: it goes on
+  within a minute.
+- [ ] Restart the customer's router during a session: the session goes on.
 - [ ] Turn off the supporter's network, click *End session* in the browser viewer and turn it on again: the session ends.
 - [ ] A large file (several hundred MB) over a slow supporter link (e.g. a mobile hotspot) both ways: it arrives
   completely, the session stays connected; cancelling or disconnecting midway reports the file as failed on both sides.

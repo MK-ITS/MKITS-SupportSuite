@@ -23,6 +23,12 @@ public interface IViewerSessionEvents
     /// </summary>
     void OnReady(string securityCode);
 
+    /// <summary>
+    /// The connection to the server was lost; a new one is tried for a while. Keys are gone, transfers in progress are lost.
+    /// The next state change says that it worked.
+    /// </summary>
+    void OnReconnecting();
+
     /// <summary>A decrypted payload from the agent (already checked: authentic, in order, on the right channel).</summary>
     void OnPayload(SessionPayload payload);
 

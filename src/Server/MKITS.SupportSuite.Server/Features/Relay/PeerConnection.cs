@@ -43,6 +43,7 @@ public sealed class PeerConnection : IDisposable
     private long _queuedBytes;
     private long _lastReceivedTicks;
     private readonly MkitsMetrics? _metrics;
+    private volatile bool _confirmed;
     private int _aborted;
     private int _disposed;
 
@@ -73,6 +74,15 @@ public sealed class PeerConnection : IDisposable
 
     /// <summary>Time of the last message received from the peer (any message counts as a heartbeat).</summary>
     public DateTimeOffset LastReceived => new(Interlocked.Read(ref _lastReceivedTicks), TimeSpan.Zero);
+
+    /// <summary>
+    /// The peer said something after the handshake, so it got the answer to it (<see cref="ResumeToken.Confirm"/>).
+    /// </summary>
+    public bool IsConfirmed
+    {
+        get => _confirmed;
+        set => _confirmed = value;
+    }
 
     /// <summary>Maintained by the heartbeat loop.</summary>
     public DateTimeOffset LastPingSent { get; set; }

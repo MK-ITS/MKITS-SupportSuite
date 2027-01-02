@@ -81,6 +81,7 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
     public async Task<AgentSessionResult> RunAsync(CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
+        using var network = NetworkWatch.Subscribe(() => _socket?.CheckNow());
         try
         {
             return await RunCoreAsync(linked.Token).ConfigureAwait(false);
@@ -199,7 +200,7 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
         FrameSocket socket;
         try
         {
-            socket = new FrameSocket(await _connector.ConnectAsync(_options.AgentEndpoint, cancellationToken).ConfigureAwait(false), FrameSocket.ClientIdleTimeout);
+            socket = new FrameSocket(await _connector.ConnectAsync(_options.AgentEndpoint, cancellationToken).ConfigureAwait(false), FrameSocket.ClientIdleTimeout, _timeProvider);
         }
         catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or HttpRequestException or IOException
             or System.Security.Authentication.AuthenticationException)
@@ -221,7 +222,7 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
                     Role = PeerRole.Agent,
                     Platform = _options.Platform,
                     ProductVersion = ProductInfo.Version,
-                    Capabilities = { _options.Capabilities, SessionRecorder.Capability },
+                    Capabilities = { _options.Capabilities, SessionRecorder.Capability, PeerCapabilities.ViewerResume },
                 },
             }, cancellationToken).ConfigureAwait(false);
 
@@ -271,6 +272,7 @@ public sealed class AgentSession : ISessionContext, IAsyncDisposable
         }
 
         _resumeToken = result!.AuthResult.ResumeToken;
+        socket.Watch(true);
         _engine.Attach(socket);
         var previous = Interlocked.Exchange(ref _socket, socket);
         if (previous is not null)

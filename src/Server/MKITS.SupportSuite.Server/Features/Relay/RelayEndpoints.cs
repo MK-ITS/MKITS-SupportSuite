@@ -145,6 +145,7 @@ public sealed partial class RelayConnectionHandler(
             (PeerRole.Agent, Authenticate.MethodOneofCase.Enrollment) => await EnrollAsync(peer, auth.Enrollment, hello.Hello, cancellationToken).ConfigureAwait(false),
             (PeerRole.Agent, Authenticate.MethodOneofCase.DeviceSignature) => await AuthenticateDeviceAsync(peer, auth.DeviceSignature, nonce, hello.Hello, cancellationToken).ConfigureAwait(false),
             (PeerRole.Viewer, Authenticate.MethodOneofCase.ViewerTicket) => await AuthenticateViewerAsync(peer, auth.ViewerTicket, cancellationToken).ConfigureAwait(false),
+            (PeerRole.Viewer, Authenticate.MethodOneofCase.Resume) => await ResumeViewerAsync(peer, auth.Resume, cancellationToken).ConfigureAwait(false),
             _ => Fail(peer, ErrorCodes.NotAuthorized, "authentication method not supported"),
         };
     }
@@ -265,6 +266,24 @@ public sealed partial class RelayConnectionHandler(
         return await hub.AttachViewerAsync(peer, grant, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// A supporter's viewer after a lost connection. Refused with <c>AUTH_FAILED</c> when that is not possible any more;
+    /// only a token nobody ever had counts for the IP bans.
+    /// </summary>
+    private async Task<bool> ResumeViewerAsync(PeerConnection peer, Resume resume, CancellationToken cancellationToken)
+    {
+        switch (await hub.ResumeViewerAsync(peer, resume.SessionId, resume.Token, cancellationToken).ConfigureAwait(false))
+        {
+            case ViewerResumeResult.Resumed:
+                return true;
+            case ViewerResumeResult.UnknownToken:
+                await ipBans.RecordFailureAsync(peer.RemoteAddress, FailureKinds.ViewerTicket, cancellationToken).ConfigureAwait(false);
+                return Fail(peer, ErrorCodes.AuthFailed, "resume rejected");
+            default:
+                return Fail(peer, ErrorCodes.AuthFailed, "cannot be resumed");
+        }
+    }
+
     private async Task ReceiveLoopAsync(PeerConnection peer, CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
@@ -273,6 +292,7 @@ public sealed partial class RelayConnectionHandler(
             switch (status)
             {
                 case ReceiveStatus.Frame:
+                    peer.IsConfirmed = true;
                     await hub.HandleFrameAsync(peer, frame!, cancellationToken).ConfigureAwait(false);
                     break;
                 case ReceiveStatus.TooLarge:

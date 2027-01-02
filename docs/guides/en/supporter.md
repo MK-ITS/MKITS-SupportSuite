@@ -73,7 +73,8 @@ link.
   by dragging them onto the window) and clipboard. Terminals and the *1:1* view are only in the browser viewer for now;
   Alt+Tab and the Windows key stay with your own computer there – use the buttons.
 - Received files go to your *Downloads* folder after you accepted them.
-- If the connection drops, click **Open again**: your browser opens the session's link in the web UI, which starts the
+- If the connection drops, the app connects again by itself for up to three minutes. After that, click **Open again**: your
+  browser opens the session's link in the web UI, which starts the
   app with a fresh one-time link (each link works once) and closes the old window. The same helps when the app says the
   link is no longer valid: a link lives a minute, and the browser's question whether to open the app or the first
   start can take longer.
@@ -111,7 +112,7 @@ the window moves to whoever is at the screen now, and terminals and transfers of
 | The customer's code is "not valid" or "expired" | Create a new code – codes work once and for 10 minutes (`Mkits__Sessions__CodeLifetime`). If the client is already running, the customer clicks *Enter a new code* there (Linux terminal: types it at the prompt); no new download is needed. |
 | The customer's program says the connection is not secure (certificate could not be verified) | The customer's date and time are wrong (old computer, empty clock battery), or a company proxy or security software intercepts the connection – fix the clock, or have the customer's IT exclude the support server from inspection. |
 | The viewer stays on "Connecting …" | The customer has not started the client or has not agreed yet; ask them. Reload the page if the network was interrupted. |
-| "Connection lost – reconnecting …" | Your connection dropped (Wi-Fi switch, laptop asleep). The browser viewer connects again by itself for up to three minutes; in ad-hoc sessions the customer is asked to allow access again. Open terminals have ended and must be opened anew. |
+| "Connection lost – reconnecting …" | Your connection dropped (Wi-Fi switch, laptop asleep). The viewer connects again by itself for up to three minutes; the customer is normally not asked again. Open terminals have ended and must be opened anew. |
 | "Connected, but the customer’s computer offers no picture right now …" | On Windows without administrator rights, a security prompt (UAC) or the lock screen is open: the picture comes back when the customer has answered it; to see and use these screens yourself, ask for *Restart with administrator rights* before. On Linux with Wayland the customer has not chosen a screen yet or has stopped sharing it; or the screen system crashed; or nobody is logged on. Chat still works: ask the customer. If the customer declined or stopped the sharing, only a new session asks again; after a crash, reloading the page is enough. |
 | "Windows ignores your clicks and keys in this window …" | The window belongs to a program with administrator rights (Task Manager, an installer); Windows lets only programs with the same rights use it. Ask the customer to choose *Restart with administrator rights*, or to do this step themselves. |
 | Picture is choppy | Choose *Low bandwidth*; close other tabs with video. |
