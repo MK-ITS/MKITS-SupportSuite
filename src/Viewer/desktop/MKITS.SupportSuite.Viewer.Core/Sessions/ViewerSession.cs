@@ -334,7 +334,11 @@ public sealed class ViewerSession : IAsyncDisposable
 
     private void OnNetworkChanged()
     {
-        _socket?.CheckNow();
+        if (Interlocked.CompareExchange(ref _authenticated, 0, 0) != 0)
+        {
+            _socket?.CheckNow(); // not during the handshake: the server would refuse the question
+        }
+
         RetryNow();
     }
 

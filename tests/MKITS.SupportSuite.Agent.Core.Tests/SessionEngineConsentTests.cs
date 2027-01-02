@@ -91,11 +91,13 @@ public sealed class SessionEngineConsentTests
     }
 
     [Theory]
-    [InlineData("Sam", "view", 1, true)]
-    [InlineData("Sam", "view", 11, false)] // minutes: nobody comes back that late
-    [InlineData("Eve", "view", 1, false)] // not the name the customer said yes to
-    [InlineData("Sam", "shell", 1, false)] // more than was asked for
-    public async Task AdHoc_SupporterComesBack_TheConsentHolds_ForWhatTheCustomerAllowed(string name, string permission, int minutes, bool holds)
+    [InlineData("Sam", "view", 1, false, true)]
+    [InlineData("Sam", "view", 11, false, false)] // minutes: nobody comes back that late
+    [InlineData("Eve", "view", 1, false, false)] // not the name the customer said yes to
+    [InlineData("Sam", "shell", 1, false, false)] // more than was asked for
+    [InlineData("Sam", "view", 1, true, true)] // the agent was away as well
+    [InlineData("Sam", "view", 11, true, false)]
+    public async Task AdHoc_SupporterComesBack_TheConsentHolds_ForWhatTheCustomerAllowed(string name, string permission, int minutes, bool agentAway, bool holds)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -118,9 +120,22 @@ public sealed class SessionEngineConsentTests
         await engine.HandleAsync(new Frame { ConsentRequest = request }, timeout.Token);
         Assert.True((await server.ReceiveAsync(timeout.Token))?.ConsentResponse.Granted);
 
-        await engine.HandleAsync(new Frame { ViewerLeft = new ViewerLeft { SessionId = SessionId, ViewerId = "v1" } }, timeout.Token);
+        if (agentAway)
+        {
+            engine.ResetViewers(); // it does not hear that the viewer left
+        }
+        else
+        {
+            await engine.HandleAsync(new Frame { ViewerLeft = new ViewerLeft { SessionId = SessionId, ViewerId = "v1" } }, timeout.Token);
+        }
+
         time.Advance(TimeSpan.FromMinutes(minutes));
         var back = new ViewerJoined { SessionId = SessionId, ViewerId = "v2", DisplayName = name, Permissions = { permission }, PreviousViewerIds = { "v0", "v1" } };
+        if (agentAway)
+        {
+            engine.ResetViewers(); // another loss does not make the old consent younger
+        }
+
         await engine.HandleAsync(new Frame { ViewerJoined = back }, timeout.Token);
         using (var key = new E2EKeyPair())
         {

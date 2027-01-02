@@ -47,7 +47,7 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     private readonly ConcurrentDictionary<string, Consent> _consented = new(StringComparer.Ordinal);
 
     /// <summary>Allowed viewers that left; one that comes back (<c>previous_viewer_ids</c>) is not asked about again.</summary>
-    private readonly ConcurrentDictionary<string, (Consent Consent, DateTimeOffset LeftAt)> _departed = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Consent> _departed = new(StringComparer.Ordinal);
 
     // Open consent questions per viewer: closed when that viewer leaves (or asks again), so no stale dialog stays on
     // the customer's screen – an answer to it would mean nothing, and while it is open supporters' input is paused.
@@ -140,7 +140,8 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
             case Frame.BodyOneofCase.ViewerLeft:
                 if (_consented.TryRemove(frame.ViewerLeft.ViewerId, out var consent))
                 {
-                    _departed[frame.ViewerLeft.ViewerId] = (consent, _timeProvider.GetUtcNow());
+                    consent.LastSeen = _timeProvider.GetUtcNow();
+                    _departed[frame.ViewerLeft.ViewerId] = consent;
                 }
 
                 CloseConsentQuestion(frame.ViewerLeft.ViewerId);
@@ -258,6 +259,11 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
 
         foreach (var viewer in _viewers.Values)
         {
+            if (_consented.TryGetValue(viewer.Id, out var consent))
+            {
+                consent.LastSeen = _timeProvider.GetUtcNow();
+            }
+
             _handlers.ViewerGone(viewer.Id);
             viewer.Dispose();
         }
@@ -363,13 +369,12 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     {
         foreach (var previous in joined.PreviousViewerIds.Take(MaxPreviousIds))
         {
-            var left = _departed.TryRemove(previous, out var departed) && _timeProvider.GetUtcNow() - departed.LeftAt <= DepartedConsentPeriod
-                ? departed.Consent
-                : null;
-            if ((_consented.TryRemove(previous, out var consent) ? consent : left) is { } given
-                && given.DisplayName == joined.DisplayName && (permissions & ~given.Permissions) == ViewerPermissions.None)
+            // Still in _consented: this agent was away as well and did not hear that the viewer left.
+            if ((_departed.TryRemove(previous, out var consent) || _consented.TryRemove(previous, out consent))
+                && _timeProvider.GetUtcNow() - consent.LastSeen <= DepartedConsentPeriod
+                && consent.DisplayName == joined.DisplayName && (permissions & ~consent.Permissions) == ViewerPermissions.None)
             {
-                _consented[joined.ViewerId] = given;
+                _consented[joined.ViewerId] = new Consent(consent.DisplayName, consent.Permissions);
             }
         }
     }
@@ -522,7 +527,15 @@ internal sealed class SessionEngine : ISessionContext, IDisposable
     private void PublishSupporters() => _ui.OnSupportersChanged(_viewers.Values.Select(v => v.DisplayName).ToList());
 
     /// <summary>What the customer said yes to.</summary>
-    private sealed record Consent(string DisplayName, ViewerPermissions Permissions);
+    private sealed class Consent(string displayName, ViewerPermissions permissions)
+    {
+        public string DisplayName { get; } = displayName;
+
+        public ViewerPermissions Permissions { get; } = permissions;
+
+        /// <summary>When the viewer left or this agent lost its connection; meaningless while the viewer is there.</summary>
+        public DateTimeOffset LastSeen { get; set; } = DateTimeOffset.MinValue;
+    }
 
     /// <summary>One connected supporter, its permissions and its end-to-end cipher.</summary>
     private sealed class ViewerState(string id, string displayName, ViewerPermissions permissions) : IDisposable
